@@ -11,6 +11,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-11-29-0.1.12', date: '2026-11-29', app: '0.1.12', items: {
+    ko: ['카메라 LUT 목록을 읽지 못했을 때도 문의하기에 카메라 기종과 펌웨어가 자동으로 채워져요.'],
+    en: ['The contact form now fills in the camera model and firmware even when reading its LUT list failed.'] } },
   { id: '2026-11-27-0.1.11', date: '2026-11-27', app: '0.1.11', items: {
     ko: ['USB 테더 연결이 없는 카메라(예: L10)도 SD 카드의 카메라 설정 파일로 LUT를 넣을 수 있어요. LUT 관리의 SD 카드 탭이나 카메라에 바로 등록의 "설정 파일에 바로 등록"을 쓰세요.',
       'LUT를 넣을 때 기종 제한이 없어졌어요. 후지 필름 시뮬레이션도 L10에 넣을 수 있어요.'],

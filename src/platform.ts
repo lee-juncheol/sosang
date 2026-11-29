@@ -132,8 +132,10 @@ async function cameraCall<T>(cmd: string, args?: Record<string, unknown>): Promi
     void reportUsage(cmd, 'ok', performance.now() - started)
     return value
   } catch (e) {
-    const err = e as { code?: CameraErrorCode; message?: string } | string
+    const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus } | string
     const error = typeof err === 'object' && err && err.code ? new CameraError(err.code, err.message || err.code) : new CameraError('internal', String(typeof err === 'object' ? err?.message : err))
+    // A call that failed after the camera opened still names the body, so the report does too.
+    if (typeof err === 'object' && err?.camera?.model) remember(err.camera)
     if (error.code !== 'busy') void reportUsage(cmd, error.code, performance.now() - started)
     throw error
   }

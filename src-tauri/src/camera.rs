@@ -63,11 +63,20 @@ pub(crate) fn exit_when_idle(app: &AppHandle) -> bool {
 pub struct CommandError {
     code: &'static str,
     message: String,
+    /// Model and firmware of the camera that was open when the call failed (never the serial),
+    /// so a failed read still says which body it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<CameraStatus>,
 }
 
 impl CommandError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        CommandError { code, message: message.into() }
+        CommandError { code, message: message.into(), camera: None }
+    }
+
+    fn with_camera(mut self, camera: CameraStatus) -> Self {
+        self.camera.get_or_insert(camera);
+        self
     }
 
     pub(crate) fn code(&self) -> &'static str {
@@ -184,7 +193,7 @@ async fn with_camera<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppHandl
         let lock = app.state::<CameraLock>();
         let _guard = lock.try_lock()?;
         let camera = Camera::open(NAME_HINT, FIND_TIMEOUT)?;
-        f(&app, &camera)
+        f(&app, &camera).map_err(|e| e.with_camera(camera.info().into()))
     })
     .await
     .map_err(|e| CommandError::new("internal", e.to_string()))?
@@ -494,4 +503,22 @@ pub(crate) fn self_check(app: AppHandle) {
             Err(e) => println!("[selfcheck] backup dir error {e:?}"),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_call_names_the_open_camera_but_not_its_serial() {
+        let camera = CameraStatus { manufacturer: "Panasonic".into(), model: "DC-S5M2".into(), firmware: "3.2".into(), write_supported: false, write_experimental: true };
+        let error = CommandError::from(lumix_lut::Error::Format("titles".into())).with_camera(camera);
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json["code"], "unknown_layout");
+        assert_eq!(json["camera"]["model"], "DC-S5M2");
+        assert_eq!(json["camera"]["firmware"], "3.2");
+        assert!(json["camera"].get("serial").is_none());
+        let plain = serde_json::to_value(CommandError::new("no_camera", "none")).unwrap();
+        assert!(plain.get("camera").is_none());
+    }
 }
