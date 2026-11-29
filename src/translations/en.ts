@@ -142,6 +142,8 @@ export const english: Readonly<Record<string, string>> = {
   "컬러 네거티브 · 시네마": "Color negative · Cinema",
   "컬러 네거티브": "Color negative",
   "검색 결과가 없습니다.": "No films found.",
+  "ISO {0}종": "{0} speeds",
+  "{0} 감도 선택": "Choose {0} speed",
   "모든 필름 보기": "Show all films",
   "공식 배포처": "Official source",
   "프로파일 제공": "Profiles by",

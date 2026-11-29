@@ -125,3 +125,21 @@ html:lang(en) .process-option{font-size:13px}
 @media(max-width:650px){.timing-number input{font-size:16px;padding:8px 6px}}
 .cast-options{display:flex;gap:6px}.cast-options .cast-option{flex:1 1 0;min-width:0;justify-content:center;text-align:center;min-height:40px;padding:8px 6px;border:1px solid var(--line-faint);border-radius:6px;background:transparent}.cast-options .cast-option strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cast-options .cast-option.selected{background:var(--accent-soft);border-color:#9aff0066}.cast-options .cast-option.selected strong{color:var(--accent);font-weight:550}.cast-options .cast-option.unavailable{opacity:.45}.cast-note{margin:8px 2px 0;font-size:12px;line-height:1.6;color:var(--faint)}
 @media(max-width:650px){.cast-options .cast-option{min-height:44px;background:#1e1f23}.cast-note{font-size:13px}}
+/* Film families: one row per film, its speeds (ISO) as buttons under it on hover, focus or selection (src/filmFamilies.ts). */
+.film-group{display:flex;flex-direction:column;flex-shrink:0;border-radius:7px;min-width:0}
+.film-group.has-speeds:hover{background:#1d1e21}
+.film-group.has-speeds.selected{background:var(--accent-soft)}
+.film-group.has-speeds>.film-option.selected{background:transparent}
+.film-copy .speed-count{font-style:normal;margin-left:6px;color:var(--muted)}
+.film-speeds{display:grid;grid-template-rows:0fr;transition:grid-template-rows .2s var(--ease-out)}
+.film-speeds>div{display:flex;flex-wrap:wrap;gap:4px;min-height:0;overflow:hidden;padding:0 9px 0 50px}
+.film-group:hover .film-speeds{grid-template-rows:1fr;transition-delay:.12s}
+.film-group:focus-within .film-speeds,.film-group.selected .film-speeds{grid-template-rows:1fr;transition-delay:0s}
+.film-speeds>div::after{content:"";flex-basis:100%;height:6px}
+.film-speeds button{position:relative;min-height:26px;padding:0 8px;border:1px solid var(--line);border-radius:5px;font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.film-speeds button:hover{background:var(--raised);color:var(--text)}
+.film-speeds button.active{border-color:var(--accent);color:var(--accent);background:#9aff000d}
+.film-speeds .speed-new{position:absolute;top:3px;right:3px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+@media(hover:none){.film-group.has-speeds:hover{background:transparent}.film-group.has-speeds.selected:hover{background:var(--accent-soft)}.film-group:not(.selected):hover .film-speeds{grid-template-rows:0fr}}
+@media(max-width:900px) and (min-width:651px){.film-group .film-option{height:100%}}
+@media(max-width:650px){.film-group{flex:0 0 190px;width:190px;border:1px solid var(--line);scroll-snap-align:start}.film-group.selected{border-color:var(--accent)}.film-group>.film-option,.film-group>.film-option.selected{width:100%;flex:none;border-color:transparent;scroll-snap-align:none}.film-speeds>div{padding:0 9px}.film-speeds button{min-height:34px;padding:0 10px}}

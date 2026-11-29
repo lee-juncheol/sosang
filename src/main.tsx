@@ -28,6 +28,7 @@ import { ContactDialog } from './ContactDialog'
 import { PatchNotesButton } from './PatchNotesDialog'
 import { AppPromoButton } from './AppPromo'
 import { useSegmentPill } from './segmentPill'
+import { filmFamilies } from './filmFamilies'
 
 const paths: Record<string, React.ReactNode> = {
   upload: <><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v5h16v-5"/></>,
@@ -144,6 +145,8 @@ function App() {
   const [timingStore, setTimingStore] = useState<Record<string, { m: number; y: number; e?: number; f?: number }>>({})
   const [brand, setBrand] = useState('모두')
   const [search, setSearch] = useState('')
+  // Speed last chosen in each film family row (Portra 160/400/800 …), for the row's main button.
+  const [familyPick, setFamilyPick] = useState<Record<string, string>>({})
   const [sampleId, setSampleId] = useState('')
   const [cameraId, setCameraId] = useState(() => { try { return window.localStorage.getItem(CAMERA_STORAGE_KEY) || DEFAULT_CAMERA } catch { return DEFAULT_CAMERA } })
   const [mode, setMode] = useState<'original' | 'compare' | 'look'>('compare')
@@ -421,7 +424,16 @@ function App() {
           <div className="section-label"><span>{t("필름 & 인화지")}</span><small>{libraryFilms.length}</small></div><p className="library-description">{t("필름 프로파일과 후지 필름 시뮬레이션")}</p>
           <label className="search-field"><Icon name="search" size={16}/><input placeholder={t("필름 검색")} aria-label={t("필름 검색")} value={search} onChange={e => setSearch(e.target.value)}/>{search && <button aria-label={t("검색 지우기")} onClick={() => setSearch('')}><Icon name="close" size={14}/></button>}</label>
           <div ref={brandFilters} className="brand-filters segmented" aria-label={t("필름 브랜드")}>{['모두','Kodak','Fujifilm'].map(b => <button key={b} aria-pressed={brand === b} className={brand === b ? 'active' : ''} onClick={() => setBrand(b)}>{t(b)}</button>)}</div>
-          <div className="film-list">{filtered.length ? filtered.map(f => <button key={f.id} className={`film-option ${f.id === film.id ? 'selected' : ''}`} aria-pressed={f.id === film.id} onClick={() => selectFilm(f.id)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}</small><strong>{shortName(f.name)}</strong><span>{f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{f.id === film.id && <span className="selected-check"><Icon name="check" size={12}/></span>}</button>) : <div className="no-results">{t("검색 결과가 없습니다.")}<button onClick={() => { setSearch(''); setBrand('모두') }}>{t("모든 필름 보기")}</button></div>}</div>
+          <div className="film-list">{filtered.length ? filmFamilies(filtered).map(family => {
+            const current = family.variants.find(v => v.stock.id === film.id)
+            const shown = current ?? family.variants.find(v => v.stock.id === familyPick[family.key]) ?? family.variants[0]
+            const f = shown.stock
+            const speeds = family.variants.length > 1
+            return <div key={family.key} className={`film-group${current ? ' selected' : ''}${speeds ? ' has-speeds' : ''}`}>
+              <button className={`film-option ${current ? 'selected' : ''}`} aria-pressed={!!current} onClick={() => selectFilm(f.id)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}{speeds && <i className="speed-count">{t("ISO {0}종", [family.variants.length])}</i>}</small><strong>{shortName(f.name)}</strong><span>{f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{current && <span className="selected-check"><Icon name="check" size={12}/></span>}</button>
+              {speeds && <div className="film-speeds" role="group" aria-label={t("{0} 감도 선택", [family.name])}><div>{family.variants.map(v => <button key={v.stock.id} type="button" aria-pressed={v.stock.id === film.id} className={v.stock.id === film.id ? 'active' : ''} title={shortName(v.stock.name)} onClick={() => { setFamilyPick(pick => ({ ...pick, [family.key]: v.stock.id })); selectFilm(v.stock.id) }}>{v.label}{v.stock.experimental && <i className="speed-new" aria-label="NEW"/>}</button>)}</div></div>}
+            </div>
+          }) : <div className="no-results">{t("검색 결과가 없습니다.")}<button onClick={() => { setSearch(''); setBrand('모두') }}>{t("모든 필름 보기")}</button></div>}</div>
           <div className="library-foot"><Icon name="film" size={16}/><span><a href="https://github.com/andreavolpato/spektrafilm" target="_blank" rel="noreferrer">spektrafilm ↗</a></span></div>
         </aside>
 
