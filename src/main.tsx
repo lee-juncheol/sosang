@@ -49,6 +49,8 @@ const paths: Record<string, React.ReactNode> = {
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg> }
 const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '')
+// Paper names for the phone paper row: Crystal Archive, 2383, 2393, Portra Endura …
+const compactPaperName = (name: string) => shortName(name).replace(/^Vision (Premier )?/, '').replace(/ Type II$/, '')
 const sizeLabel = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`
 
 function Preview({ sample, combo, mode, resultPath, processingError, retry, lookLabel, blockedReason, locale, t }: { blockedReason?: string; locale: Locale; t: Translate; sample: Sample; combo: Combination; mode: 'original' | 'compare' | 'look'; resultPath?: string; processingError?: string; retry?: () => void; lookLabel: string }) {
@@ -183,6 +185,7 @@ function App() {
   // film-cast button moves them to its preset; on 0/0 or on that preset the
   // published, verified LUT files are used, anywhere else a cube is baked.
   const [methodInfo, setMethodInfo] = useState(false)
+  const [paperInfo, setPaperInfo] = useState('')
   // Phones: the settings sit below the preview, so show a small live copy while it is off screen.
   const [previewOffscreen, setPreviewOffscreen] = useState(false)
   // Keep the last frame while the next one is computed, so the thumbnail does not blink.
@@ -409,7 +412,7 @@ function App() {
   function selectFilm(id: string) {
     setFilmId(id); setNotice('')
     if (suppliedLooks.some(look => look.stock.id === id)) setFormat('std')
-    if (window.matchMedia('(max-width: 650px)').matches) previewPanel.current?.scrollIntoView({ block: 'start' })
+    // Phones show the film list right above the preview: keep the list in view instead of jumping away.
   }
 
   return <>
@@ -430,10 +433,14 @@ function App() {
             const f = shown.stock
             const speeds = family.variants.length > 1
             return <div key={family.key} className={`film-group${current ? ' selected' : ''}${speeds ? ' has-speeds' : ''}`}>
-              <button className={`film-option ${current ? 'selected' : ''}`} aria-pressed={!!current} onClick={() => selectFilm(f.id)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}{speeds && <i className="speed-count">{t("ISO {0}종", [family.variants.length])}</i>}</small><strong>{shortName(f.name)}</strong><span>{f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{current && <span className="selected-check"><Icon name="check" size={12}/></span>}</button>
-              {speeds && <div className="film-speeds" role="group" aria-label={t("{0} 감도 선택", [family.name])}><div>{family.variants.map(v => <button key={v.stock.id} type="button" aria-pressed={v.stock.id === film.id} className={v.stock.id === film.id ? 'active' : ''} title={shortName(v.stock.name)} onClick={() => { setFamilyPick(pick => ({ ...pick, [family.key]: v.stock.id })); selectFilm(v.stock.id) }}>{v.label}{v.stock.experimental && <i className="speed-new" aria-label="NEW"/>}</button>)}</div></div>}
+              <button className={`film-option ${current ? 'selected' : ''}`} aria-pressed={!!current} onClick={() => selectFilm(f.id)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}</small><strong>{shortName(f.name)}</strong><span>{f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{current && <span className="selected-check"><Icon name="check" size={12}/></span>}{speeds && !current && <span className="speed-count" title={t("ISO {0}종", [family.variants.length])}><i aria-hidden="true"/>{family.variants.length}</span>}</button>
+              {speeds && <div className="film-speeds" role="group" aria-label={t("{0} 감도 선택", [family.name])}><div>{family.variants.map(v => <button key={v.stock.id} type="button" aria-pressed={v.stock.id === film.id} className={v.stock.id === film.id ? 'active' : ''} title={shortName(v.stock.name)} aria-label={shortName(v.stock.name)} onClick={() => { setFamilyPick(pick => ({ ...pick, [family.key]: v.stock.id })); selectFilm(v.stock.id) }}>{v.iso}{v.shift && <sup>{v.shift}</sup>}{v.stock.experimental && <i className="speed-new"/>}</button>)}</div></div>}
             </div>
           }) : <div className="no-results">{t("검색 결과가 없습니다.")}<button onClick={() => { setSearch(''); setBrand('모두') }}>{t("모든 필름 보기")}</button></div>}</div>
+          {!isSupplied && !isDigital && <div className="paper-quick">
+            <div className="paper-quick-row" role="radiogroup" aria-label={t("인화지·프린트 필름")}>{catalog.papers.map(p => <div key={p.id} className={`paper-chip${p.id === paper.id ? ' selected' : ''}`}><button type="button" role="radio" aria-checked={p.id === paper.id} title={paperLabel(p)} onClick={() => { setPaperId(p.id); setNotice('') }}>{compactPaperName(p.name)}{p.id === film.recommendedPrint && <i className="paper-chip-pick" title={t("권장 조합")}/>}</button><button type="button" className="paper-chip-info" aria-label={t("{0} 자세히 보기", [compactPaperName(p.name)])} aria-expanded={paperInfo === p.id} onClick={() => setPaperInfo(v => v === p.id ? '' : p.id)}><Icon name="info" size={14}/></button></div>)}</div>
+            {(() => { const p = catalog.papers.find(x => x.id === paperInfo); return p && <div className="paper-quick-info" role="note"><strong>{paperLabel(p)}</strong><span>{p.use === 'cine' ? t("영화용 프린트 필름") : t("사진 인화지")} · {p.brand}{p.id === film.recommendedPrint && <em>{t("권장 조합")}</em>}{p.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 프린트와 비교하지 않았습니다.")}>NEW</em>}</span><button type="button" aria-label={t("닫기")} onClick={() => setPaperInfo('')}>×</button></div> })()}
+          </div>}
           <div className="library-foot"><Icon name="film" size={16}/><span><a href="https://github.com/andreavolpato/spektrafilm" target="_blank" rel="noreferrer">spektrafilm ↗</a></span></div>
         </aside>
 

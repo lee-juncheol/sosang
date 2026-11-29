@@ -3,7 +3,11 @@
 // A name with no trailing speed (Provia 100F, F-64D, film simulations) is a row of its own.
 
 export interface FamilyStock { id: string; brand: string; name: string }
-export interface FilmVariant<T extends FamilyStock> { stock: T; label: string; speed: number }
+export interface FilmVariant<T extends FamilyStock> {
+  stock: T
+  /** Full speed label ("800 +1"); iso and shift are its two parts for display ("800", "+1"). */
+  label: string; iso: string; shift: string; speed: number
+}
 export interface FilmFamily<T extends FamilyStock> { key: string; name: string; variants: FilmVariant<T>[] }
 
 const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '')
@@ -11,12 +15,12 @@ const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professiona
 const SPEED = /^(.+?) (\d{2,4})([A-Z]?)(?: \((Push|Pull) (\d)\))?$/
 
 /** Family name, speed label and numeric speed of one stock, or null when it has no speed suffix. */
-export function speedOf(name: string): { family: string; label: string; speed: number } | null {
+export function speedOf(name: string): { family: string; label: string; iso: string; shift: string; speed: number } | null {
   const match = SPEED.exec(shortName(name))
   if (!match) return null
   const [, family, iso, letter, push, stops] = match
   const shift = push ? `${push === 'Push' ? '+' : '−'}${stops}` : ''
-  return { family, label: `${iso}${letter}${shift ? ` ${shift}` : ''}`, speed: Number(iso) + (push ? (push === 'Push' ? 0.1 : -0.1) * Number(stops) : 0) }
+  return { family, label: `${iso}${letter}${shift ? ` ${shift}` : ''}`, iso: `${iso}${letter}`, shift, speed: Number(iso) + (push ? (push === 'Push' ? 0.1 : -0.1) * Number(stops) : 0) }
 }
 
 /** Group stocks into rows, keeping the order in which each family first appears. */
@@ -27,7 +31,7 @@ export function filmFamilies<T extends FamilyStock>(stocks: T[]): FilmFamily<T>[
     const key = speed ? `${stock.brand}|${speed.family}` : stock.id
     let family = families.get(key)
     if (!family) families.set(key, family = { key, name: speed?.family ?? shortName(stock.name), variants: [] })
-    family.variants.push({ stock, label: speed?.label ?? '', speed: speed?.speed ?? 0 })
+    family.variants.push({ stock, label: speed?.label ?? '', iso: speed?.iso ?? '', shift: speed?.shift ?? '', speed: speed?.speed ?? 0 })
   }
   for (const family of families.values()) {
     if (family.variants.length === 1) family.name = shortName(family.variants[0].stock.name)

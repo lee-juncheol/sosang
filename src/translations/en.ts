@@ -212,6 +212,8 @@ export const english: Readonly<Record<string, string>> = {
   "영화용 프린트 필름": "Motion-picture print film",
   "Film Lab 기본": "Film Lab default",
   "권장 조합": "Recommended pairing",
+  "사진 인화지": "Photo paper",
+  "{0} 자세히 보기": "{0} details",
   "제조사 기준 인화": "Manufacturer lab aim",
   "실험": "Experimental",
   "데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.": "A Film Lab draft profile built from the datasheet. Not compared with real film.",

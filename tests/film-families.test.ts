@@ -5,8 +5,9 @@ import { filmFamilies, speedOf } from '../src/filmFamilies.ts'
 const stock = (id: string, brand: string, name: string) => ({ id, brand, name })
 
 test('speed labels', () => {
-  assert.deepEqual(speedOf('Kodak Portra 400'), { family: 'Portra', label: '400', speed: 400 })
+  assert.deepEqual(speedOf('Kodak Portra 400'), { family: 'Portra', label: '400', iso: '400', shift: '', speed: 400 })
   assert.equal(speedOf('Kodak Portra 800 (Push 2)')?.label, '800 +2')
+  assert.equal(speedOf('Kodak Portra 800 (Push 2)')?.shift, '+2')
   assert.equal(speedOf('Kodak Vision3 500T')?.label, '500T')
   assert.equal(speedOf('Fujifilm Eterna Vivid 250D')?.family, 'Eterna Vivid')
   assert.equal(speedOf('Fujifilm Provia 100F')?.label, '100F')

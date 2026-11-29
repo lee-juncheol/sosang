@@ -125,21 +125,60 @@ html:lang(en) .process-option{font-size:13px}
 @media(max-width:650px){.timing-number input{font-size:16px;padding:8px 6px}}
 .cast-options{display:flex;gap:6px}.cast-options .cast-option{flex:1 1 0;min-width:0;justify-content:center;text-align:center;min-height:40px;padding:8px 6px;border:1px solid var(--line-faint);border-radius:6px;background:transparent}.cast-options .cast-option strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cast-options .cast-option.selected{background:var(--accent-soft);border-color:#9aff0066}.cast-options .cast-option.selected strong{color:var(--accent);font-weight:550}.cast-options .cast-option.unavailable{opacity:.45}.cast-note{margin:8px 2px 0;font-size:12px;line-height:1.6;color:var(--faint)}
 @media(max-width:650px){.cast-options .cast-option{min-height:44px;background:#1e1f23}.cast-note{font-size:13px}}
-/* Film families: one row per film, its speeds (ISO) as buttons under it on hover, focus or selection (src/filmFamilies.ts). */
-.film-group{display:flex;flex-direction:column;flex-shrink:0;border-radius:7px;min-width:0}
-.film-group.has-speeds:hover{background:#1d1e21}
-.film-group.has-speeds.selected{background:var(--accent-soft)}
-.film-group.has-speeds>.film-option.selected{background:transparent}
-.film-copy .speed-count{font-style:normal;margin-left:6px;color:var(--muted)}
-.film-speeds{display:grid;grid-template-rows:0fr;transition:grid-template-rows .2s var(--ease-out)}
-.film-speeds>div{display:flex;flex-wrap:wrap;gap:4px;min-height:0;overflow:hidden;padding:0 9px 0 50px}
-.film-group:hover .film-speeds{grid-template-rows:1fr;transition-delay:.12s}
-.film-group:focus-within .film-speeds,.film-group.selected .film-speeds{grid-template-rows:1fr;transition-delay:0s}
-.film-speeds>div::after{content:"";flex-basis:100%;height:6px}
-.film-speeds button{position:relative;min-height:26px;padding:0 8px;border:1px solid var(--line);border-radius:5px;font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+/* Film families: one row per film; its speeds (ISO) open under it as a segmented strip on hover, focus or selection (src/filmFamilies.ts). */
+.film-group{display:flex;flex-direction:column;flex-shrink:0;border:1px solid transparent;border-radius:8px;min-width:0;transition:background .16s,border-color .16s}
+.film-group>.film-option,.film-group>.film-option:hover,.film-group>.film-option.selected{background:transparent;border-color:transparent}
+.film-group:hover{background:#1f2023}
+.film-group.selected{background:var(--accent-soft);border-color:#9aff0052}
+.film-option .speed-count{position:absolute;top:10px;right:9px;display:flex;align-items:center;gap:4px;font:10px var(--mono);color:var(--faint);transition:opacity .16s}
+.film-option .speed-count>i{width:9px;height:7px;border:1px solid currentColor;border-radius:2px;box-shadow:2px -2px 0 -1px var(--surface),2px -2px 0 0 currentColor}
+.film-group:hover .speed-count,.film-group:focus-within .speed-count{opacity:0}
+.film-speeds{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s var(--ease-out)}
+.film-speeds>div{min-height:0;overflow:hidden;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;margin:0 9px;padding:0 3px;border-radius:6px;background:var(--well);opacity:0;transition:opacity .16s,padding .22s var(--ease-out),margin .22s var(--ease-out)}
+.film-group:hover .film-speeds,.film-group:focus-within .film-speeds,.film-group.selected .film-speeds{grid-template-rows:1fr}
+.film-group:hover .film-speeds>div,.film-group:focus-within .film-speeds>div,.film-group.selected .film-speeds>div{opacity:1;padding:3px;margin:0 9px 9px}
+.film-group:hover .film-speeds,.film-group:hover .film-speeds>div{transition-delay:.1s}
+.film-group.selected .film-speeds,.film-group.selected .film-speeds>div,.film-group:focus-within .film-speeds,.film-group:focus-within .film-speeds>div{transition-delay:0s}
+.film-speeds button{position:relative;min-width:0;min-height:28px;padding:0 1px;border-radius:4px;font:11.5px var(--mono);letter-spacing:-.2px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .film-speeds button:hover{background:var(--raised);color:var(--text)}
-.film-speeds button.active{border-color:var(--accent);color:var(--accent);background:#9aff000d}
-.film-speeds .speed-new{position:absolute;top:3px;right:3px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
-@media(hover:none){.film-group.has-speeds:hover{background:transparent}.film-group.has-speeds.selected:hover{background:var(--accent-soft)}.film-group:not(.selected):hover .film-speeds{grid-template-rows:0fr}}
-@media(max-width:900px) and (min-width:651px){.film-group .film-option{height:100%}}
-@media(max-width:650px){.film-group{flex:0 0 190px;width:190px;border:1px solid var(--line);scroll-snap-align:start}.film-group.selected{border-color:var(--accent)}.film-group>.film-option,.film-group>.film-option.selected{width:100%;flex:none;border-color:transparent;scroll-snap-align:none}.film-speeds>div{padding:0 9px}.film-speeds button{min-height:34px;padding:0 10px}}
+.film-speeds button.active{background:#9aff001f;color:var(--accent);box-shadow:inset 0 0 0 1px #9aff0045}
+.film-speeds sup{font-size:9px;margin-left:1px;vertical-align:5px;color:inherit;opacity:.8}
+.film-speeds .speed-new{position:absolute;top:4px;right:4px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+@media(hover:none){.film-group:not(.selected):hover{background:transparent}.film-group:not(.selected):hover .film-speeds{grid-template-rows:0fr}.film-group:not(.selected):hover .film-speeds>div{opacity:0;padding:0 3px;margin:0 9px}.film-group:not(.selected):hover .speed-count{opacity:1}}
+@media(max-width:900px) and (min-width:651px){.film-group .film-option{flex:1}}
+@media(max-width:650px){.film-group{flex:0 0 190px;width:190px;border-color:var(--line);scroll-snap-align:start}.film-group.has-speeds{flex-basis:216px;width:216px}.film-group.selected{border-color:var(--accent)}.film-group>.film-option{width:100%;flex:1 0 auto;scroll-snap-align:none}.film-speeds button{min-height:34px}}
+/* Phones: film choice sits above the preview, so picking a film and seeing it need no scrolling back and forth. */
+@media(max-width:650px){.workspace>.film-library{order:0}.workspace>.preview-panel{order:1}.film-library .library-description,.film-library>.section-label,.preview-panel>.camera-input-panel{display:none}.film-library .search-field{margin-top:12px}.preview-toolbar .film-jump{display:none}}
+/* Phone paper row under the film list (main.tsx .paper-quick): short names, ⓘ opens a one-line detail. */
+.paper-quick{display:none}
+@media(max-width:650px){
+.paper-quick{display:block;padding:0 12px 12px}
+.paper-quick-row{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:2px}
+.paper-chip{display:flex;align-items:center;flex-shrink:0;border:1px solid var(--line);border-radius:6px;background:#1e1f23;scroll-snap-align:start}
+.paper-chip.selected{border-color:var(--accent);background:var(--accent-soft)}
+.paper-chip>button:first-child{position:relative;min-height:34px;padding:0 4px 0 10px;font-size:13px;color:var(--muted);white-space:nowrap}
+.paper-chip.selected>button:first-child{color:var(--text)}
+.paper-chip-pick{display:inline-block;width:5px;height:5px;margin-left:5px;border-radius:50%;background:var(--accent);vertical-align:2px}
+.paper-chip-info{display:flex;align-items:center;justify-content:center;width:30px;min-height:34px;color:var(--faint)}
+.paper-chip-info[aria-expanded=true]{color:var(--accent)}
+.paper-quick-info{position:relative;margin-top:8px;padding:9px 34px 9px 11px;border:1px solid var(--line);border-radius:6px;background:var(--well);font-size:12px;line-height:1.5}
+.paper-quick-info strong{display:block;font-size:13px;font-weight:500;color:var(--text)}
+.paper-quick-info span{color:var(--faint)}
+.paper-quick-info em{font-style:normal;margin-left:6px;color:var(--accent)}
+.paper-quick-info>button{position:absolute;top:4px;right:4px;width:28px;height:28px;font-size:18px;color:var(--faint)}
+.recipe-panel .paper-fieldset,.paper-section>p.section-description{display:none}
+/* Shorter controls on phones. */
+.search-field{min-height:38px;margin:12px 12px 8px}
+.brand-filters{margin:0 12px 8px}
+.brand-filters button{min-height:32px;font-size:13px;padding:4px 8px}
+.film-list{padding-bottom:10px}
+.film-group>.film-option{min-height:0;padding:8px 9px}
+.film-speeds button{min-height:28px}
+.view-switch button{min-height:32px}
+.upload-button{min-height:36px}
+.preview-heading{min-height:56px}
+.paper-section{padding:16px 14px}
+.process-option{min-height:38px}
+.cast-option{min-height:42px;padding:6px 8px}
+.export-section select,.download-button{min-height:40px}
+}
