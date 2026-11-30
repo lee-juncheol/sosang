@@ -6,6 +6,8 @@ import './filmCanister.css'
 // These are decorative marks; the adjacent film name supplies the accessible label.
 const stockColor = (stock: Stock) => stock.brand === 'Fujifilm'
   ? '#7cb79e'
+  : stock.brand === 'Konica' ? '#8fb0d6'
+  : stock.brand === 'AgfaPhoto' ? '#d98f86'
   : stock.id.includes('vision') || stock.id.includes('verita')
     ? '#a5a3c5'
     : stock.id.includes('gold') || stock.id.includes('ektar') ? '#dda363' : '#cfb88c'
@@ -19,6 +21,6 @@ export function FilmCanister({ stock }: { stock: Stock }) {
   const iso = stock.name.match(/(?:^|[^0-9])(\d{2,3})(?:D|T|F|H)?\b/)?.[1] || '35'
   return <span className="film-canister" aria-hidden="true" style={{ '--stock-color': stockColor(stock) } as CSSProperties}>
     <span className="film-canister-cap"/>
-    <span className="film-canister-body"><span>{stock.brand === 'Kodak' ? 'K' : 'F'}</span><b>{iso}</b><i/></span>
+    <span className="film-canister-body"><span>{stock.brand.charAt(0).toUpperCase()}</span><b>{iso}</b><i/></span>
   </span>
 }

@@ -48,7 +48,7 @@ const paths: Record<string, React.ReactNode> = {
   external: <><path d="M14 3h7v7m0-7L10 14"/><path d="M10 4H4v16h16v-6"/></>,
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg> }
-const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '')
+const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm|Konica|AgfaPhoto) (Professional )?/i, '')
 // Paper names for the phone paper row: Crystal Archive, 2383, 2393, Portra Endura …
 const compactPaperName = (name: string) => shortName(name).replace(/^Vision (Premier )?/, '').replace(/ Type II$/, '')
 const sizeLabel = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`
@@ -400,7 +400,7 @@ function App() {
   const selectedQa = selectStdQa(combo, exportCameraId)
   const stdMetric = selectedQa.metric
   const stdWarnings = selectedQa.warnings
-  const filtered = libraryFilms.filter(f => (brand === '모두' || f.brand === brand) && f.name.toLowerCase().includes(search.toLowerCase()))
+  const filtered = libraryFilms.filter(f => (brand === '모두' || f.brand === brand || (brand === '기타' && f.brand !== 'Kodak' && f.brand !== 'Fujifilm')) && f.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => (a.id === 'kodak_portra_400' ? -1 : b.id === 'kodak_portra_400' ? 1
       : Number(a.type === 'supplied') - Number(b.type === 'supplied') || a.brand.localeCompare(b.brand) || a.name.localeCompare(b.name)))
   const formatName = format === 'vlog' ? 'V-Log' : format === 'std' ? stdLabel : `${camera?.name || '—'} STD + V-Log`
@@ -426,7 +426,7 @@ function App() {
         <aside id="film-library" className="film-library" ref={filmLibrary} tabIndex={-1} aria-label={t("필름 선택")}>
           <div className="section-label"><span>{t("필름 & 인화지")}</span><small>{libraryFilms.length}</small></div><p className="library-description">{t("필름 프로파일과 후지 필름 시뮬레이션")}</p>
           <label className="search-field"><Icon name="search" size={16}/><input placeholder={t("필름 검색")} aria-label={t("필름 검색")} value={search} onChange={e => setSearch(e.target.value)}/>{search && <button aria-label={t("검색 지우기")} onClick={() => setSearch('')}><Icon name="close" size={14}/></button>}</label>
-          <div ref={brandFilters} className="brand-filters segmented" aria-label={t("필름 브랜드")}>{['모두','Kodak','Fujifilm'].map(b => <button key={b} aria-pressed={brand === b} className={brand === b ? 'active' : ''} onClick={() => setBrand(b)}>{t(b)}</button>)}</div>
+          <div ref={brandFilters} className="brand-filters segmented" aria-label={t("필름 브랜드")}>{['모두','Kodak','Fujifilm', ...(libraryFilms.some(f => f.brand !== 'Kodak' && f.brand !== 'Fujifilm') ? ['기타'] : [])].map(b => <button key={b} aria-pressed={brand === b} className={brand === b ? 'active' : ''} onClick={() => setBrand(b)}>{t(b)}</button>)}</div>
           <div className="film-list">{filtered.length ? filmFamilies(filtered).map(family => {
             const current = family.variants.find(v => v.stock.id === film.id)
             const shown = current ?? family.variants.find(v => v.stock.id === familyPick[family.key]) ?? family.variants[0]

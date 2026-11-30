@@ -57,7 +57,10 @@ AMOUNT_POLICY = 'chroma-target'
 TARGET_CHROMA_DEFAULT = 6.0
 TARGET_CHROMA = {'kodak_vision3_200t': 10.0, 'kodak_vision3_500t': 10.0,
                  # Known as the most neutral Portra / daylight-balanced cine stocks: keep only a hint.
-                 'kodak_portra_160': 2.0, 'kodak_vision3_50d': 2.0, 'kodak_vision3_250d': 2.0}
+                 'kodak_portra_160': 2.0, 'kodak_vision3_50d': 2.0, 'kodak_vision3_250d': 2.0,
+                 # 2026-11-30 datasheet drafts follow their Vision3 / upstream siblings.
+                 'kodak_vision2_100t': 10.0, 'kodak_vision2_200t': 10.0,
+                 'kodak_vision2_expression_500t': 10.0, 'kodak_exr_200t': 10.0, 'kodak_vision2_250d': 2.0}
 MIN_AMOUNT = 0.2
 # Editorial cast direction (CIELAB hue, degrees) for films whose database
 # direction is the opposite of their known look (database hue in brackets):
@@ -66,7 +69,14 @@ MIN_AMOUNT = 0.2
 #   Vision3 tungsten stocks in daylight cyan-blue (green-cyan 168-202).
 TARGET_HUE = {'fujifilm_c200': 180.0, 'fujifilm_xtra_400': 160.0,
               'kodak_gold_200': 75.0, 'kodak_ultramax_400': 60.0,
-              'kodak_vision3_200t': 215.0, 'kodak_vision3_500t': 215.0}
+              'kodak_vision3_200t': 215.0, 'kodak_vision3_500t': 215.0,
+              # 2026-11-30 drafts: tungsten stocks like Vision3 200T/500T.
+              'kodak_vision2_100t': 215.0, 'kodak_vision2_200t': 215.0,
+              'kodak_vision2_expression_500t': 215.0, 'kodak_exr_200t': 215.0,
+              # Derived from sheet-vs-sheet filter data (artifacts/films/cast_root), not a remembered look.
+              'agfaphoto_vista_200': 61.7,
+              # Daylight cine category rule (REVIEW-2026-11-30 section 7): mean data direction of VISION3 50D/250D.
+              'kodak_vision2_250d': 210.0}
 DIRECTION_POLICY_DATA = 'film-data'
 DIRECTION_POLICY_HUE = 'editorial-hue'
 HUE_FORMULA = 'appliedCC = filmCC + hueShiftCC'
@@ -75,7 +85,7 @@ LIMITATIONS = [
     'Experimental Film Lab variant, not an upstream spektrafilm preset.',
     'The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.',
     'The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.',
-    'Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.',
+    'Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts, Vision2 250D and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.',
     'Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.',
     'Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized.',
 ]

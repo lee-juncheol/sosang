@@ -12,6 +12,8 @@ Current extensions
   KB-1004E; see artifacts/eterna-cp-3523xd/README.md for how and its limits.
 - Fujifilm Eterna 250/250D/400/500, Eterna Vivid 160/250D/500, Reala 500D, F-64D: experimental
   camera negative drafts from Fujifilm datasheets; see artifacts/films/README.md.
+- Kodak Vision2 250D/100T/200T/Expression 500T, EXR 200T, AgfaPhoto Vista 200 (2026-11-30): experimental drafts from manufacturer datasheets; see
+  artifacts/films/_release_2026-11-30/README.md.
 """
 from __future__ import annotations
 
@@ -24,7 +26,8 @@ FILM_NOTE = ('Film Lab draft from the Fujifilm datasheet (see artifacts/films/RE
              'Kodak Vision3 500T/50D datasheets against upstream profiles. Not compared with real film.')
 EXPERIMENTAL = {
     'fujifilm_eterna_cp_3523xd': 'Film Lab draft from the Fujifilm ETERNA-CP 3523XD datasheet (KB-1004E); '
-                                 'not an upstream spektrafilm profile and not compared with a real print.',
+                                 'not an upstream spektrafilm profile and not compared with a real print; '
+                                 'mid-gray calibrated to the 2383 convention (log E -0.051).',
     'fujifilm_eterna_250': FILM_NOTE,
     'fujifilm_eterna_250d': FILM_NOTE,
     'fujifilm_eterna_400': FILM_NOTE,
@@ -34,13 +37,34 @@ EXPERIMENTAL = {
     'fujifilm_eterna_vivid_500': FILM_NOTE,
     'fujifilm_reala_500d': FILM_NOTE,
     'fujifilm_f64d': FILM_NOTE,
+    # 2026-11-30 datasheet drafts (artifacts/films/_release_2026-11-30/manifest.json).
+    'kodak_vision2_250d': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_250d (photo dE00 1.97), about the recipe error, so it may not look clearly different.',
+    'kodak_vision2_100t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_200t (photo dE00 2.58), about the recipe error, so it may not look clearly different.',
+    'kodak_vision2_200t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_200t (photo dE00 2.54), about the recipe error, so it may not look clearly different.',
+    'kodak_vision2_expression_500t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_500t (photo dE00 2.37), about the recipe error, so it may not look clearly different.',
+    'kodak_exr_200t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_500t (photo dE00 3.1), about the recipe error, so it may not look clearly different.',
+    'agfaphoto_vista_200': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to fujifilm_xtra_400 (photo dE00 2.55), about the recipe error, so it may not look clearly different.',
 }
 _installed = False
 _upstream_filters = None
 
 
+# Extension stocks keep the order they were first published in, so download numbers of
+# existing looks never move; anything not listed yet follows in name order.
+PUBLISHED_ORDER = [
+    # 2026-11-17
+    'fujifilm_eterna_250', 'fujifilm_eterna_250d', 'fujifilm_eterna_400', 'fujifilm_eterna_500',
+    'fujifilm_eterna_cp_3523xd', 'fujifilm_eterna_vivid_160', 'fujifilm_eterna_vivid_250d',
+    'fujifilm_eterna_vivid_500', 'fujifilm_f64d', 'fujifilm_reala_500d',
+    # 2026-11-30
+    'kodak_vision2_250d', 'kodak_vision2_100t', 'kodak_vision2_200t', 'kodak_vision2_expression_500t', 'kodak_exr_200t', 'agfaphoto_vista_200',
+]
+
+
 def extra_stocks():
-    return sorted(p.stem for p in DIRECTORY.glob('*.json') if p != FILTERS_PATH)
+    stocks = sorted(p.stem for p in DIRECTORY.glob('*.json') if p != FILTERS_PATH)
+    rank = {stock: i for i, stock in enumerate(PUBLISHED_ORDER)}
+    return sorted(stocks, key=lambda s: (rank.get(s, len(rank)), s))
 
 
 def extra_filters():

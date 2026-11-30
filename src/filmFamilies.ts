@@ -10,7 +10,7 @@ export interface FilmVariant<T extends FamilyStock> {
 }
 export interface FilmFamily<T extends FamilyStock> { key: string; name: string; variants: FilmVariant<T>[] }
 
-const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '')
+const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm|Konica|AgfaPhoto) (Professional )?/i, '')
 // "Portra 400", "Vision3 500T", "Eterna Vivid 250D", "Portra 800 (Push 1)"
 const SPEED = /^(.+?) (\d{2,4})([A-Z]?)(?: \((Push|Pull) (\d)\))?$/
 

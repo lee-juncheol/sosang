@@ -21,7 +21,7 @@ const manifestPaths: Record<Collection, string> = {
   examples: '/gallery/manifest.json',
   recommended: '/gallery/recommended/manifest.json',
 }
-const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm) (Professional )?/, '')
+const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm|Konica|AgfaPhoto) (Professional )?/, '')
 const safePath = (path: unknown, collection: Collection): path is string =>
   typeof path === 'string' && path.startsWith(collection === 'recommended' ? '/gallery/recommended/' : '/gallery/') && !path.includes('..')
 

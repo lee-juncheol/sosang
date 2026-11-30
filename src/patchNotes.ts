@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-11-30', date: '2026-11-30', items: {
+    ko: ['데이터시트로 만든 실험 필름 6종을 추가했어요: Kodak Vision2 250D·100T·200T, Vision2 Expression 500T, EXR 200T, AgfaPhoto Vista 200. 실제 필름과 비교하지 않은 초안이라, 비슷한 기존 필름과 차이가 작을 수 있어요.',
+      '같은 필름의 다른 감도(Portra 160·400·800 등)를 한 줄로 묶었어요. 필름 위에 마우스를 올리면 감도를 고를 수 있어요.',
+      '휴대폰에서는 필름과 인화지 선택이 미리보기 위에 와요.',
+      'Fujifilm ETERNA-CP 3523XD 인화를 보정해 중간 회색이 다른 영화용 프린트 필름(2383)과 비슷한 밝기로 나와요. 이전보다 조금 어두워요.'],
+    en: ['Added 6 experimental films made from datasheets: Kodak Vision2 250D, 100T and 200T, Vision2 Expression 500T, EXR 200T and AgfaPhoto Vista 200. They are drafts not compared with real film, so they may look close to similar films already here.',
+      'Speeds of the same film (Portra 160, 400, 800 and so on) now share one row. Hover over a film to pick its speed.',
+      'On phones, film and paper choices now sit above the preview.',
+      'Fujifilm ETERNA-CP 3523XD prints were recalibrated so mid-gray comes out about as bright as on other print films (2383). They are a little darker than before.'] } },
   { id: '2026-11-29-0.1.12', date: '2026-11-29', app: '0.1.12', items: {
     ko: ['카메라 LUT 목록을 읽지 못했을 때도 문의하기에 카메라 기종과 펌웨어가 자동으로 채워져요.'],
     en: ['The contact form now fills in the camera model and firmware even when reading its LUT list failed.'] } },

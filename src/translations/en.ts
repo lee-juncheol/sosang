@@ -306,6 +306,7 @@ export const english: Readonly<Record<string, string>> = {
   "사용자 촬영 사진의 권리는 촬영자에게 있습니다. 사진에는 LUT의 CC BY-SA 라이선스가 적용되지 않습니다. 기술 테스트 패턴은 CC0입니다.": "Photographs remain the property of their photographer and are not covered by the LUTs’ CC BY-SA license. The technical test pattern is CC0.",
   "기존 spektrafilm 모델의 LUT는 Andrea Volpato의 프로파일에서 파생했으며 CC BY-SA 4.0으로 제공합니다. Film Lab에서 LUT 생성과 STD 입력의 직접 계산을 수행했으며, 네거티브 디지털 모드에는 별도의 고정 양화 변환을 추가했습니다. FUJIFILM 공식 LUT와 그 관련 데이터는 FUJIFILM의 권리와 이용 조건을 따릅니다. 이를 포함하는 새 합성 LUT에 CC BY-SA 라이선스를 일괄 부여하지 않습니다. 인화지 모델의 spektrafilm 출처·라이선스 표기는 유지합니다. 공식 제휴 제품이 아닙니다.": "The spektrafilm-based LUTs are derived from Andrea Volpato’s profiles and provided under CC BY-SA 4.0. Film Lab generated the LUTs and implemented direct STD input evaluation, with a separate fixed positive conversion for negative digital mode. Official FUJIFILM LUTs and related data are governed by FUJIFILM’s rights and terms. Composite LUTs containing them are not assigned a blanket CC BY-SA license. Attribution and licensing for the spektrafilm print model are retained. This is not an officially affiliated product.",
   "모두": "All",
+  "기타": "Other",
   "언어 선택": "Language",
   "한국어로 전환": "Switch to Korean",
   "영어로 전환": "Switch to English",

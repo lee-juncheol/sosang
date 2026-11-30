@@ -10,7 +10,10 @@ export const UPSTREAM_PAPERS = 8;
 export const EXTENSION_PAPERS = ['fujifilm_eterna_cp_3523xd'];
 // Film Lab draft camera negatives from Fujifilm datasheets (artifacts/films).
 export const EXTENSION_FILMS = ['fujifilm_eterna_250', 'fujifilm_eterna_250d', 'fujifilm_eterna_400', 'fujifilm_eterna_500',
-  'fujifilm_eterna_vivid_160', 'fujifilm_eterna_vivid_250d', 'fujifilm_eterna_vivid_500', 'fujifilm_reala_500d', 'fujifilm_f64d'];
+  'fujifilm_eterna_vivid_160', 'fujifilm_eterna_vivid_250d', 'fujifilm_eterna_vivid_500', 'fujifilm_reala_500d', 'fujifilm_f64d',
+  // 2026-11-30 drafts from Kodak and AgfaPhoto datasheets (artifacts/films/_release_2026-11-30).
+  'kodak_vision2_250d', 'kodak_vision2_100t', 'kodak_vision2_200t', 'kodak_vision2_expression_500t', 'kodak_exr_200t',
+  'agfaphoto_vista_200'];
 export const LAB_AIM_METHOD = 'film-lab-lab-aim-v1';
 export const LAB_AIM_SUFFIX = '__labaim';
 export const LAB_AIM_NUMBER_OFFSET = 2000;
