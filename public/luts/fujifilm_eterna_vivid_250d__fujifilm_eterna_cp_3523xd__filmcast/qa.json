@@ -1,25 +1,25 @@
 {
   "fileChecks": "passed",
   "rowsPerCube": 35937,
-  "serializationMaxError": 4.999987653353521e-07,
+  "serializationMaxError": 4.999947696981977e-07,
   "processMode": "negative_print",
   "scanFilm": false,
   "referenceModel": "spektrafilm-print-reference-blend-v1",
   "vlogVsDirectEngine": {
     "tetrahedral": {
-      "mean": 0.0016783767197783082,
-      "p95": 0.005203037475110206,
-      "p99": 0.009819174473646696,
-      "max": 0.023673457819273325,
+      "mean": 0.0016533900331900803,
+      "p95": 0.005075349833807662,
+      "p99": 0.009548010745696008,
+      "max": 0.024155634576807528,
       "samples": 4350,
       "metric": "max absolute RGB channel error",
       "space": "encoded sRGB 0–1"
     },
     "trilinear": {
-      "mean": 0.002056645918027916,
-      "p95": 0.006596836313665929,
-      "p99": 0.013521074314940823,
-      "max": 0.03431776619553473,
+      "mean": 0.0020353711806834615,
+      "p95": 0.0063931417575154486,
+      "p99": 0.013643340365490121,
+      "max": 0.03280701370802175,
       "samples": 4350,
       "metric": "max absolute RGB channel error",
       "space": "encoded sRGB 0–1"
@@ -44,18 +44,18 @@
     "baseline": "Reference film neutral filters on the same paper (fixed lab pack)",
     "filmCC": [
       0.0,
-      12.754806519776395,
-      79.72040832518326
+      13.184755462153827,
+      77.080965708014
     ],
     "referenceCC": [
       0.0,
-      31.68165941598807,
-      80.77170867196565
+      32.092297529041275,
+      78.12758687607395
     ],
     "appliedCC": [
       0.0,
-      18.24359385967778,
-      80.02528542575016
+      18.667942661551187,
+      77.38448584675139
     ],
     "formula": "appliedCC = amount * filmCC + (1 - amount) * referenceCC",
     "databaseSha256": "8bbf8d8db76aecdc9e94bc0b1e31f3329553eeda56d210ab36294fa5e4bf3b13",
@@ -71,26 +71,26 @@
       "Experimental Film Lab variant, not an upstream spektrafilm preset.",
       "The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.",
       "The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.",
-      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
+      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
       "Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.",
       "Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized."
     ],
     "amountPolicy": "chroma-target",
     "targetChroma": 6.0,
-    "grayChroma": 6.03006274603245,
-    "grayHue": 159.76048181632967,
+    "grayChroma": 6.059945921666089,
+    "grayHue": 158.39781420815618,
     "calibrationGray": {
       "input": "linear V-Gamut RGB = [0.184, 0.184, 0.184], V-Log encoded",
       "outputSpace": "sRGB, 8-bit scale (unrounded)",
       "base": [
-        131.6189123827253,
-        131.6189123829409,
-        131.6189123826265
+        117.06034332342261,
+        117.06034332382913,
+        117.06034332323127
       ],
       "filmCast": [
-        125.86745131516564,
-        137.6928890301283,
-        131.0453155805306
+        111.42407252565104,
+        122.82871806982371,
+        116.10282736938245
       ]
     }
   },
@@ -101,26 +101,26 @@
   "metricReference": "Serialized camera-specific Standard-to-V-Log adapter (trilinear) followed by the unchanged serialized creative VLOG cube (tetrahedral). stdVsDirectEngine is a compatibility key for this sequential transform; it measures 33-grid rebaking error, not a continuous engine or camera accuracy.",
   "stdVsDirectEngine": {
     "tetrahedral": {
-      "mean": 0.0007265605574049329,
-      "p95": 0.002442425773255692,
-      "p99": 0.004193958465609572,
-      "max": 0.01050727758151243,
+      "mean": 0.0006922009769046692,
+      "p95": 0.0022608213612168933,
+      "p99": 0.004049940939540663,
+      "max": 0.01150792932846062,
       "samples": 4478,
       "metric": "max absolute RGB channel error",
       "space": "encoded sRGB 0–1"
     },
     "trilinear": {
-      "mean": 0.0007563316495881903,
-      "p95": 0.0023138517500865285,
-      "p99": 0.003921568663220338,
-      "max": 0.012002302823678673,
+      "mean": 0.0007196055677695955,
+      "p95": 0.0021280304282767976,
+      "p99": 0.003770534801799272,
+      "max": 0.014288044050070309,
       "samples": 4478,
       "metric": "max absolute RGB channel error",
       "space": "encoded sRGB 0–1"
     }
   },
-  "stdSerializationMaxError": 4.999712033271209e-10,
-  "sourceVlogSha256": "a9d7d5dd429c85b45040308faf00b3c4f942b2d1cc9e35f2e065eff3240837f6",
+  "stdSerializationMaxError": 4.999903824298713e-10,
+  "sourceVlogSha256": "35fa143da8a5cf4844da5dc3fab14ffc1b006c3a98d9e04ffdaf12d8b323b956",
   "sourceAdapterSha256": "a46b3369f1d9f4d8948e6fc9f20ed5594602b7361a0e1a0958b9d06a4d0611f1",
   "vlogUnchanged": true,
   "warnings": [

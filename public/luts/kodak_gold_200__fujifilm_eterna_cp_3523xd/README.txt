@@ -18,7 +18,7 @@ Source adapter: https://github.com/shenmintao/V-Log-Alchemy/blob/e51ba9a23458ff5
 Adapter modified by Film Lab: smoothed only in colours with no nearby camera
 sample (fixes a cyan band in blue skies); neutral axis unchanged.
 Adapter SHA256 (Film Lab smoothed): a46b3369f1d9f4d8948e6fc9f20ed5594602b7361a0e1a0958b9d06a4d0611f1
-Creative VLOG SHA256: 36cd211e2353ce11151ebf90fe46124e426111a15966738f0936a7561c21795d
+Creative VLOG SHA256: 8cca3d8f716779e3ddaa898bbf5df21e3aa4eab38ffc684df0b7e9adc119be34
 Upstream camera calibration status: pending.
 
 Modified by Film Lab: merged camera Standard adapter and creative VLOG renderer.

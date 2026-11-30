@@ -8,8 +8,8 @@
   "status": "ready",
   "filmCast": {
     "method": "spektrafilm-print-reference-blend-v1",
-    "amount": 0.52,
-    "percent": 52,
+    "amount": 0.54,
+    "percent": 54,
     "experimental": true,
     "film": "kodak_portra_800_push2",
     "paper": "fujifilm_eterna_cp_3523xd",
@@ -24,18 +24,18 @@
     "baseline": "Reference film neutral filters on the same paper (fixed lab pack)",
     "filmCC": [
       0.0,
-      44.191412090706834,
-      96.17116592774593
+      44.59433701465433,
+      93.60219746875987
     ],
     "referenceCC": [
       0.0,
-      31.68165941598807,
-      80.77170867196565
+      32.092297529041275,
+      78.12758687607395
     ],
     "appliedCC": [
       0.0,
-      38.18673080684182,
-      88.77942644497139
+      38.843398851272326,
+      86.48387659612435
     ],
     "formula": "appliedCC = amount * filmCC + (1 - amount) * referenceCC",
     "databaseSha256": "8bbf8d8db76aecdc9e94bc0b1e31f3329553eeda56d210ab36294fa5e4bf3b13",
@@ -51,51 +51,51 @@
       "Experimental Film Lab variant, not an upstream spektrafilm preset.",
       "The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.",
       "The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.",
-      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
+      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
       "Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.",
       "Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized."
     ],
     "amountPolicy": "chroma-target",
     "targetChroma": 6.0,
-    "grayChroma": 6.021997917026471,
-    "grayHue": 31.225398702397207,
+    "grayChroma": 6.047439747948958,
+    "grayHue": 35.59094974918154,
     "calibrationGray": {
       "input": "linear V-Gamut RGB = [0.184, 0.184, 0.184], V-Log encoded",
       "outputSpace": "sRGB, 8-bit scale (unrounded)",
       "base": [
-        129.86444755912808,
-        129.86444756114122,
-        129.86444756446465
+        115.20228055654384,
+        115.2022805573179,
+        115.2022805565546
       ],
       "filmCast": [
-        143.61477756608187,
-        129.07462107490966,
-        127.02142190454084
+        128.5245501188704,
+        114.54993899515179,
+        111.7664706614805
       ]
     }
   },
   "qa": {
     "fileChecks": "passed",
     "rowsPerCube": 35937,
-    "serializationMaxError": 4.999998804711137e-07,
+    "serializationMaxError": 4.999944719363825e-07,
     "processMode": "negative_print",
     "scanFilm": false,
     "referenceModel": "spektrafilm-print-reference-blend-v1",
     "vlogVsDirectEngine": {
       "tetrahedral": {
-        "mean": 0.002957952063557753,
-        "p95": 0.010236603128938725,
-        "p99": 0.01958717471635747,
-        "max": 0.14447429512307527,
+        "mean": 0.00291720875542149,
+        "p95": 0.010420133760727389,
+        "p99": 0.019445088403897515,
+        "max": 0.12960751122553799,
         "samples": 4350,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       },
       "trilinear": {
-        "mean": 0.003925293896442676,
-        "p95": 0.015000407608879765,
-        "p99": 0.027411527447559654,
-        "max": 0.10605585228808476,
+        "mean": 0.003926322450847823,
+        "p95": 0.015398092397013683,
+        "p99": 0.029115499569871164,
+        "max": 0.09842015149443162,
         "samples": 4350,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
@@ -104,8 +104,8 @@
     "cameraVerified": false,
     "filmCast": {
       "method": "spektrafilm-print-reference-blend-v1",
-      "amount": 0.52,
-      "percent": 52,
+      "amount": 0.54,
+      "percent": 54,
       "experimental": true,
       "film": "kodak_portra_800_push2",
       "paper": "fujifilm_eterna_cp_3523xd",
@@ -120,18 +120,18 @@
       "baseline": "Reference film neutral filters on the same paper (fixed lab pack)",
       "filmCC": [
         0.0,
-        44.191412090706834,
-        96.17116592774593
+        44.59433701465433,
+        93.60219746875987
       ],
       "referenceCC": [
         0.0,
-        31.68165941598807,
-        80.77170867196565
+        32.092297529041275,
+        78.12758687607395
       ],
       "appliedCC": [
         0.0,
-        38.18673080684182,
-        88.77942644497139
+        38.843398851272326,
+        86.48387659612435
       ],
       "formula": "appliedCC = amount * filmCC + (1 - amount) * referenceCC",
       "databaseSha256": "8bbf8d8db76aecdc9e94bc0b1e31f3329553eeda56d210ab36294fa5e4bf3b13",
@@ -147,26 +147,26 @@
         "Experimental Film Lab variant, not an upstream spektrafilm preset.",
         "The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.",
         "The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.",
-        "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
+        "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
         "Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.",
         "Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized."
       ],
       "amountPolicy": "chroma-target",
       "targetChroma": 6.0,
-      "grayChroma": 6.021997917026471,
-      "grayHue": 31.225398702397207,
+      "grayChroma": 6.047439747948958,
+      "grayHue": 35.59094974918154,
       "calibrationGray": {
         "input": "linear V-Gamut RGB = [0.184, 0.184, 0.184], V-Log encoded",
         "outputSpace": "sRGB, 8-bit scale (unrounded)",
         "base": [
-          129.86444755912808,
-          129.86444756114122,
-          129.86444756446465
+          115.20228055654384,
+          115.2022805573179,
+          115.2022805565546
         ],
         "filmCast": [
-          143.61477756608187,
-          129.07462107490966,
-          127.02142190454084
+          128.5245501188704,
+          114.54993899515179,
+          111.7664706614805
         ]
       }
     },
@@ -177,26 +177,26 @@
     "metricReference": "Serialized camera-specific Standard-to-V-Log adapter (trilinear) followed by the unchanged serialized creative VLOG cube (tetrahedral). stdVsDirectEngine is a compatibility key for this sequential transform; it measures 33-grid rebaking error, not a continuous engine or camera accuracy.",
     "stdVsDirectEngine": {
       "tetrahedral": {
-        "mean": 0.0010399606165309259,
-        "p95": 0.003446428441612095,
-        "p99": 0.005650089614754091,
-        "max": 0.012718965985699049,
+        "mean": 0.0010083993560893274,
+        "p95": 0.0033654798858275266,
+        "p99": 0.005551916431466182,
+        "max": 0.013410888735653465,
         "samples": 4478,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       },
       "trilinear": {
-        "mean": 0.0013316360608972135,
-        "p95": 0.0042669448148578565,
-        "p99": 0.007111232438854559,
-        "max": 0.015565503777151546,
+        "mean": 0.001299224298496922,
+        "p95": 0.004192054743348875,
+        "p99": 0.007182333176411518,
+        "max": 0.015470665228586783,
         "samples": 4478,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       }
     },
-    "stdSerializationMaxError": 4.999903824298713e-10,
-    "sourceVlogSha256": "2e506e9ad937026f6364a9b2954bfb1e05f3eacc107b1977dd6c354720c12c56",
+    "stdSerializationMaxError": 4.999999858590343e-10,
+    "sourceVlogSha256": "438b7dbf2a9987317a4effd9bac36263ee3d4101b3b276f4965f628521d954ec",
     "sourceAdapterSha256": "a46b3369f1d9f4d8948e6fc9f20ed5594602b7361a0e1a0958b9d06a4d0611f1",
     "vlogUnchanged": true,
     "warnings": [
@@ -219,31 +219,31 @@
       "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186STD.cube",
       "name": "1186STD.cube",
       "bytes": 1293941,
-      "sha256": "5349de4f009c9ce7e650a167a4205447647b85b06e97f9f386d5e275b8727a41"
+      "sha256": "f80de8f587a8797fa2bac2e0b56d549147f727480c35e856c6fc1cc6be70d2e0"
     },
     "vlog": {
       "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186VLOG.cube",
       "name": "1186VLOG.cube",
       "bytes": 970431,
-      "sha256": "2e506e9ad937026f6364a9b2954bfb1e05f3eacc107b1977dd6c354720c12c56"
+      "sha256": "438b7dbf2a9987317a4effd9bac36263ee3d4101b3b276f4965f628521d954ec"
     },
     "zip": {
       "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186LUTS.zip",
       "name": "1186LUTS.zip",
-      "bytes": 976917,
-      "sha256": "4b49561712b8abd719f478ea346d2e7e54343949905ca174d9702642bae6928b"
+      "bytes": 976236,
+      "sha256": "e8954d6f9d14b46c7cd76eeafbc1482b36f36713f74668db22b5bbdd5540f4eb"
     },
     "qa": {
       "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/qa.json",
       "name": "qa.json",
-      "bytes": 5622,
-      "sha256": "66179d12b9d101377c22200662ca7fe64e5103dc6b3049a9e7440164163c7ded"
+      "bytes": 5689,
+      "sha256": "8fc51a0931d9dc59d381240e4bdac94c068baae02fbc44a7c9cf33cf61e242a7"
     },
     "provenance": {
       "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/provenance.json",
       "name": "provenance.json",
-      "bytes": 11614,
-      "sha256": "5b33f7aa16422d36b045bb43c7d3088d78b05f2e81ce19dc319c587720596d44"
+      "bytes": 11755,
+      "sha256": "9b6ca4ecd59f3a2d7c5820104751d07f570406d14a1cef6397dfc9ae3a06c484"
     }
   },
   "stdMethod": "camera-vlog-alchemy-v1",
@@ -253,29 +253,29 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186STD.cube",
         "name": "1186STD.cube",
         "bytes": 1293941,
-        "sha256": "5349de4f009c9ce7e650a167a4205447647b85b06e97f9f386d5e275b8727a41"
+        "sha256": "f80de8f587a8797fa2bac2e0b56d549147f727480c35e856c6fc1cc6be70d2e0"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186LUTS.zip",
         "name": "1186LUTS.zip",
-        "bytes": 976917,
-        "sha256": "4b49561712b8abd719f478ea346d2e7e54343949905ca174d9702642bae6928b"
+        "bytes": 976236,
+        "sha256": "e8954d6f9d14b46c7cd76eeafbc1482b36f36713f74668db22b5bbdd5540f4eb"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010399606165309259,
-          "p95": 0.003446428441612095,
-          "p99": 0.005650089614754091,
-          "max": 0.012718965985699049,
+          "mean": 0.0010083993560893274,
+          "p95": 0.0033654798858275266,
+          "p99": 0.005551916431466182,
+          "max": 0.013410888735653465,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013316360608972135,
-          "p95": 0.0042669448148578565,
-          "p99": 0.007111232438854559,
-          "max": 0.015565503777151546,
+          "mean": 0.001299224298496922,
+          "p95": 0.004192054743348875,
+          "p99": 0.007182333176411518,
+          "max": 0.015470665228586783,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -294,32 +294,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186DC-L10.zip",
         "name": "1186STD.cube",
         "bytes": 1293943,
-        "sha256": "c4bcdd2c880e74b8f98c4b4d72e670bf72dc9c347194945501927ca4cb7aba5b",
+        "sha256": "cdbec89324c7db10079603204171e5b4dabf3bb2d42513bbf1e2438e9cc36f5f",
         "encoding": "zip-entry",
-        "transferBytes": 976808,
-        "transferSha256": "69d9d1516a73969d8cbfe9ef00fc0e4beec79c3e36bb118ba8833088ec5c27ae"
+        "transferBytes": 975982,
+        "transferSha256": "a55f33e92cfd173141bf51640a61f810bcbfbf693fb6611845fdc8a01c693ef7"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186DC-L10.zip",
         "name": "1186DC-L10.zip",
-        "bytes": 976808,
-        "sha256": "69d9d1516a73969d8cbfe9ef00fc0e4beec79c3e36bb118ba8833088ec5c27ae"
+        "bytes": 975982,
+        "sha256": "a55f33e92cfd173141bf51640a61f810bcbfbf693fb6611845fdc8a01c693ef7"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.001061115978145508,
-          "p95": 0.003476112757256479,
-          "p99": 0.005876431748568245,
-          "max": 0.011746254881215806,
+          "mean": 0.0010322267299091206,
+          "p95": 0.0033144034716685155,
+          "p99": 0.005807311977654827,
+          "max": 0.011191845044104531,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013425287255067234,
-          "p95": 0.004426729840106817,
-          "p99": 0.007197603817176908,
-          "max": 0.012301577939414554,
+          "mean": 0.001310071687964467,
+          "p95": 0.004278098976823694,
+          "p99": 0.007099349574892867,
+          "max": 0.012159526119270722,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -339,32 +339,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186G9II.zip",
         "name": "1186STD.cube",
         "bytes": 1293941,
-        "sha256": "dfd5d67d815d8949b3e5aec2eb873c9f33e7a73539e6471d6ae022d32106e7b9",
+        "sha256": "258d474d274abeb9161d15ccde6b56b5703cb25c21f4a2a833d443cb330ee539",
         "encoding": "zip-entry",
-        "transferBytes": 976456,
-        "transferSha256": "bd9b98459d71b12365174f54f4ee30774121773627bbb3405edb62ea4472847a"
+        "transferBytes": 975683,
+        "transferSha256": "c5a61fb2ab6d5b999c2b3901f1fd870f0a3610479daf4d6642212f0d32a08984"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186G9II.zip",
         "name": "1186G9II.zip",
-        "bytes": 976456,
-        "sha256": "bd9b98459d71b12365174f54f4ee30774121773627bbb3405edb62ea4472847a"
+        "bytes": 975683,
+        "sha256": "c5a61fb2ab6d5b999c2b3901f1fd870f0a3610479daf4d6642212f0d32a08984"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010618215313702502,
-          "p95": 0.003441253499324068,
-          "p99": 0.005666102873002452,
-          "max": 0.012932929658728332,
+          "mean": 0.001027910984473507,
+          "p95": 0.0033379194980600927,
+          "p99": 0.005587791814611165,
+          "max": 0.011254002491648388,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013766990236195578,
-          "p95": 0.00451477234408178,
-          "p99": 0.007555207943877792,
-          "max": 0.013431897771957663,
+          "mean": 0.0013340632111910075,
+          "p95": 0.0043517674777966385,
+          "p99": 0.0072443685944318685,
+          "max": 0.012564509520741812,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -383,32 +383,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186GH6.zip",
         "name": "1186STD.cube",
         "bytes": 1293940,
-        "sha256": "5fb2962ec053a20fbc171826ed20f20b0f3726a32add0acd9eb133c2c0ab9a61",
+        "sha256": "736f9ae75876144d18ebeef45e63e27c6296bb8955b6e6b239ab8c8f0eb65336",
         "encoding": "zip-entry",
-        "transferBytes": 976943,
-        "transferSha256": "7c4caa261a707224c0d47bc64d759a6950a2c3d410e578535a8f2a8a171099fa"
+        "transferBytes": 975987,
+        "transferSha256": "4011e1227be97b74352f81aeab106fc61cf8624db06eeb17ebfc19ce0175b31f"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186GH6.zip",
         "name": "1186GH6.zip",
-        "bytes": 976943,
-        "sha256": "7c4caa261a707224c0d47bc64d759a6950a2c3d410e578535a8f2a8a171099fa"
+        "bytes": 975987,
+        "sha256": "4011e1227be97b74352f81aeab106fc61cf8624db06eeb17ebfc19ce0175b31f"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.001100570305157729,
-          "p95": 0.0036109082452176755,
-          "p99": 0.006378470568291142,
-          "max": 0.014257481653399101,
+          "mean": 0.0010675184038301774,
+          "p95": 0.003613334441827225,
+          "p99": 0.006014188105532679,
+          "max": 0.012790479230610913,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0014306647053013758,
-          "p95": 0.004760894787221124,
-          "p99": 0.007560571118476386,
-          "max": 0.015163243274186361,
+          "mean": 0.001397134122283523,
+          "p95": 0.004648183341708578,
+          "p99": 0.007521044139423165,
+          "max": 0.014132846159909868,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -428,32 +428,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186GH7.zip",
         "name": "1186STD.cube",
         "bytes": 1293940,
-        "sha256": "7474c49564654377a94fb6f0d05228a21bc4088066c5a4780f4f4f77fb4e43c7",
+        "sha256": "7245037e4f2edd1546dcdac09840040db448fd5fb9ddffca94c45a805429ec8c",
         "encoding": "zip-entry",
-        "transferBytes": 976442,
-        "transferSha256": "ed41ee14767a40877a194590986c05024cf0024757d64541628e092ff86b6e4b"
+        "transferBytes": 975673,
+        "transferSha256": "d2970d94af5f9dca56fc283e50d77bd7ec715e632e29dcac5dc68ec7e0f52135"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186GH7.zip",
         "name": "1186GH7.zip",
-        "bytes": 976442,
-        "sha256": "ed41ee14767a40877a194590986c05024cf0024757d64541628e092ff86b6e4b"
+        "bytes": 975673,
+        "sha256": "d2970d94af5f9dca56fc283e50d77bd7ec715e632e29dcac5dc68ec7e0f52135"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010618215313702502,
-          "p95": 0.003441253499324068,
-          "p99": 0.005666102873002452,
-          "max": 0.012932929658728332,
+          "mean": 0.001027910984473507,
+          "p95": 0.0033379194980600927,
+          "p99": 0.005587791814611165,
+          "max": 0.011254002491648388,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013766990236195578,
-          "p95": 0.00451477234408178,
-          "p99": 0.007555207943877792,
-          "max": 0.013431897771957663,
+          "mean": 0.0013340632111910075,
+          "p95": 0.0043517674777966385,
+          "p99": 0.0072443685944318685,
+          "max": 0.012564509520741812,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -472,32 +472,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S1IIE.zip",
         "name": "1186STD.cube",
         "bytes": 1293942,
-        "sha256": "4a1f0f9c21b96db602a249392582c0a0fb6795b2bc460dfbbf6c9791bf9838b9",
+        "sha256": "3e7b80e74893f792b20cf5ed23f1b9bbb063bb19e07e7131b909845a1d422831",
         "encoding": "zip-entry",
-        "transferBytes": 976775,
-        "transferSha256": "0760a3b3cc685a9c49b89fe1482736fdceeb1a54c6f86e3110826e606ef66260"
+        "transferBytes": 975929,
+        "transferSha256": "3c081f5a57507c1d5310fa15ff66d228c717b7675813ada72849e1f4f18ab51a"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S1IIE.zip",
         "name": "1186S1IIE.zip",
-        "bytes": 976775,
-        "sha256": "0760a3b3cc685a9c49b89fe1482736fdceeb1a54c6f86e3110826e606ef66260"
+        "bytes": 975929,
+        "sha256": "3c081f5a57507c1d5310fa15ff66d228c717b7675813ada72849e1f4f18ab51a"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010823244776283773,
-          "p95": 0.003507167148635246,
-          "p99": 0.005891888804915551,
-          "max": 0.019569028905416064,
+          "mean": 0.0010482173796642368,
+          "p95": 0.0035418016798470305,
+          "p99": 0.005699396829067558,
+          "max": 0.017788181669598557,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013995234765703166,
-          "p95": 0.004516608656600099,
-          "p99": 0.007813629938641596,
-          "max": 0.0220388975400225,
+          "mean": 0.0013657718547124122,
+          "p95": 0.004466448394212956,
+          "p99": 0.007628171130834057,
+          "max": 0.020271991574577097,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -516,32 +516,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S1RII.zip",
         "name": "1186STD.cube",
         "bytes": 1293942,
-        "sha256": "178dbfbd3434ce89b3ab3c97210b860e415947d8d8f1ede8c663dbf9e319c0ae",
+        "sha256": "8942b44a0138f65d2454f72fe426154aab0b4ad3de8a642b8d07fa1bc8b009e1",
         "encoding": "zip-entry",
-        "transferBytes": 976765,
-        "transferSha256": "5b942428599d980c09350ee3abd71df05bc73c0c6b00a1efa6401fa53dacb7d0"
+        "transferBytes": 976159,
+        "transferSha256": "76e28b9abde600c218c663442d756b6c3e2b27fb7d6a8c7f66d1d29c30e68fb6"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S1RII.zip",
         "name": "1186S1RII.zip",
-        "bytes": 976765,
-        "sha256": "5b942428599d980c09350ee3abd71df05bc73c0c6b00a1efa6401fa53dacb7d0"
+        "bytes": 976159,
+        "sha256": "76e28b9abde600c218c663442d756b6c3e2b27fb7d6a8c7f66d1d29c30e68fb6"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010596014964026545,
-          "p95": 0.0034910626710945828,
-          "p99": 0.0058164859587199165,
-          "max": 0.013850902880054194,
+          "mean": 0.0010271779253533345,
+          "p95": 0.0033797289309098755,
+          "p99": 0.005452171897953733,
+          "max": 0.011370218046778818,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013261451135226766,
-          "p95": 0.004274932718971166,
-          "p99": 0.007104128810652692,
-          "max": 0.018568775747843935,
+          "mean": 0.0012911298291866046,
+          "p95": 0.004190358133211315,
+          "p99": 0.006916990553577598,
+          "max": 0.0195374075218646,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -559,32 +559,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S5II.zip",
         "name": "1186STD.cube",
         "bytes": 1293941,
-        "sha256": "bab295be3938a73f7c359c852336e27e213222eb4e600f867219c03b5f42d64d",
+        "sha256": "9d76fd486320ed17b90ed38a733c1c87badce4dd228b5bcac325dd3a889ff0f5",
         "encoding": "zip-entry",
-        "transferBytes": 976331,
-        "transferSha256": "71860dccfdb61c1412cc9ae45313637636d6af34378ae85a455806adbed48507"
+        "transferBytes": 975304,
+        "transferSha256": "9ab7a3b13c60afb01e46ccc15ab2de0710f74bc0c62999bc6e3bf2e476a986da"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S5II.zip",
         "name": "1186S5II.zip",
-        "bytes": 976331,
-        "sha256": "71860dccfdb61c1412cc9ae45313637636d6af34378ae85a455806adbed48507"
+        "bytes": 975304,
+        "sha256": "9ab7a3b13c60afb01e46ccc15ab2de0710f74bc0c62999bc6e3bf2e476a986da"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.001058185970803927,
-          "p95": 0.003542411012453458,
-          "p99": 0.005622114089226366,
-          "max": 0.020247186418773128,
+          "mean": 0.0010276077625253266,
+          "p95": 0.0034437722543080797,
+          "p99": 0.005545813709507603,
+          "max": 0.018807265034360754,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013769869891969671,
-          "p95": 0.004517679735804483,
-          "p99": 0.007627195454755222,
-          "max": 0.023858913183805758,
+          "mean": 0.0013418955160133075,
+          "p95": 0.004412277422490137,
+          "p99": 0.007368001446016502,
+          "max": 0.02168535158672183,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -603,32 +603,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S5IIX.zip",
         "name": "1186STD.cube",
         "bytes": 1293942,
-        "sha256": "c8a0459f8a5d53ebe2f98cb3b19a5c9e7dbcbc516822bf0bdb3063d16cf3aadd",
+        "sha256": "f0418f7f7a81e5d0cff9d8bc6945365fc077cfa7401af2e587f7cb94457e0481",
         "encoding": "zip-entry",
-        "transferBytes": 976343,
-        "transferSha256": "8735b79173689115e89054663608436b07d67ef32c2fe46f709a907fb71ea74e"
+        "transferBytes": 975316,
+        "transferSha256": "4a20c125b82f89f498236ab7c66cb617ee7e49a7dedd66627dffba9ae15c1890"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S5IIX.zip",
         "name": "1186S5IIX.zip",
-        "bytes": 976343,
-        "sha256": "8735b79173689115e89054663608436b07d67ef32c2fe46f709a907fb71ea74e"
+        "bytes": 975316,
+        "sha256": "4a20c125b82f89f498236ab7c66cb617ee7e49a7dedd66627dffba9ae15c1890"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.001058185970803927,
-          "p95": 0.003542411012453458,
-          "p99": 0.005622114089226366,
-          "max": 0.020247186418773128,
+          "mean": 0.0010276077625253266,
+          "p95": 0.0034437722543080797,
+          "p99": 0.005545813709507603,
+          "max": 0.018807265034360754,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013769869891969671,
-          "p95": 0.004517679735804483,
-          "p99": 0.007627195454755222,
-          "max": 0.023858913183805758,
+          "mean": 0.0013418955160133075,
+          "p95": 0.004412277422490137,
+          "p99": 0.007368001446016502,
+          "max": 0.02168535158672183,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -647,32 +647,32 @@
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S9.zip",
         "name": "1186STD.cube",
         "bytes": 1293939,
-        "sha256": "0b685441ebd9973ba812e570d81422c68aeec7e16dc6a11560dc6e07edc1d1a9",
+        "sha256": "5019f9838ed3820de1c7b8eaf87997bce0d7401596ff2f1050e5b7d6c8c47a27",
         "encoding": "zip-entry",
-        "transferBytes": 976163,
-        "transferSha256": "d0ce6d3205f3a8ec3e6ff8f0b90c6e8b69ca0b1691088f190dc1a7b278d5fc04"
+        "transferBytes": 975432,
+        "transferSha256": "b7c4d6fa9a098838db6ae2fc4c11a1b74eea02deef015af5c1086f3fc7d4e778"
       },
       "zip": {
         "path": "/luts/kodak_portra_800_push2__fujifilm_eterna_cp_3523xd__filmcast/1186S9.zip",
         "name": "1186S9.zip",
-        "bytes": 976163,
-        "sha256": "d0ce6d3205f3a8ec3e6ff8f0b90c6e8b69ca0b1691088f190dc1a7b278d5fc04"
+        "bytes": 975432,
+        "sha256": "b7c4d6fa9a098838db6ae2fc4c11a1b74eea02deef015af5c1086f3fc7d4e778"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0010583322508456285,
-          "p95": 0.003544931041978774,
-          "p99": 0.00562958290314944,
-          "max": 0.02026731946971963,
+          "mean": 0.0010277057499765347,
+          "p95": 0.003435042025952974,
+          "p99": 0.005537829979768989,
+          "max": 0.018826990077899272,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0013774408528074598,
-          "p95": 0.00453111421653127,
-          "p99": 0.007623214036598591,
-          "max": 0.0238786012324054,
+          "mean": 0.001342230820403439,
+          "p95": 0.004415999778615606,
+          "p99": 0.007337126201296038,
+          "max": 0.021699224449482177,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -689,6 +689,6 @@
   },
   "previews": {},
   "previewMode": "runtime-std",
-  "generatedAt": "2026-11-16T12:37:07.759735+00:00",
-  "seconds": 1.963
+  "generatedAt": "2026-11-30T05:08:22.147472+00:00",
+  "seconds": 2.039
 }

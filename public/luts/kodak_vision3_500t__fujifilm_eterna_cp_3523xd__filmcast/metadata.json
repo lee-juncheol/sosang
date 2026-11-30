@@ -24,18 +24,18 @@
     "baseline": "Reference film neutral filters on the same paper (fixed lab pack)",
     "filmCC": [
       0.0,
-      21.629200124625676,
-      78.06816510272834
+      22.06716796340706,
+      75.4382235477761
     ],
     "referenceCC": [
       0.0,
-      31.68165941598807,
-      80.77170867196565
+      32.092297529041275,
+      78.12758687607395
     ],
     "appliedCC": [
       0.0,
-      31.429200124625677,
-      91.76816510272835
+      32.06716796340706,
+      88.5382235477761
     ],
     "formula": "appliedCC = filmCC + hueShiftCC",
     "databaseSha256": "8bbf8d8db76aecdc9e94bc0b1e31f3329553eeda56d210ab36294fa5e4bf3b13",
@@ -51,7 +51,7 @@
       "Experimental Film Lab variant, not an upstream spektrafilm preset.",
       "The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.",
       "The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.",
-      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
+      "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
       "Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.",
       "Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized."
     ],
@@ -59,50 +59,50 @@
     "targetHue": 215.0,
     "hueShiftCC": [
       0.0,
-      9.8,
-      13.7
+      10.0,
+      13.1
     ],
     "amountPolicy": "chroma-target",
     "targetChroma": 10.0,
-    "grayChroma": 9.954206108627274,
-    "grayHue": 215.01725720274308,
+    "grayChroma": 9.942340508180662,
+    "grayHue": 215.04685069859158,
     "calibrationGray": {
       "input": "linear V-Gamut RGB = [0.184, 0.184, 0.184], V-Log encoded",
       "outputSpace": "sRGB, 8-bit scale (unrounded)",
       "base": [
-        131.28917704312985,
-        131.28917704476,
-        131.2891770486105
+        116.70201759024226,
+        116.70201759479993,
+        116.70201758860286
       ],
       "filmCast": [
-        103.96533207986624,
-        130.0454641993813,
-        134.91512356227912
+        90.49116051812294,
+        116.20541592244398,
+        120.99662680094369
       ]
     }
   },
   "qa": {
     "fileChecks": "passed",
     "rowsPerCube": 35937,
-    "serializationMaxError": 4.999985062648094e-07,
+    "serializationMaxError": 4.999956060014465e-07,
     "processMode": "negative_print",
     "scanFilm": false,
     "referenceModel": "spektrafilm-print-reference-blend-v1",
     "vlogVsDirectEngine": {
       "tetrahedral": {
-        "mean": 0.0017531949634639284,
-        "p95": 0.005324731095443233,
-        "p99": 0.013280069095446994,
-        "max": 0.053087717781605544,
+        "mean": 0.0017337334905360086,
+        "p95": 0.0054359558225535965,
+        "p99": 0.012610537481838402,
+        "max": 0.03720087238225854,
         "samples": 4350,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       },
       "trilinear": {
-        "mean": 0.0022400405285500757,
-        "p95": 0.007523033129447096,
-        "p99": 0.0184069236855064,
-        "max": 0.04399946206873995,
+        "mean": 0.0022310052149831817,
+        "p95": 0.007488028901706084,
+        "p99": 0.019049986530252198,
+        "max": 0.04112701358239945,
         "samples": 4350,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
@@ -127,18 +127,18 @@
       "baseline": "Reference film neutral filters on the same paper (fixed lab pack)",
       "filmCC": [
         0.0,
-        21.629200124625676,
-        78.06816510272834
+        22.06716796340706,
+        75.4382235477761
       ],
       "referenceCC": [
         0.0,
-        31.68165941598807,
-        80.77170867196565
+        32.092297529041275,
+        78.12758687607395
       ],
       "appliedCC": [
         0.0,
-        31.429200124625677,
-        91.76816510272835
+        32.06716796340706,
+        88.5382235477761
       ],
       "formula": "appliedCC = filmCC + hueShiftCC",
       "databaseSha256": "8bbf8d8db76aecdc9e94bc0b1e31f3329553eeda56d210ab36294fa5e4bf3b13",
@@ -154,7 +154,7 @@
         "Experimental Film Lab variant, not an upstream spektrafilm preset.",
         "The cast direction comes from the calibrated filter database; it is not tuned to a remembered film colour.",
         "The amount is solved per film and paper so 18% gray reaches a CIELAB chroma target; the targets are an editorial choice, not a measured lab recipe.",
-        "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
+        "Films listed in TARGET_HUE (C200, X-Tra 400, Gold 200, Ultramax 400, Vision3 200T/500T, and the 2026-11-30 Vision2/EXR tungsten drafts and AgfaPhoto Vista 200) use an editorial cast hue instead of the database direction; the hue is a chosen look, not a measurement.",
         "Cast strength is matched only at mid-gray; the cast direction still differs by film and paper, including pink/magenta casts.",
         "Mid-gray print exposure normalization stays on, so brightness is aligned but colour is not neutralized."
       ],
@@ -162,25 +162,25 @@
       "targetHue": 215.0,
       "hueShiftCC": [
         0.0,
-        9.8,
-        13.7
+        10.0,
+        13.1
       ],
       "amountPolicy": "chroma-target",
       "targetChroma": 10.0,
-      "grayChroma": 9.954206108627274,
-      "grayHue": 215.01725720274308,
+      "grayChroma": 9.942340508180662,
+      "grayHue": 215.04685069859158,
       "calibrationGray": {
         "input": "linear V-Gamut RGB = [0.184, 0.184, 0.184], V-Log encoded",
         "outputSpace": "sRGB, 8-bit scale (unrounded)",
         "base": [
-          131.28917704312985,
-          131.28917704476,
-          131.2891770486105
+          116.70201759024226,
+          116.70201759479993,
+          116.70201758860286
         ],
         "filmCast": [
-          103.96533207986624,
-          130.0454641993813,
-          134.91512356227912
+          90.49116051812294,
+          116.20541592244398,
+          120.99662680094369
         ]
       }
     },
@@ -191,26 +191,26 @@
     "metricReference": "Serialized camera-specific Standard-to-V-Log adapter (trilinear) followed by the unchanged serialized creative VLOG cube (tetrahedral). stdVsDirectEngine is a compatibility key for this sequential transform; it measures 33-grid rebaking error, not a continuous engine or camera accuracy.",
     "stdVsDirectEngine": {
       "tetrahedral": {
-        "mean": 0.0006993499773204299,
-        "p95": 0.002224223189542206,
-        "p99": 0.00408143275540879,
-        "max": 0.009919664505758923,
+        "mean": 0.0006805305646280657,
+        "p95": 0.002191185058748672,
+        "p99": 0.003963603842077049,
+        "max": 0.007902974172344007,
         "samples": 4478,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       },
       "trilinear": {
-        "mean": 0.0007688580583870037,
-        "p95": 0.002383794042594787,
-        "p99": 0.004364417441954055,
-        "max": 0.008391622562399545,
+        "mean": 0.0007432481620969637,
+        "p95": 0.0022952842312243004,
+        "p99": 0.004184736164800999,
+        "max": 0.009917503198469527,
         "samples": 4478,
         "metric": "max absolute RGB channel error",
         "space": "encoded sRGB 0–1"
       }
     },
-    "stdSerializationMaxError": 4.999968217234141e-10,
-    "sourceVlogSha256": "785e69f092002daaf8b37f8825d02d4a09f97898c1e7763f572b05e13bc6f445",
+    "stdSerializationMaxError": 5.000000413701855e-10,
+    "sourceVlogSha256": "8c4d940935dcb01d201901aaaf8bb9a5534aae4cb0cf44135c974f77935d88f7",
     "sourceAdapterSha256": "a46b3369f1d9f4d8948e6fc9f20ed5594602b7361a0e1a0958b9d06a4d0611f1",
     "vlogUnchanged": true,
     "warnings": [
@@ -233,31 +233,31 @@
       "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191STD.cube",
       "name": "1191STD.cube",
       "bytes": 1293941,
-      "sha256": "09033af774881ee3b5f56a1e559c849140b5a7effea3e0f9541ba5384b15fe10"
+      "sha256": "e0cad657812b887e99562c06c8212cbdcf7ca542c6ebfc6fc26630e658664ef1"
     },
     "vlog": {
       "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191VLOG.cube",
       "name": "1191VLOG.cube",
       "bytes": 970431,
-      "sha256": "785e69f092002daaf8b37f8825d02d4a09f97898c1e7763f572b05e13bc6f445"
+      "sha256": "8c4d940935dcb01d201901aaaf8bb9a5534aae4cb0cf44135c974f77935d88f7"
     },
     "zip": {
       "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191LUTS.zip",
       "name": "1191LUTS.zip",
-      "bytes": 978385,
-      "sha256": "a298421f1132fa9dcccfdb027947c30de346bc65967fc6dad8af170daab47a63"
+      "bytes": 979506,
+      "sha256": "3f1002b6f426ae75c180b532be9bb8523c185ac19f733814332972f0a3dca2d6"
     },
     "qa": {
       "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/qa.json",
       "name": "qa.json",
-      "bytes": 5714,
-      "sha256": "3d16317063a7e04c131673618469907919327f897c970969def881a78f3a5091"
+      "bytes": 5792,
+      "sha256": "3268616a2a9df8bca0d3b0581d6b792aae857a07fa265f8f51c17556fdc57213"
     },
     "provenance": {
       "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/provenance.json",
       "name": "provenance.json",
-      "bytes": 11859,
-      "sha256": "74804dc2636fed996d932527958e60a590492ad0bb488df42832c35e07f36e93"
+      "bytes": 12003,
+      "sha256": "4af1fabb503cd03d181e309814b56e86e2faaa7a54ff60580a70cf5b34b57c7a"
     }
   },
   "stdMethod": "camera-vlog-alchemy-v1",
@@ -267,29 +267,29 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191STD.cube",
         "name": "1191STD.cube",
         "bytes": 1293941,
-        "sha256": "09033af774881ee3b5f56a1e559c849140b5a7effea3e0f9541ba5384b15fe10"
+        "sha256": "e0cad657812b887e99562c06c8212cbdcf7ca542c6ebfc6fc26630e658664ef1"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191LUTS.zip",
         "name": "1191LUTS.zip",
-        "bytes": 978385,
-        "sha256": "a298421f1132fa9dcccfdb027947c30de346bc65967fc6dad8af170daab47a63"
+        "bytes": 979506,
+        "sha256": "3f1002b6f426ae75c180b532be9bb8523c185ac19f733814332972f0a3dca2d6"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0006993499773204299,
-          "p95": 0.002224223189542206,
-          "p99": 0.00408143275540879,
-          "max": 0.009919664505758923,
+          "mean": 0.0006805305646280657,
+          "p95": 0.002191185058748672,
+          "p99": 0.003963603842077049,
+          "max": 0.007902974172344007,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0007688580583870037,
-          "p95": 0.002383794042594787,
-          "p99": 0.004364417441954055,
-          "max": 0.008391622562399545,
+          "mean": 0.0007432481620969637,
+          "p95": 0.0022952842312243004,
+          "p99": 0.004184736164800999,
+          "max": 0.009917503198469527,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -308,32 +308,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191DC-L10.zip",
         "name": "1191STD.cube",
         "bytes": 1293943,
-        "sha256": "5395e4b6a88f23fcbb6c8c3b18e2865eb973a63c680d8a215b9892ff091210b7",
+        "sha256": "36e1a27641522639d1cfac9a24870f2164a96f7f664b4f4fee9259299cd152e7",
         "encoding": "zip-entry",
-        "transferBytes": 978555,
-        "transferSha256": "99774243dbff600133014738b7006900f960cb8b67e3f674693cef7db3275e02"
+        "transferBytes": 979663,
+        "transferSha256": "5ec4da67cc313e9107756171c4fa7fbd90d056179585089d5a13683b663cb6f3"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191DC-L10.zip",
         "name": "1191DC-L10.zip",
-        "bytes": 978555,
-        "sha256": "99774243dbff600133014738b7006900f960cb8b67e3f674693cef7db3275e02"
+        "bytes": 979663,
+        "sha256": "5ec4da67cc313e9107756171c4fa7fbd90d056179585089d5a13683b663cb6f3"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007311434716160818,
-          "p95": 0.00242342266242273,
-          "p99": 0.0041801372831718735,
-          "max": 0.011482142012120857,
+          "mean": 0.000710773930668251,
+          "p95": 0.0023535465209124588,
+          "p99": 0.004175907888142907,
+          "max": 0.00871468163823768,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0007945292491388052,
-          "p95": 0.0026443546470462554,
-          "p99": 0.004181376982119228,
-          "max": 0.00945861148477711,
+          "mean": 0.0007684360412649155,
+          "p95": 0.002476081276075389,
+          "p99": 0.004384063643257097,
+          "max": 0.009094397386759559,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -353,32 +353,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191G9II.zip",
         "name": "1191STD.cube",
         "bytes": 1293941,
-        "sha256": "4fb372610b0ce3f353545f512fe1685c7746877a909e8920438a639ea996b036",
+        "sha256": "5b31d0713ae07d19543e2d1ef63bd915d3d6a58167ff68cb3ae7ebf9bcebf615",
         "encoding": "zip-entry",
-        "transferBytes": 978305,
-        "transferSha256": "1efed5e9e2c99e51ee3e68e8522c9c02746a21b702d25c6ee980d4c324505bc0"
+        "transferBytes": 979449,
+        "transferSha256": "89b587582e1938f73aed6d94405897b92cfce843f1a2332cfdd3f32da8c9a6d0"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191G9II.zip",
         "name": "1191G9II.zip",
-        "bytes": 978305,
-        "sha256": "1efed5e9e2c99e51ee3e68e8522c9c02746a21b702d25c6ee980d4c324505bc0"
+        "bytes": 979449,
+        "sha256": "89b587582e1938f73aed6d94405897b92cfce843f1a2332cfdd3f32da8c9a6d0"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007556611677705536,
-          "p95": 0.0025092996377056426,
-          "p99": 0.004349028154082809,
-          "max": 0.012836255743691294,
+          "mean": 0.0007299057866120999,
+          "p95": 0.0023936024385434094,
+          "p99": 0.0043196571748221994,
+          "max": 0.010937129388344374,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008314521838861698,
-          "p95": 0.0027893266490647984,
-          "p99": 0.004958333493368959,
-          "max": 0.017660671906686465,
+          "mean": 0.0008075282441176645,
+          "p95": 0.0026134315176727274,
+          "p99": 0.004827206238620835,
+          "max": 0.012264625530090334,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -397,32 +397,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191GH6.zip",
         "name": "1191STD.cube",
         "bytes": 1293940,
-        "sha256": "048ab2a923675b0fe9f75938a785aa937aa304064610d0a53b73102fdd4ebba6",
+        "sha256": "4e83df0dde31ca0a9e38dcd75481f404895d460ac55452d8c5b99a5218f65325",
         "encoding": "zip-entry",
-        "transferBytes": 979047,
-        "transferSha256": "70d9459de6e032d20135266f5a89ee04d969156ba6b49ad04f260085f10fcab3"
+        "transferBytes": 979826,
+        "transferSha256": "257106087291e2a4d13a62bc88d1f950c16967e2b1e291cf4afb31de26300394"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191GH6.zip",
         "name": "1191GH6.zip",
-        "bytes": 979047,
-        "sha256": "70d9459de6e032d20135266f5a89ee04d969156ba6b49ad04f260085f10fcab3"
+        "bytes": 979826,
+        "sha256": "257106087291e2a4d13a62bc88d1f950c16967e2b1e291cf4afb31de26300394"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007733544325773843,
-          "p95": 0.0025328609528545896,
-          "p99": 0.004711330757584411,
-          "max": 0.010706420985153321,
+          "mean": 0.0007440499416245012,
+          "p95": 0.0023950210078571045,
+          "p99": 0.004313856941651183,
+          "max": 0.011618086760792984,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008503425851897447,
-          "p95": 0.0027526856856492964,
-          "p99": 0.004970169546378152,
-          "max": 0.011986444449038819,
+          "mean": 0.0008111365884268522,
+          "p95": 0.0025772612084801853,
+          "p99": 0.0045550966869613695,
+          "max": 0.011293181967005655,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -442,32 +442,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191GH7.zip",
         "name": "1191STD.cube",
         "bytes": 1293940,
-        "sha256": "f8ca87965aee0a221408d821488085a222800ce792bbc7e80142def10ba2f178",
+        "sha256": "906c78b1771fe66c3cccaa4aa93c5ba3397904e726713790bc81e3017418c90d",
         "encoding": "zip-entry",
-        "transferBytes": 978295,
-        "transferSha256": "b6d4d680e9421a41d4e8ff9101eb6f82880806b3bd1571f14cc80518ce8558ab"
+        "transferBytes": 979432,
+        "transferSha256": "9c15998ce3a8c84e3ec2c39d3c02d8bc20f370821d22b246e232664506e55a23"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191GH7.zip",
         "name": "1191GH7.zip",
-        "bytes": 978295,
-        "sha256": "b6d4d680e9421a41d4e8ff9101eb6f82880806b3bd1571f14cc80518ce8558ab"
+        "bytes": 979432,
+        "sha256": "9c15998ce3a8c84e3ec2c39d3c02d8bc20f370821d22b246e232664506e55a23"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007556611677705536,
-          "p95": 0.0025092996377056426,
-          "p99": 0.004349028154082809,
-          "max": 0.012836255743691294,
+          "mean": 0.0007299057866120999,
+          "p95": 0.0023936024385434094,
+          "p99": 0.0043196571748221994,
+          "max": 0.010937129388344374,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008314521838861698,
-          "p95": 0.0027893266490647984,
-          "p99": 0.004958333493368959,
-          "max": 0.017660671906686465,
+          "mean": 0.0008075282441176645,
+          "p95": 0.0026134315176727274,
+          "p99": 0.004827206238620835,
+          "max": 0.012264625530090334,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -486,32 +486,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S1IIE.zip",
         "name": "1191STD.cube",
         "bytes": 1293942,
-        "sha256": "28f9d5d2dc4f8adba15828f1b5819dfd08dd424350ed23f83cfba34800da5625",
+        "sha256": "88addc21326e82aa4a06658655e6371ee5c495b8f3cf0d77db42e933fcd6a8d7",
         "encoding": "zip-entry",
-        "transferBytes": 978891,
-        "transferSha256": "f91e98d116121221994ff46ac0b94abe45018a3422ed3e2ed35074735a0961b2"
+        "transferBytes": 979913,
+        "transferSha256": "79237e8e7ea765fc480e356b69ba631a2ce326062cd95c76e3ff261ad669bf00"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S1IIE.zip",
         "name": "1191S1IIE.zip",
-        "bytes": 978891,
-        "sha256": "f91e98d116121221994ff46ac0b94abe45018a3422ed3e2ed35074735a0961b2"
+        "bytes": 979913,
+        "sha256": "79237e8e7ea765fc480e356b69ba631a2ce326062cd95c76e3ff261ad669bf00"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007631620067130462,
-          "p95": 0.0025052568285311985,
-          "p99": 0.0047417897305107645,
-          "max": 0.010916655414177218,
+          "mean": 0.0007291848814787616,
+          "p95": 0.002347981410761715,
+          "p99": 0.004456234426240876,
+          "max": 0.008836783795793987,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008574091178282545,
-          "p95": 0.0027679496780885662,
-          "p99": 0.005294510111402941,
-          "max": 0.012698794539448499,
+          "mean": 0.0008074196799306874,
+          "p95": 0.002535906654728282,
+          "p99": 0.004761963934035475,
+          "max": 0.011675962158039309,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -530,32 +530,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S1RII.zip",
         "name": "1191STD.cube",
         "bytes": 1293942,
-        "sha256": "849f0711d9edfcda074c04dd29f4f1daa07e35980f8091123152132b99367cef",
+        "sha256": "dfaedea7c2e5dfcc7052c20f63234f479408b4ace6301f1045a3608fda7f0c12",
         "encoding": "zip-entry",
-        "transferBytes": 978179,
-        "transferSha256": "ea8b3f305cd44bd6d07aa28663e9b52fa9ea50961afc6b590bbe9973da4ca77b"
+        "transferBytes": 978996,
+        "transferSha256": "f69efc795eed8f0991d36aef25c4f085fa25bc6895867745f0a37aa6fe60ca5a"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S1RII.zip",
         "name": "1191S1RII.zip",
-        "bytes": 978179,
-        "sha256": "ea8b3f305cd44bd6d07aa28663e9b52fa9ea50961afc6b590bbe9973da4ca77b"
+        "bytes": 978996,
+        "sha256": "f69efc795eed8f0991d36aef25c4f085fa25bc6895867745f0a37aa6fe60ca5a"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007146463587616385,
-          "p95": 0.0023074169927652113,
-          "p99": 0.004183723833438002,
-          "max": 0.010735924523960067,
+          "mean": 0.0006913655146776916,
+          "p95": 0.002184879353564157,
+          "p99": 0.003982532109351273,
+          "max": 0.009756005714937205,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0007686820207230769,
-          "p95": 0.0024652127305025005,
-          "p99": 0.004294775368491735,
-          "max": 0.008601227590366311,
+          "mean": 0.0007445646578920676,
+          "p95": 0.002339527810859711,
+          "p99": 0.004295086165284273,
+          "max": 0.010648605699657476,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -573,32 +573,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S5II.zip",
         "name": "1191STD.cube",
         "bytes": 1293941,
-        "sha256": "42126ce82ef0d80720179027e03fd9b5ca1c038945a03b873d54344bf4a74221",
+        "sha256": "c183dd3f84d8bb17cacea78b523b2cd49011c25835e9a634bce9b178b1007a3b",
         "encoding": "zip-entry",
-        "transferBytes": 978842,
-        "transferSha256": "8ac038297013cfd79f65b67bfbd9aea5b15c62d754c20f486bb1000649256ecb"
+        "transferBytes": 979604,
+        "transferSha256": "1cfd10d62ccf57b472733516f574d2aab5853ebb8d7cf1b15011279b86a42b8b"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S5II.zip",
         "name": "1191S5II.zip",
-        "bytes": 978842,
-        "sha256": "8ac038297013cfd79f65b67bfbd9aea5b15c62d754c20f486bb1000649256ecb"
+        "bytes": 979604,
+        "sha256": "1cfd10d62ccf57b472733516f574d2aab5853ebb8d7cf1b15011279b86a42b8b"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007638956583410481,
-          "p95": 0.002519774664334481,
-          "p99": 0.004462873295423051,
-          "max": 0.010878316857523551,
+          "mean": 0.0007311148600147739,
+          "p95": 0.0023662059869766733,
+          "p99": 0.004279343198855656,
+          "max": 0.011093858917376208,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008581438691434778,
-          "p95": 0.0028010484505662514,
-          "p99": 0.004985896774412606,
-          "max": 0.014336885014384182,
+          "mean": 0.0008133101912424306,
+          "p95": 0.0025578078755666782,
+          "p99": 0.004683693246066606,
+          "max": 0.014634895993115238,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -617,32 +617,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S5IIX.zip",
         "name": "1191STD.cube",
         "bytes": 1293942,
-        "sha256": "8c018756896ac640a5be125bb1d62b524d1b583f35fabfe9e19ad031f80679e7",
+        "sha256": "635b8ec183ab2daaae9c706cb306cfce1afa165230edfcb63fe77fcd3d03d7f2",
         "encoding": "zip-entry",
-        "transferBytes": 978859,
-        "transferSha256": "48c0c035973576d315425f4da5cd11fc88bb86632aaf44b467c9d843bf04b920"
+        "transferBytes": 979618,
+        "transferSha256": "1362e669f68dc6d1ceb74cbc7f0071f3b24bca1daeedfee4b74edf5592ac6515"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S5IIX.zip",
         "name": "1191S5IIX.zip",
-        "bytes": 978859,
-        "sha256": "48c0c035973576d315425f4da5cd11fc88bb86632aaf44b467c9d843bf04b920"
+        "bytes": 979618,
+        "sha256": "1362e669f68dc6d1ceb74cbc7f0071f3b24bca1daeedfee4b74edf5592ac6515"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007638956583410481,
-          "p95": 0.002519774664334481,
-          "p99": 0.004462873295423051,
-          "max": 0.010878316857523551,
+          "mean": 0.0007311148600147739,
+          "p95": 0.0023662059869766733,
+          "p99": 0.004279343198855656,
+          "max": 0.011093858917376208,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008581438691434778,
-          "p95": 0.0028010484505662514,
-          "p99": 0.004985896774412606,
-          "max": 0.014336885014384182,
+          "mean": 0.0008133101912424306,
+          "p95": 0.0025578078755666782,
+          "p99": 0.004683693246066606,
+          "max": 0.014634895993115238,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -661,32 +661,32 @@
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S9.zip",
         "name": "1191STD.cube",
         "bytes": 1293939,
-        "sha256": "55d1b365cd8d3534decb59a1628d053af840ac9e5fe99dcc690dee9b015793ce",
+        "sha256": "252caf9d7bbc7b240374a552fe3ef0e454e4ac588e9493c765f818d640b072a8",
         "encoding": "zip-entry",
-        "transferBytes": 978759,
-        "transferSha256": "bb1637523e0b266f2dbd2823f53254386e67f5abd7773b462c1a353bcc490c11"
+        "transferBytes": 979870,
+        "transferSha256": "039aa0d66d0a0d93fb973897e5648282c50df9a1db90c75bdb4736ff33e002a2"
       },
       "zip": {
         "path": "/luts/kodak_vision3_500t__fujifilm_eterna_cp_3523xd__filmcast/1191S9.zip",
         "name": "1191S9.zip",
-        "bytes": 978759,
-        "sha256": "bb1637523e0b266f2dbd2823f53254386e67f5abd7773b462c1a353bcc490c11"
+        "bytes": 979870,
+        "sha256": "039aa0d66d0a0d93fb973897e5648282c50df9a1db90c75bdb4736ff33e002a2"
       },
       "qa": {
         "tetrahedral": {
-          "mean": 0.0007640836351544185,
-          "p95": 0.002526399102697787,
-          "p99": 0.0044647172471653585,
-          "max": 0.011129689269866211,
+          "mean": 0.000731410387711317,
+          "p95": 0.002357494768960223,
+          "p99": 0.004298022000673587,
+          "max": 0.011099135923245657,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
         },
         "trilinear": {
-          "mean": 0.0008581912167238766,
-          "p95": 0.0028158776099917503,
-          "p99": 0.005056904956471824,
-          "max": 0.014603101159265358,
+          "mean": 0.0008135247111129664,
+          "p95": 0.0025435621945241378,
+          "p99": 0.0047485477434278415,
+          "max": 0.014640175423307096,
           "samples": 4478,
           "metric": "max absolute RGB channel error",
           "space": "encoded sRGB 0–1"
@@ -703,6 +703,6 @@
   },
   "previews": {},
   "previewMode": "runtime-std",
-  "generatedAt": "2026-11-16T12:37:09.707762+00:00",
-  "seconds": 1.948
+  "generatedAt": "2026-11-30T05:08:24.352229+00:00",
+  "seconds": 2.221
 }
