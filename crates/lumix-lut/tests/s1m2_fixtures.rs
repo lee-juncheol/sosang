@@ -456,3 +456,44 @@ fn l10_card_file_takes_a_lut_like_the_camera_stores_it() {
         assert_eq!(SettingsBlob::parse(b).unwrap().shown(2), None);
     }
 }
+
+/// A DC-S9 card settings file published by a photographer (firmware 1.4 era, saved 2025-04):
+/// the title and LUT items are numbered one higher than on the S1II and L10 (0x02F5, 0x0520) and
+/// their payloads start with 0, and there is no display switch block. The menu selection item
+/// is not recognised, so the app keeps deletes off for it.
+#[test]
+fn s9_card_file_reads_its_luts_and_takes_a_new_one() {
+    let Some(file) = fixture("s9_ewen_v14_pal.dat") else { return };
+    let s = SettingsBlob::from_card_file(&file).unwrap();
+    assert_eq!(s.model(), "DC-S9");
+    assert!(s.card_file_bytes() == file.as_slice());
+    let names: Vec<String> = s.entries().iter().filter(|e| e.in_use).map(|e| e.name.clone()).collect();
+    assert_eq!(names.len(), 11);
+    assert_eq!(names[..3], ["Vlog_709", "ARRI 709", "Bloom"]);
+    assert!((2..11).all(|k| s.lut(k).is_some()));
+    assert_eq!(s.shown(2), None);
+    assert_eq!(s.selected_entries(), None);
+
+    let out = s.with_lut(11, "TEST01", BaseStyle::Standard, &test01(), false).unwrap();
+    let back = SettingsBlob::from_card_file(out.card_file_bytes()).unwrap();
+    assert_eq!(back.entries()[11].name, "TEST01");
+    assert_eq!(back.lut(11), Some(test01()));
+    assert_eq!(back.entries()[..11], s.entries()[..11]);
+}
+
+/// Card files of the DC-G9M2 (firmware 2.3) and DC-S5M2 (firmware 3.2) published by the same
+/// photographer use the S9 layout. Both hold the three sample LUTs the camera ships with.
+#[test]
+fn g9m2_and_s5m2_card_files_use_the_s9_layout() {
+    for (name, model) in [("g9m2_ewen_v23_pal.dat", "DC-G9M2"), ("s5m2_ewen_v32_pal.dat", "DC-S5M2")] {
+        let Some(file) = fixture(name) else { continue };
+        let s = SettingsBlob::from_card_file(&file).unwrap();
+        assert_eq!(s.model(), model);
+        let names: Vec<String> = s.entries().iter().filter(|e| e.in_use).map(|e| e.name.clone()).collect();
+        assert_eq!(names, ["Vlog_709", "ARRI 709", "Sample LUT1", "Sample LUT2", "Sample LUT3"], "{model}");
+        let out = s.with_lut(5, "TEST01", BaseStyle::Standard, &test01(), false).unwrap();
+        let back = SettingsBlob::from_card_file(out.card_file_bytes()).unwrap();
+        assert_eq!(back.lut(5), Some(test01()), "{model}");
+        assert_eq!(back.entries()[..5], s.entries()[..5], "{model}");
+    }
+}

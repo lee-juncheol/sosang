@@ -191,6 +191,21 @@ fn find_item_at(b: &[u8], id: u16, seq: u16, check: impl Fn(usize, usize) -> boo
     }
 }
 
+/// The first of `(item id, first payload word)` pairs that is found exactly once; the error of
+/// the first pair when none is.
+fn first_item(b: &[u8], ids: &[(u16, u32)], check: impl Fn(usize, usize) -> bool) -> Result<usize, Error> {
+    let mut first_error = None;
+    for &(id, lead) in ids {
+        match find_item(b, id, |p, len| len >= 4 && u32_at(b, p) == lead && check(p, len)) {
+            Ok(p) => return Ok(p),
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    Err(first_error.expect("at least one item id"))
+}
+
 impl SettingsBlob {
     /// Validate a blob read with `0x9421` / `0x080000A2`.
     pub fn parse(bytes: Vec<u8>) -> Result<Self, Error> {
@@ -217,16 +232,19 @@ impl SettingsBlob {
         // Title table payload: [u32 0x0A][u32 array bytes][entries...]. On the S1II the array is
         // exactly one entry per LUT record; the L10 adds more data after the entries, so the
         // count comes from the LUT records below.
-        let t = find_item(&bytes, ITEM_TITLES, |p, len| {
-            len >= 8 && u32_at(&bytes, p) == 0x0A && {
+        // Card files saved by DC-S9 (fw 1.4), DC-G9M2 (fw 2.3) and DC-S5M2 (fw 3.2) number both
+        // items one higher and start their payloads with 0 instead of 0x0A / 0x0C; the rest is
+        // laid out as on the S1II. Their menu-selection items were not found.
+        let t = first_item(&bytes, &[(ITEM_TITLES, 0x0A), (ITEM_TITLES + 1, 0)], |p, len| {
+            len >= 8 && {
                 let arr = u32_at(&bytes, p + 4) as usize;
-                arr + 8 <= len && arr >= TITLE_STRIDE
+                arr + 8 <= len && arr >= TITLE_STRIDE && (arr % TITLE_STRIDE == 0 || arr % (TITLE_STRIDE + EXTRA_STRIDE) == 0)
             }
         })?;
         let title_bytes = u32_at(&bytes, t + 4) as usize;
         // LUT section payload: [u32 0x0C][records of (u32 len + len bytes)...][8 trailing bytes on fw 1.5]
-        let l = find_item(&bytes, ITEM_LUTS, |p, len| {
-            len > 4 + 4 + LUT_RECORD_LEN as usize && u32_at(&bytes, p) == 0x0C && u32_at(&bytes, p + 4) == LUT_RECORD_LEN
+        let l = first_item(&bytes, &[(ITEM_LUTS, 0x0C), (ITEM_LUTS + 1, 0)], |p, len| {
+            len > 4 + 4 + LUT_RECORD_LEN as usize && u32_at(&bytes, p + 4) == LUT_RECORD_LEN
         })?;
         let llen = u32_at(&bytes, l - 4) as usize;
         let record_count = (llen - 4) / (4 + LUT_RECORD_LEN as usize);
