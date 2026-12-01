@@ -12,8 +12,8 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   { id: '2026-12-01-0.1.13', date: '2026-12-01', app: '0.1.13', items: {
-    ko: ['LUMIX S9, G9II, S5II처럼 새 형식으로 설정을 저장하는 카메라도 LUT 목록을 읽고 LUT를 넣을 수 있어요. 이 카메라들에서는 LUT 지우기를 아직 막아 두었어요.'],
-    en: ['Cameras that store settings in the newer format, such as the LUMIX S9, G9II and S5II, can now read their LUT list and take new LUTs. Deleting LUTs stays off on them for now.'] } },
+    ko: ['LUMIX S9, G9II, S5II, S5IIX처럼 새 형식으로 설정을 저장하는 카메라도 LUT 목록을 읽고 LUT를 넣을 수 있어요. 이 카메라들에서는 LUT 지우기를 아직 막아 두었어요.'],
+    en: ['Cameras that store settings in the newer format, such as the LUMIX S9, G9II, S5II and S5IIX, can now read their LUT list and take new LUTs. Deleting LUTs stays off on them for now.'] } },
   { id: '2026-11-30', date: '2026-11-30', items: {
     ko: ['데이터시트로 만든 실험 필름 6종을 추가했어요: Kodak Vision2 250D·100T·200T, Vision2 Expression 500T, EXR 200T, AgfaPhoto Vista 200. 실제 필름과 비교하지 않은 초안이라, 비슷한 기존 필름과 차이가 작을 수 있어요.',
       '같은 필름의 다른 감도(Portra 160·400·800 등)를 한 줄로 묶었어요. 필름 위에 마우스를 올리면 감도를 고를 수 있어요.',
