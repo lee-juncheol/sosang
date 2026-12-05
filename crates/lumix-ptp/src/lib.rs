@@ -1,11 +1,12 @@
 //! PTP transport for registering LUTs in a LUMIX camera's LUT Library over USB.
 //!
-//! Only three operations are ever sent: `GetDeviceInfo` (0x1001), the Panasonic settings read
-//! (0x9421 with property 0x080000A2) and the settings write (0x9422, same property). The write
+//! Only these operations are ever sent: `GetDeviceInfo` (0x1001), the Panasonic settings read
+//! (0x9421 with property 0x080000A2), the settings write (0x9422, same property), and, from the
+//! read-only `Camera::probe_read`, the LUT list read 0x9414 (0x53000011). The write
 //! only accepts a [`lumix_lut::SettingsBlob`], so its bytes have passed format, model and
 //! checksum validation, and [`register_lut`] adds a backup, a scope guard and a read-back check.
 //!
-//! On macOS the camera is reached through ImageCaptureCore, which coexists with `ptpcamerad`
+//! On macOS and iOS the camera is reached through ImageCaptureCore, which coexists with `ptpcamerad`
 //! (raw USB access is blocked by it). ImageCaptureCore delivers callbacks on the main run
 //! loop, so every call here must come from a thread other than the main thread, and the main
 //! thread must be running its run loop (a Tauri app does; the `probe` example shows a CLI).
@@ -17,9 +18,9 @@ use lumix_lut::{BaseStyle, Lut33, NewLut, SettingsBlob, SETTINGS_PROP};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 mod mac;
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 use self::mac as backend;
 #[cfg(windows)]
 mod windows;
@@ -68,7 +69,7 @@ impl std::fmt::Display for PtpError {
             PtpError::Unconfirmed(m) => write!(f, "the write could not be confirmed: {m}"),
             PtpError::RolledBack(m) => write!(f, "read-back check failed ({m}); the settings from before the write were written back"),
             PtpError::Io(e) => write!(f, "{e}"),
-            PtpError::Unsupported => write!(f, "camera access is only implemented on macOS and Windows so far"),
+            PtpError::Unsupported => write!(f, "camera access is only implemented on macOS, iOS and Windows so far"),
         }
     }
 }
@@ -106,13 +107,13 @@ impl DeviceInfo {
 /// Start USB camera discovery in the background (call once at app start; safe to call again).
 /// A freshly started browser can take a while to report a camera that is already connected.
 pub fn start_discovery() {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_vendor = "apple", windows))]
     backend::start_discovery();
 }
 
 /// An open PTP session with one camera.
 pub struct Camera {
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_vendor = "apple", windows))]
     inner: backend::Session,
     info: DeviceInfo,
     /// The user accepted writing to a model/firmware that is not on [`VERIFIED_FOR_WRITE`].
@@ -122,7 +123,7 @@ pub struct Camera {
 impl Camera {
     /// Find the first USB camera whose name contains `name_hint` and open a session.
     pub fn open(name_hint: &str, timeout: Duration) -> Result<Camera, PtpError> {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_vendor = "apple", windows))]
         {
             let inner = backend::Session::open(name_hint, timeout)?;
             let (code, data) = inner.transaction(OP_GET_DEVICE_INFO, &[], None, Duration::from_secs(10))?;
@@ -130,7 +131,7 @@ impl Camera {
             let info = parse_device_info(&data).ok_or_else(|| PtpError::Transport("malformed DeviceInfo".into()))?;
             Ok(Camera { inner, info, unverified_ok: std::cell::Cell::new(false) })
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_vendor = "apple", windows)))]
         {
             let _ = (name_hint, timeout);
             Err(PtpError::Unsupported)
@@ -157,15 +158,35 @@ impl Camera {
         PtpError::NotVerified { model: self.info.model.clone(), version: self.info.version.clone() }
     }
 
+    /// Experimental, read-only: run one data-in transaction and return (response code, data).
+    /// Only GetDeviceInfo and Panasonic GetParamInfo (0x9414) are allowed, so this can never
+    /// change the camera. Used to probe the LUMIX Lab per-LUT commands.
+    #[doc(hidden)]
+    pub fn probe_read(&self, op: u16, params: &[u32]) -> Result<(u16, Vec<u8>), PtpError> {
+        const READ_ONLY: [u16; 2] = [OP_GET_DEVICE_INFO, 0x9414];
+        if !READ_ONLY.contains(&op) {
+            return Err(PtpError::Transport(format!("probe_read refuses op 0x{op:04X}")));
+        }
+        #[cfg(any(target_vendor = "apple", windows))]
+        {
+            self.inner.transaction(op, params, None, Duration::from_secs(20))
+        }
+        #[cfg(not(any(target_vendor = "apple", windows)))]
+        {
+            let _ = params;
+            Err(PtpError::Unsupported)
+        }
+    }
+
     /// Read the whole settings file (about 9 MB on DC-S1M2; takes a few seconds).
     pub fn read_settings(&self) -> Result<SettingsBlob, PtpError> {
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_vendor = "apple", windows))]
         {
             let (code, data) = self.inner.transaction(OP_READ_SETTINGS, &[SETTINGS_PROP], None, Duration::from_secs(60))?;
             check(OP_READ_SETTINGS, code)?;
             Ok(SettingsBlob::parse(data)?)
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_vendor = "apple", windows)))]
         Err(PtpError::Unsupported)
     }
 
@@ -183,12 +204,12 @@ impl Camera {
         if blob.model() != self.info.model {
             return Err(PtpError::Verify(format!("settings are for {}, the camera is {}", blob.model(), self.info.model)));
         }
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_vendor = "apple", windows))]
         {
             let (code, _) = self.inner.transaction(OP_WRITE_SETTINGS, &[SETTINGS_PROP], Some(blob.as_bytes().to_vec()), Duration::from_secs(120))?;
             check(OP_WRITE_SETTINGS, code)
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_vendor = "apple", windows)))]
         Err(PtpError::Unsupported)
     }
 }
@@ -383,10 +404,14 @@ fn json_string(s: &str) -> String {
 pub struct RestoreReport {
     /// Backup of the settings as they were just before the restore.
     pub backup: PathBuf,
+    /// Bytes of camera-kept state that still differ from the file (item `0x2F3` and the
+    /// checksum; see [`SettingsBlob::differences_outside_camera_state`]).
+    pub camera_state_bytes: usize,
 }
 
 /// Write a saved settings file back to the camera, after backing up the current one, and
-/// check that the camera then reads back exactly that file. The caller checks that the file
+/// check that the camera then reads back that file. Only state the camera keeps to itself may
+/// differ (see [`SettingsBlob::differences_outside_camera_state`]). The caller checks that the file
 /// came from this camera (serial, model, firmware) before calling.
 ///
 /// No write permission is needed: the file is settings this camera produced.
@@ -399,12 +424,13 @@ pub fn restore_settings(camera: &Camera, saved: &SettingsBlob, backup_dir: &Path
     let backup = save_backup(camera, &current, backup_dir, "before restoring a backup")?;
 
     let after = write_and_read_back(camera, &current, saved, true, &mut progress)?;
-    if after.as_bytes() != saved.as_bytes() {
-        let n = after.as_bytes().iter().zip(saved.as_bytes()).filter(|(a, b)| a != b).count();
+    let n = saved.differences_outside_camera_state(&after).len();
+    if n > 0 {
         return Err(PtpError::Verify(format!("{n} bytes differ from the restored file")));
     }
+    let camera_state_bytes = after.as_bytes().iter().zip(saved.as_bytes()).filter(|(a, b)| a != b).count();
     progress("done");
-    Ok(RestoreReport { backup })
+    Ok(RestoreReport { backup, camera_state_bytes })
 }
 
 /// What [`delete_luts`] did.

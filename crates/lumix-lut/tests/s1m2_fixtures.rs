@@ -497,3 +497,25 @@ fn g9m2_and_s5m2_card_files_use_the_s9_layout() {
         assert_eq!(back.entries()[..5], s.entries()[..5], "{model}");
     }
 }
+
+#[test]
+fn a_restore_differs_only_in_camera_kept_state() {
+    // Restored on 2026-12-05 from an iPhone: the camera kept its own item 0x2F3 (changed in the
+    // LUT menu after the backup) and the checksum followed.
+    let (Some(saved), Some(after)) = (fixture("s1m2_fw15_before_restore.bin"), fixture("s1m2_fw15_after_restore.bin")) else { return };
+    let (saved, after) = (SettingsBlob::parse(saved).unwrap(), SettingsBlob::parse(after).unwrap());
+    let raw = saved.as_bytes().iter().zip(after.as_bytes()).filter(|(a, b)| a != b).count();
+    assert_eq!(raw, 4);
+    assert!(saved.differences_outside_camera_state(&after).is_empty());
+    assert_eq!(saved.entries(), after.entries());
+
+    // Anything else still counts, including a change next to the skipped item.
+    let mut bytes = after.as_bytes().to_vec();
+    let name_table_byte = 0xF6C0; // first character of entry 0's name, right after item 0x2F3
+    bytes[name_table_byte] ^= 1;
+    let n = bytes.len();
+    let sum = bytes[0x0C..n - 1].iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    bytes[n - 1] = sum.wrapping_neg();
+    let touched = SettingsBlob::parse(bytes).unwrap();
+    assert_eq!(saved.differences_outside_camera_state(&touched), vec![name_table_byte]);
+}

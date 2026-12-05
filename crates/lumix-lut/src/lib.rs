@@ -18,6 +18,10 @@ pub use cube::{parse_cube, CubeFile, Lut33};
 pub const SETTINGS_PROP: u32 = 0x0800_00A2;
 /// Grid size of every LUT Library record.
 pub const GRID: usize = 33;
+/// Item the camera updates itself and does not take from a written file (see
+/// [`SettingsBlob::differences_outside_camera_state`]), and its payload length.
+const CAMERA_STATE_ITEM: u16 = 0x2F3;
+const CAMERA_STATE_LEN: usize = 28;
 pub const LUT_ENTRIES: usize = GRID * GRID * GRID;
 
 const ITEM_TITLES: u16 = 0x02F4;
@@ -376,6 +380,24 @@ impl SettingsBlob {
     pub fn free_slots(&self) -> Vec<usize> {
         let shared = self.shared_records();
         self.entries().into_iter().filter(|e| e.index >= 1 && !e.in_use && !shared.contains(&e.index)).map(|e| e.index).collect()
+    }
+
+    /// Offsets where `other` differs from this blob, leaving out state the camera keeps to
+    /// itself: the payloads of item `0x2F3` (three 28-byte copies) and the checksum byte.
+    ///
+    /// The camera changes `0x2F3` when the LUT menu is used and keeps its own value when a
+    /// settings file is written, so a restored backup reads back with it unchanged (DC-S1M2
+    /// fw 1.5, 2026-12-05). A body without that item is compared byte for byte, checksum aside.
+    /// Blobs of different length differ everywhere past the shorter one.
+    pub fn differences_outside_camera_state(&self, other: &SettingsBlob) -> Vec<usize> {
+        let (a, b) = (self.as_bytes(), other.as_bytes());
+        let mut skip: Vec<std::ops::Range<usize>> = (0..3u16)
+            .filter_map(|seq| find_item_at(a, CAMERA_STATE_ITEM, seq, |_, len| len == CAMERA_STATE_LEN).ok())
+            .map(|p| p..p + CAMERA_STATE_LEN)
+            .collect();
+        skip.push(a.len() - 1..a.len());
+        let longest = a.len().max(b.len());
+        (0..longest).filter(|&i| a.get(i) != b.get(i) && !skip.iter().any(|r| r.contains(&i))).collect()
     }
 
     /// The LUT the camera renders for a used entry (the record its link points at).

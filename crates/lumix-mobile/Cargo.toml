@@ -1,0 +1,14 @@
+[package]
+name = "lumix-mobile"
+version = "0.1.0"
+description = "C interface to lumix-ptp for the iOS app (static library)."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+lumix-lut = { path = "../lumix-lut" }
+lumix-ptp = { path = "../lumix-ptp" }
