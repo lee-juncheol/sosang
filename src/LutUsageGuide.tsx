@@ -38,10 +38,11 @@ export function LutUsageGuide({ locale, t }: { locale: Locale; t: Translate }) {
           <p className="usage-lead">{t("카드로 옮기고, 카메라에 등록하고, 원하는 색으로 촬영하세요.")}</p>
           <section className="usage-section" aria-labelledby={`${titleId}-file`}><div className="usage-step-title"><span>1</span><h3 id={`${titleId}-file`}>{t("sosang에서 파일 준비")}</h3></div>
             <p>{t("LUT 내보내기에서 LUMIX S1II와 STD (.cube)를 선택해 다운로드하세요. ZIP을 받았다면 압축을 풀고 STD 파일을 사용하세요.")}</p>
+            <p>{t("LUMIX Lab 앱으로 넣을 때도 ZIP 대신 압축을 푼 .cube 파일을 고르세요. LUMIX Lab은 자기가 만든 ZIP만 받습니다.")}</p>
             <div className="usage-file"><code>C200CA.cube</code><span>{t("카드 복사용 파일명 예시")}</span></div>
             <p>{t("파일은 필름명 + 인화지 약자로 저장됩니다. C200CA는 C200 + Crystal Archive Type II (CA)입니다. Portra400EP처럼 필름 이름은 유지합니다.")}</p>
             <p>{t("V-Log 파일은 끝에 VLOG가 붙습니다. C200CAVLOG.cube는 V-Log용입니다. 카메라는 내보내기에서 선택하며, 기종별 파일은 이름이 같으므로 서로 다른 폴더에 보관하세요.")}</p>
-            <p>{t("긴 파일명은 exFAT 카드에서 사용하세요. FAT32 카드라면 확장자를 제외한 이름을 영문·숫자 8자 이내로 줄이고 .cube는 유지하세요.")}</p>
+            <div className="usage-recommendation"><strong>{t("SD 카드 파일 이름")}</strong><p>{t("긴 파일명은 exFAT 카드에서 사용하세요. FAT32 카드라면 확장자를 제외한 이름을 영문·숫자 8자 이내로 줄이고 .cube는 유지하세요.")}</p></div>
             <p>{t("카드를 컴퓨터에서 열고 첫 화면에 .cube 파일을 복사하세요. DCIM 같은 하위 폴더에 넣지 않습니다.")}</p>
             <p className="usage-context">{t("제공된 후지 9종도 S1II STD 파일을 그대로 사용합니다. V-Log 파일은 이 STD 안내와 구분해 주세요.")}</p>
           </section>

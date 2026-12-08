@@ -323,7 +323,7 @@ function App() {
       const data = format === 'zip'
         ? await buildLutZip([{ name: cubes.std, text: await timing.bake('std', exportCameraId) }, { name: cubes.vlog, text: await timing.bake('vlog', exportCameraId) }], readme, await lutLicenseFiles(catalog?.lutLicenses))
         : await timing.bake(format, exportCameraId)
-      if (await saveFile(filename, data, format === 'zip' ? 'application/zip' : 'text/plain')) reportDownload(filename, 'made'), setDownloaded(true), setNotice(`${filename} · 브라우저에서 만든 파일을 다운로드했습니다.`)
+      if (await saveFile(filename, data, format === 'zip' ? 'application/zip' : 'application/octet-stream')) reportDownload(filename, 'made'), setDownloaded(true), setNotice(`${filename} · 브라우저에서 만든 파일을 다운로드했습니다.`)
     } catch (e) { setNotice(e instanceof Error ? e.message : '다운로드하지 못했습니다.') }
     finally { setDownloading(false) }
   }
@@ -344,7 +344,7 @@ function App() {
         [selectStdAsset(combo, exportCameraId)!.name]: downloadFilename(film, combo.paper ? paper : undefined, combo.processMode, 'std', exportCameraId, printVariant(combo)),
         [combo.files.vlog.name]: downloadFilename(film, combo.paper ? paper : undefined, combo.processMode, 'vlog', exportCameraId, printVariant(combo)),
       }) : verified
-      if (await saveFile(filename, buffer, asset.name.endsWith('.zip') ? 'application/zip' : 'text/plain')) reportDownload(filename, 'file'), setDownloaded(true), setNotice(`${filename} · 검증된 파일을 다운로드했습니다.`)
+      if (await saveFile(filename, buffer, asset.name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream')) reportDownload(filename, 'file'), setDownloaded(true), setNotice(`${filename} · 검증된 파일을 다운로드했습니다.`)
     } catch (e) { setNotice(e instanceof Error ? e.message : '다운로드하지 못했습니다.') }
     finally { setDownloading(false) }
   }
@@ -499,6 +499,7 @@ function App() {
             <button className={`download-button${downloading ? ' is-busy' : downloaded ? ' is-done' : ''}`} aria-label={t("{0} LUT 다운로드", [`${processLabel} · ${formatName}`])} title={selectedFilename} disabled={!canDownload || downloading} onClick={() => { if (timing.active) void downloadTiming(selectedFilename, { std: nameFor('std'), vlog: nameFor('vlog') }, timingReadme()); else if (selectedAsset) void download(selectedAsset, selectedFilename) }}><span className="download-icon" aria-hidden="true">{downloading ? <i className="download-spinner"/> : <Icon name={downloaded ? 'check' : 'download'} size={18}/>}</span><span>{downloading ? t("파일 검증 중…") : downloaded ? t("다운로드 완료") : combo.status === 'ready' ? t("LUT 다운로드") : t("다운로드 준비 전")}</span>{!downloading && !downloaded && <Icon name="arrow" size={17}/>}</button>
             <div className="download-meta">{selectedAsset ? <><span>{formatName}</span><span>{sizeLabel(selectedAsset.bytes)}</span></> : canDownload ? <><span>{formatName}</span><span>{t("브라우저에서 만듦")}</span></> : !detailsReady || timing.loading ? <span>{t("불러오는 중…")}</span> : <span>{combo.status === 'unsupported' ? t("이 조합은 지원하지 않습니다.") : t("생성된 파일이 없습니다.")}</span>}</div>
             <p className="download-notice" role="status" aria-live="polite">{message(notice)}</p>
+            <p className="download-tip">{t("32GB 이하 SD 카드(FAT32)는 파일 이름을 영문·숫자 8자 이내로 줄여야 카메라 목록에 보입니다. LUMIX Lab 앱에는 ZIP을 풀어 .cube 파일을 넣으세요.")}</p>
             <CameraRegister t={t} filename={selectedFilename} format={format} ready={canDownload} getCube={cameraCube}/>
             <div className="camera-notice"><button onClick={() => dialog.current?.showModal()}><Icon name="info" size={16}/><span>{t("출처/라이선스")}</span></button></div>
           </div>

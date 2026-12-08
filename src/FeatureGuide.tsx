@@ -7,13 +7,32 @@ import { serverUrl } from './platform.ts'
 
 type Guide = 'lut-manager' | 'photo-sending'
 
+/** Steps text with each key name (arrows, ⌘Enter, Ctrl+Enter) drawn as a key cap: the body font
+ *  draws bare arrows as chevrons. */
+function withKeys(text: string) {
+  return text.split(/(⌘Enter|Ctrl\+Enter|[↑↓←→]+)/).map((part, i) => i % 2
+    ? [...(/^[↑↓←→]+$/.test(part) ? part : [part])].map((key, j) => <kbd key={`${i}-${j}`} className="feature-guide-key">{key}</kbd>)
+    : part)
+}
+
 /** "사용방법" button that opens a layer with a short screen recording and the steps it shows.
- *  The recordings live on the sosang server under /guides/ (one per language). */
-export function FeatureGuide({ guide, locale, t }: { guide: Guide; locale: Locale; t: Translate }) {
+ *  The recordings live on the sosang server under /guides/ (one per language). With
+ *  `firstVisitKey`, the layer also opens by itself the first time the view is shown, and that
+ *  key in localStorage remembers it was seen. */
+export function FeatureGuide({ guide, locale, t, firstVisitKey }: { guide: Guide; locale: Locale; t: Translate; firstVisitKey?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [open, setOpen] = useState(false)
   const titleId = useId()
+  useEffect(() => {
+    if (!firstVisitKey) return
+    try { if (localStorage.getItem(firstVisitKey)) return } catch { return }
+    const timer = window.setTimeout(() => {
+      try { localStorage.setItem(firstVisitKey, '1') } catch { /* Shown again next time, at worst. */ }
+      if (!dialog.current?.open) { dialog.current?.showModal(); setOpen(true) }
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [firstVisitKey])
   useEffect(() => {
     if (!open) return
     const previous = document.body.style.overflow
@@ -46,7 +65,7 @@ export function FeatureGuide({ guide, locale, t }: { guide: Guide; locale: Local
       [t("전송 폴더와 형식"), t("오른쪽에서 사진을 저장할 폴더를 고르고, 필요하면 WebP로 변환을 켜세요.")],
       [t("보내기"), t("‘보내기’를 누르거나 ⌘Enter(Windows는 Ctrl+Enter)로 대기열의 사진을 한 번에 보냅니다.")],
     ],
-    note: t("원본 파일은 옮기거나 지우지 않습니다. 같은 이름이 있으면 파일명_1처럼 번호를 붙입니다."),
+    note: t("원본 파일은 옮기거나 지우지 않습니다. 같은 이름이 있으면 파일명_1처럼 번호를 붙입니다. 이 안내는 왼쪽 위 ‘사용방법’에서 언제든 다시 볼 수 있습니다."),
   }
 
   return <>
@@ -59,7 +78,7 @@ export function FeatureGuide({ guide, locale, t }: { guide: Guide; locale: Local
         <header className="usage-heading"><div><span className="eyebrow">{content.eyebrow}</span><h2 id={titleId}>{content.title}</h2></div><button className="usage-close" type="button" aria-label={t("사용방법 닫기")} onClick={() => dialog.current?.close()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
         <div className="usage-content">
           {open && <video ref={video} key={locale} className="feature-guide-video" src={serverUrl(`/guides/${guide}-${locale}.mp4`)} poster={serverUrl(`/guides/${guide}-${locale}.jpg`)} width="1280" height="832" autoPlay muted loop playsInline controls preload="metadata" aria-label={content.label}/>}
-          <ol className="feature-guide-steps">{content.steps.map(([title, detail], i) => <li key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{detail}</p></div></li>)}</ol>
+          <ol className="feature-guide-steps">{content.steps.map(([title, detail], i) => <li key={title}><span>{i + 1}</span><div><strong>{title}</strong><p>{withKeys(detail)}</p></div></li>)}</ol>
           <p className="feature-guide-note">{content.note}</p>
         </div>
         <footer className="usage-footer"><span/><button type="button" onClick={() => dialog.current?.close()}>{t("확인")}</button></footer>

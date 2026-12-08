@@ -10,7 +10,12 @@ pub struct JpegHeader {
     pub height: u32,
     /// TIFF bytes of the Exif APP1 segment (after "Exif\0\0").
     pub exif: Option<Range<usize>>,
+    /// The XMP packet of the standard XMP APP1 segment (after its namespace header).
+    pub xmp: Option<Range<usize>>,
 }
+
+/// Header of the APP1 segment that carries an XMP packet.
+pub const XMP_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 
 /// Walk the markers up to the first scan. `None` when the data does not start like a JPEG.
 pub fn jpeg_header(data: &[u8]) -> Option<JpegHeader> {
@@ -48,6 +53,8 @@ pub fn jpeg_header(data: &[u8]) -> Option<JpegHeader> {
             header.width = u16::from_be_bytes([body[3], body[4]]) as u32;
         } else if marker == 0xE1 && header.exif.is_none() && body.starts_with(b"Exif\0\0") {
             header.exif = Some(start + 6..end);
+        } else if marker == 0xE1 && header.xmp.is_none() && body.starts_with(XMP_HEADER) {
+            header.xmp = Some(start + XMP_HEADER.len()..end);
         }
         i = i + 2 + len;
     }
@@ -245,6 +252,26 @@ pub fn normalized(tiff: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Copy of an XMP packet for pixels that are already upright: a tiff:Orientation property,
+/// written as an attribute or an element, becomes 1. Everything else is kept as it is.
+pub fn xmp_upright(xmp: &[u8]) -> Vec<u8> {
+    let mut out = xmp.to_vec();
+    let name = b"tiff:Orientation";
+    let mut i = 0;
+    while let Some(found) = out[i..].windows(name.len()).position(|w| w == name) {
+        let mut j = i + found + name.len();
+        // Attribute (tiff:Orientation="6") or element (<tiff:Orientation>6<).
+        while out.get(j).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'=' | b'"' | b'\'' | b'>')) {
+            j += 1;
+        }
+        if out.get(j).is_some_and(|b| (b'2'..=b'8').contains(b)) && !out.get(j + 1).is_some_and(u8::is_ascii_digit) {
+            out[j] = b'1';
+        }
+        i = j;
+    }
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -332,5 +359,15 @@ pub(crate) mod tests {
         let _ = t.info();
         assert!(jpeg_header(b"\xFF\xD8\xFF\xE1\xFF\xFF").is_some());
         assert!(jpeg_header(b"GIF89a").is_none());
+    }
+
+    #[test]
+    fn xmp_orientation_becomes_upright() {
+        let attr = br#"<rdf:Description tiff:Orientation="6" xmp:Rating="2"/>"#;
+        assert_eq!(xmp_upright(attr), br#"<rdf:Description tiff:Orientation="1" xmp:Rating="2"/>"#.to_vec());
+        let elem = b"<tiff:Orientation>8</tiff:Orientation>";
+        assert_eq!(xmp_upright(elem), b"<tiff:Orientation>1</tiff:Orientation>".to_vec());
+        let other = b"<xmp:Rating>5</xmp:Rating>";
+        assert_eq!(xmp_upright(other), other.to_vec());
     }
 }

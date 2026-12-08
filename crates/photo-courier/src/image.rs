@@ -25,6 +25,8 @@ pub struct Decoded {
     pub orientation: u16,
     pub exif: Option<Vec<u8>>,
     pub icc: Option<Vec<u8>>,
+    /// The XMP packet (ratings, labels and any edits other programs wrote), as stored.
+    pub xmp: Option<Vec<u8>>,
     /// Stored size of the full image (before any scaled decode).
     pub full_width: u32,
     pub full_height: u32,
@@ -58,7 +60,8 @@ pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
     if let Some(edge) = max_edge {
         image = fit(&image, edge as usize);
     }
-    Ok(Decoded { image, orientation, exif, icc: decoder.icc_profile(), full_width, full_height })
+    let xmp = exif::jpeg_header(data).and_then(|h| h.xmp).and_then(|r| data.get(r)).map(<[u8]>::to_vec);
+    Ok(Decoded { image, orientation, exif, icc: decoder.icc_profile(), xmp, full_width, full_height })
 }
 
 /// Shrink (never enlarge) so the longer edge is at most `edge`, averaging the covered pixels.
@@ -184,9 +187,9 @@ fn sample(src: &Rgb, x: f64, y: f64) -> [u8; 3] {
     px
 }
 
-/// Baseline JPEG, 4:2:2 like most camera files. Exif (TIFF bytes) and ICC are embedded as given;
-/// an Exif block too large for one segment is left out rather than failing the photo.
-pub fn encode_jpeg(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+/// Baseline JPEG, 4:2:2 like most camera files. Exif (TIFF bytes), ICC and XMP are embedded as
+/// given; an Exif or XMP block too large for one segment is left out rather than failing the photo.
+pub fn encode_jpeg(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     if image.width > u16::MAX as usize || image.height > u16::MAX as usize {
         return Err(Error::Unsupported);
     }
@@ -199,15 +202,19 @@ pub fn encode_jpeg(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[
     if let Some(icc) = icc {
         let _ = encoder.add_icc_profile(icc);
     }
+    if let Some(xmp) = xmp.filter(|x| x.len() + exif::XMP_HEADER.len() <= 65_533) {
+        encoder.add_app_segment(1, [exif::XMP_HEADER, xmp].concat()).map_err(|_| Error::Encode)?;
+    }
     encoder
         .encode(&image.pixels, image.width as u16, image.height as u16, jpeg_encoder::ColorType::Rgb)
         .map_err(|_| Error::Encode)?;
     Ok(out)
 }
 
-/// Lossy WebP at `quality` (100 is the best lossy setting, not lossless). Exif and ICC go into
-/// the extended container so capture details and the color space survive.
-pub fn encode_webp(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+/// Lossy WebP at `quality` (100 is the best lossy setting, not lossless). Exif, ICC and XMP go
+/// into the extended container so capture details (maker notes included), the color space and
+/// ratings survive.
+pub fn encode_webp(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     if image.width > 16_383 || image.height > 16_383 {
         return Err(Error::Unsupported);
     }
@@ -218,7 +225,7 @@ pub fn encode_webp(image: &Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[
     let encoded = webp::Encoder::from_rgb(&image.pixels, image.width as u32, image.height as u32)
         .encode_advanced(&config)
         .map_err(|_| Error::Encode)?;
-    Ok(with_metadata(&encoded, image.width as u32, image.height as u32, exif, icc))
+    Ok(with_metadata(&encoded, image.width as u32, image.height as u32, exif, icc, xmp))
 }
 
 fn chunk(out: &mut Vec<u8>, id: &[u8; 4], body: &[u8]) {
@@ -230,10 +237,10 @@ fn chunk(out: &mut Vec<u8>, id: &[u8; 4], body: &[u8]) {
     }
 }
 
-/// Rewrap a simple WebP (RIFF/WEBP + one image chunk) as VP8X with ICCP and EXIF chunks.
-pub fn with_metadata(webp: &[u8], width: u32, height: u32, exif: Option<&[u8]>, icc: Option<&[u8]>) -> Vec<u8> {
+/// Rewrap a simple WebP (RIFF/WEBP + one image chunk) as VP8X with ICCP, EXIF and XMP chunks.
+pub fn with_metadata(webp: &[u8], width: u32, height: u32, exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> Vec<u8> {
     let simple = webp.len() > 20 && &webp[..4] == b"RIFF" && &webp[8..12] == b"WEBP" && matches!(&webp[12..16], b"VP8 " | b"VP8L");
-    if !simple || (exif.is_none() && icc.is_none()) {
+    if !simple || (exif.is_none() && icc.is_none() && xmp.is_none()) {
         return webp.to_vec();
     }
     let mut flags = 0u8;
@@ -242,6 +249,9 @@ pub fn with_metadata(webp: &[u8], width: u32, height: u32, exif: Option<&[u8]>, 
     }
     if exif.is_some() {
         flags |= 0x08;
+    }
+    if xmp.is_some() {
+        flags |= 0x04;
     }
     let mut vp8x = vec![flags, 0, 0, 0];
     vp8x.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
@@ -254,6 +264,9 @@ pub fn with_metadata(webp: &[u8], width: u32, height: u32, exif: Option<&[u8]>, 
     body.extend_from_slice(&webp[12..]);
     if let Some(exif) = exif {
         chunk(&mut body, b"EXIF", exif);
+    }
+    if let Some(xmp) = xmp {
+        chunk(&mut body, b"XMP ", xmp);
     }
     let mut out = b"RIFF".to_vec();
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -276,7 +289,7 @@ pub fn thumbnail(data: &[u8], edge: u32) -> Result<Vec<u8>, Error> {
         Some(d) => d.image,
         None => decode(data, Some(edge))?.image,
     };
-    encode_jpeg(&upright(&small, orientation), 82, None, None)
+    encode_jpeg(&upright(&small, orientation), 82, None, None, None)
 }
 
 /// What the preview needs: the photo upright and reduced to `edge`, plus its full upright size
@@ -291,7 +304,7 @@ pub struct Preview {
 pub fn preview(data: &[u8], edge: u32) -> Result<Preview, Error> {
     let decoded = decode(data, Some(edge))?;
     let image = upright(&decoded.image, decoded.orientation);
-    let jpeg = encode_jpeg(&image, 90, None, decoded.icc.as_deref())?;
+    let jpeg = encode_jpeg(&image, 90, None, decoded.icc.as_deref(), None)?;
     let (w, h) = (decoded.full_width, decoded.full_height);
     let (width, height) = if decoded.orientation >= 5 { (h, w) } else { (w, h) };
     let info = decoded.exif.as_deref().and_then(Tiff::new).map(|t| t.info()).unwrap_or_default();
@@ -374,18 +387,23 @@ mod tests {
         let img = gradient(64, 48);
         let tiff = crate::exif::tests::sample_tiff(false, 6, &[0xFF, 0xD8, 0, 0]);
         let fixed = crate::exif::normalized(&tiff, 64, 48).unwrap();
-        let jpeg = encode_jpeg(&img, 95, Some(&fixed), None).unwrap();
+        let xmp = b"<x:xmpmeta><rdf:Description tiff:Orientation=\"6\" xmp:Rating=\"4\"/></x:xmpmeta>";
+        let jpeg = encode_jpeg(&img, 95, Some(&fixed), None, Some(xmp)).unwrap();
         let back = decode(&jpeg, None).unwrap();
         assert_eq!((back.image.width, back.image.height), (64, 48));
         assert_eq!(back.orientation, 1);
         assert_eq!(back.exif.as_deref(), Some(&fixed[..]));
+        assert_eq!(back.xmp.as_deref(), Some(&xmp[..]));
         let diff = back.image.pixels.iter().zip(&img.pixels).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
         assert!(diff < 12, "jpeg error {diff}");
 
-        let webp = encode_webp(&img, 72, Some(&fixed), Some(b"icc!")).unwrap();
+        let webp = encode_webp(&img, 72, Some(&fixed), Some(b"icc!"), Some(xmp)).unwrap();
         assert_eq!(&webp[12..16], b"VP8X");
         assert_eq!(u32::from_le_bytes(webp[4..8].try_into().unwrap()) as usize, webp.len() - 8);
         assert!(webp.windows(4).any(|w| w == b"EXIF") && webp.windows(4).any(|w| w == b"ICCP"));
+        assert_eq!(webp[20] & 0x2C, 0x2C, "VP8X flags for ICC, Exif and XMP");
+        let at = webp.windows(4).position(|w| w == b"XMP ").unwrap();
+        assert_eq!(&webp[at + 8..at + 8 + xmp.len()], &xmp[..]);
         let decoded = webp::Decoder::new(&webp).decode().unwrap();
         assert_eq!((decoded.width(), decoded.height()), (64, 48));
     }
@@ -394,7 +412,7 @@ mod tests {
     fn previews_and_thumbnails_are_upright_and_small() {
         let img = gradient(400, 200);
         let tiff = crate::exif::tests::sample_tiff(true, 6, &[0xFF, 0xD8, 0, 0]);
-        let jpeg = encode_jpeg(&img, 90, Some(&tiff), None).unwrap();
+        let jpeg = encode_jpeg(&img, 90, Some(&tiff), None, None).unwrap();
         let p = preview(&jpeg, 100).unwrap();
         assert_eq!((p.width, p.height), (200, 400));
         let shown = decode(&p.jpeg, None).unwrap().image;

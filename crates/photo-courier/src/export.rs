@@ -42,9 +42,11 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
         drop(data);
         let upright: Rgb = image::level(&image::upright(&decoded.image, decoded.orientation), level);
         let tiff = decoded.exif.as_deref().and_then(|t| exif::normalized(t, upright.width as u32, upright.height as u32));
+        let xmp = decoded.xmp.as_deref().map(exif::xmp_upright);
+        let (icc, xmp) = (decoded.icc.as_deref(), xmp.as_deref());
         match job.format {
-            Format::Original => (image::encode_jpeg(&upright, JPEG_QUALITY, tiff.as_deref(), decoded.icc.as_deref())?, source_ext.to_string()),
-            Format::WebP(q) => (image::encode_webp(&upright, q.clamp(1, 100), tiff.as_deref(), decoded.icc.as_deref())?, "webp".to_string()),
+            Format::Original => (image::encode_jpeg(&upright, JPEG_QUALITY, tiff.as_deref(), icc, xmp)?, source_ext.to_string()),
+            Format::WebP(q) => (image::encode_webp(&upright, q.clamp(1, 100), tiff.as_deref(), icc, xmp)?, "webp".to_string()),
         }
     };
     write_new(&job.destination, stem, &ext, &bytes)
@@ -103,13 +105,15 @@ mod tests {
         dir
     }
 
+    const SAMPLE_XMP: &str = "<rdf:Description xmp:Rating=\"3\"><tiff:Orientation>6</tiff:Orientation></rdf:Description>";
+
     fn sample_jpeg(orientation: u16) -> Vec<u8> {
         let mut img = Rgb::new(120, 80);
         for (i, v) in img.pixels.iter_mut().enumerate() {
             *v = (i % 251) as u8;
         }
         let tiff = crate::exif::tests::sample_tiff(true, orientation, &[0xFF, 0xD8, 0, 0]);
-        image::encode_jpeg(&img, 90, Some(&tiff), None).unwrap()
+        image::encode_jpeg(&img, 90, Some(&tiff), None, Some(SAMPLE_XMP.as_bytes())).unwrap()
     }
 
     #[test]
@@ -144,11 +148,15 @@ mod tests {
         assert_eq!((back.image.width, back.image.height), (80, 120));
         assert_eq!(back.orientation, 1);
         assert_eq!(crate::exif::Tiff::new(back.exif.as_deref().unwrap()).unwrap().info().iso, Some(800));
+        let upright_xmp = SAMPLE_XMP.replace(">6<", ">1<");
+        assert_eq!(back.xmp.as_deref(), Some(upright_xmp.as_bytes()));
 
         let webp = export(&job(0.0, Format::WebP(72))).unwrap();
         assert_eq!(webp, dst.join("P100.webp"));
-        let decoded = webp::Decoder::new(&fs::read(&webp).unwrap()).decode().unwrap();
+        let bytes = fs::read(&webp).unwrap();
+        let decoded = webp::Decoder::new(&bytes).decode().unwrap();
         assert_eq!((decoded.width(), decoded.height()), (80, 120));
+        assert!(bytes.windows(upright_xmp.len()).any(|w| w == upright_xmp.as_bytes()), "XMP kept, upright");
 
         assert_eq!(fs::read(src.join("P100.JPG")).unwrap(), original);
         fs::remove_dir_all(dir).unwrap();

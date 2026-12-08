@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-08-0.1.14', date: '2026-12-08', app: '0.1.14', items: {
+    ko: ['사진 보내기에서 WebP·JPG로 바꿔도 촬영 정보(EXIF, LUT 이름)와 별점 같은 XMP 정보가 그대로 남아요.',
+      '사진 보내기 화면에 키보드 단축키 안내를 넣었어요. 처음 열면 사용방법이 자동으로 나오고, 왼쪽 위 ‘사용방법’에서 언제든 다시 볼 수 있어요.',
+      'macOS에서 새로 받은 앱이 ‘손상되었기 때문에 열 수 없습니다’로 막히던 문제를 고쳤어요. 처음 열 때는 ‘그래도 열기’로 열 수 있어요.',
+      '32GB 이하 SD 카드의 8자 파일 이름 제한과 LUMIX Lab 앱에 넣는 방법을 다운로드 버튼 아래에 안내해요.'],
+    en: ['Send photos now keeps the shooting data (EXIF, LUT name) and XMP data such as ratings when converting to WebP or JPG.',
+      'Send photos shows its keyboard shortcuts. The guide opens on your first visit and stays under “How to use” at the top left.',
+      'Fixed macOS saying a freshly downloaded app “is damaged and can’t be opened.” The first time, open it with “Open Anyway.”',
+      'Below the download button: the 8-character name limit on SD cards of 32 GB or less, and how to add LUTs with the LUMIX Lab app.'] } },
   { id: '2026-12-01-0.1.13', date: '2026-12-01', app: '0.1.13', items: {
     ko: ['LUMIX S9, G9II, S5II, S5IIX처럼 새 형식으로 설정을 저장하는 카메라도 LUT 목록을 읽고 LUT를 넣을 수 있어요. 이 카메라들에서는 LUT 지우기를 아직 막아 두었어요.'],
     en: ['Cameras that store settings in the newer format, such as the LUMIX S9, G9II, S5II and S5IIX, can now read their LUT list and take new LUTs. Deleting LUTs stays off on them for now.'] } },

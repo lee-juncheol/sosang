@@ -10,6 +10,13 @@ const SUBFOLDERS_KEY = 'sosang-send-subfolders'
 const WEBP_KEY = 'sosang-send-webp'
 const isMac = typeof navigator === 'object' && /Mac/i.test(navigator.platform || navigator.userAgent)
 const SEND_KEYS = isMac ? '⌘Enter' : 'Ctrl+Enter'
+const GUIDE_SEEN_KEY = 'sosang-send-guide-seen'
+/** Set to 1 in localStorage, or build with VITE_KEYCAST=1, to show each pressed key large over
+ *  the photo, for recording the how-to video. */
+const KEYCAST_KEY = 'sosang-keycast'
+
+type ShortcutKey = 'ArrowUp' | 'ArrowDown' | 'ArrowRight' | 'ArrowLeft' | 'send'
+const KEY_LABELS: Record<ShortcutKey, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowRight: '→', ArrowLeft: '←', send: SEND_KEYS }
 
 function readSetting<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw === null ? fallback : JSON.parse(raw) as T } catch { return fallback }
@@ -84,6 +91,13 @@ export function PhotoCourier({ locale, t }: { locale: Locale; t: Translate }) {
   const stage = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const loadId = useRef(0)
+  const [pressed, setPressed] = useState<{ key: ShortcutKey; at: number } | null>(null)
+  const keycast = useMemo(() => (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env?.VITE_KEYCAST === '1' || readSetting<unknown>(KEYCAST_KEY, null) === 1, [])
+  useEffect(() => {
+    if (!pressed) return
+    const timer = window.setTimeout(() => setPressed(null), keycast ? 700 : 260)
+    return () => window.clearTimeout(timer)
+  }, [pressed, keycast])
 
   const sorted = useMemo(() => sortPhotos(photos, order), [photos, order])
   const selectedIndex = selectedPath ? sorted.findIndex(p => p.path === selectedPath) : -1
@@ -179,13 +193,13 @@ export function PhotoCourier({ locale, t }: { locale: Locale; t: Translate }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
-      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); return }
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); setPressed({ key: 'send', at: event.timeStamp }); void send(); return }
       const target = event.target as HTMLElement | null
       if (target && (target.closest('input, select, textarea, [contenteditable="true"]'))) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const actions: Record<string, () => void> = { ArrowUp: () => move(-1), ArrowDown: () => move(1), ArrowRight: enqueue, ArrowLeft: dequeue }
       const action = actions[event.key]
-      if (action) { event.preventDefault(); action() }
+      if (action) { event.preventDefault(); setPressed({ key: event.key as ShortcutKey, at: event.timeStamp }); action() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -249,7 +263,7 @@ export function PhotoCourier({ locale, t }: { locale: Locale; t: Translate }) {
 
   return <section className="courier" aria-label={t("사진 보내기")}>
     <aside className="courier-side">
-      <div className="courier-guide"><FeatureGuide guide="photo-sending" locale={locale} t={t}/></div>
+      <div className="courier-guide"><FeatureGuide guide="photo-sending" locale={locale} t={t} firstVisitKey={GUIDE_SEEN_KEY}/></div>
       <div className="courier-card courier-source">
         <div className="courier-card-head">
           <div><h2>{t("원본 폴더")}</h2><p title={source || undefined}>{source ? folderName(source) : t("SD카드나 사진 폴더를 고르세요")}</p></div>
@@ -311,8 +325,14 @@ export function PhotoCourier({ locale, t }: { locale: Locale; t: Translate }) {
           {camera && <span>{camera}</span>}{exposure && <span>{exposure}</span>}{info?.taken && <span>{info.taken.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1.$2.$3')}</span>}
         </div>}
         {previewError && <p className="courier-preview-error">{previewError}</p>}
+        {keycast && pressed && <kbd key={pressed.at} className="courier-keycast" aria-hidden="true">{KEY_LABELS[pressed.key]}</kbd>}
       </div>
-      <div className="courier-caption">{selected ? <><strong>{selected.name}</strong><span>{selectedIndex + 1} / {sorted.length}{visible ? ` · ${visible.width}×${visible.height}` : ''}</span></> : <span>{t("↑↓ 사진 선택 · → 대기열 추가 · ← 대기 취소 · {0} 전송", [SEND_KEYS])}</span>}</div>
+      <div className="courier-caption">{selected ? <><strong>{selected.name}</strong><span>{selectedIndex + 1} / {sorted.length}{visible ? ` · ${visible.width}×${visible.height}` : ''}</span></> : <span>{t("목록을 한 번 누르면 키보드로 넘겨 볼 수 있습니다")}</span>}</div>
+      <ul className="courier-keys" aria-label={t("키보드 단축키")}>
+        {([[['ArrowUp', 'ArrowDown'], t("사진 넘기기")], [['ArrowRight'], t("대기열에 넣기")], [['ArrowLeft'], t("대기 취소")], [['send'], t("모두 보내기")]] as [ShortcutKey[], string][]).map(([keys, label]) => <li key={label}>
+          {keys.map(key => <kbd key={key} className={pressed?.key === key ? 'pressed' : undefined}>{KEY_LABELS[key]}</kbd>)}<span>{label}</span>
+        </li>)}
+      </ul>
     </div>
 
     <aside className="courier-panel">
