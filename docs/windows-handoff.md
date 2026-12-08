@@ -212,6 +212,7 @@ cargo test -p lumix-lut -p lumix-ptp
 - 0.1.11(2026-11-27): USB 테더가 없는 기종(L10)을 위해 SD 카드의 카메라 설정 파일(`AD_LUMIX/CAMSET/*.DAT`)에 LUT를 넣습니다(`src-tauri/src/card.rs`, `src/SdCardManager.tsx`). 이 파일은 USB로 읽는 설정 데이터에서 앞 12바이트 머리말만 빠진 것이고, L10은 목록 표 뒤에 칸마다 192바이트가 더 있어 그 188번째 바이트가 LUT 표시 켜기입니다. Windows에서는 드라이브 문자 `A:`~`Z:`에서 이 폴더를 찾는데, 실제 Windows에서는 확인하지 않았습니다. LUT 넣기의 기종 제한(STD 기종 일치, 실험적 쓰기 동의)을 없앴습니다. 새 명령은 `src-tauri/build.rs`와 `capabilities/default.json`에 함께 넣어야 앱에서 불립니다.
 - 0.1.12(2026-11-29): 카메라를 연 뒤 실패한 명령의 오류에 기종과 펌웨어(`camera`)를 붙입니다(시리얼 제외). 앱은 이를 기억해 문의 양식에 채웁니다. 사이트와 앱의 LUT 저장은 `/api/download`로 세고 `npm run downloads`로 봅니다.
 - 0.1.13(2026-12-01): S9(fw 1.4)·G9II(fw 2.3)·S5II(fw 3.2) 카드 설정 파일은 목록 항목이 0x02F5, LUT 항목이 0x0520이고 둘 다 첫 값이 0입니다. 해석 코드는 S1II·L10 번호를 먼저 찾고 없으면 이 번호를 찾습니다. 이 형식의 메뉴 선택 항목은 찾지 못해 지우기는 막혀 있습니다. USB로 읽은 데이터에서는 확인하지 못했습니다. 이 릴리스는 커밋되지 않은 다른 작업이 섞이지 않도록 따로 만든 worktree에서 빌드했습니다(`app-release/`는 복사, `node_modules`는 링크).
+- 0.1.14(2026-12-08): 사진 보내기가 XMP를 JPG·WebP에 옮기고, 키보드 단축키 막대와 첫 방문 안내를 넣었습니다. `bundle.macOS.signingIdentity: "-"`로 앱 묶음 전체를 간이 서명해 `codesign --verify --deep --strict`를 통과합니다(공증은 아직이라 Gatekeeper는 '그래도 열기'를 요구). `.cube`는 `application/octet-stream`으로 저장합니다. 커밋하지 않은 다른 작업이 섞이지 않도록 worktree에서 `release:app -- --version 0.1.14 --platform all --deploy --github`로 배포했습니다.
 
 ## 보류한 것
 
