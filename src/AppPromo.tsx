@@ -93,7 +93,7 @@ export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: bo
           <div className="app-promo-tabs" role="tablist" aria-label={t("사용 영상")}>{(Object.keys(videos) as Guide[]).map(id => <button key={id} type="button" role="tab" aria-selected={guide === id} className={guide === id ? 'active' : ''} onClick={() => setGuide(id)}>{videos[id].tab}</button>)}</div>
           {open && <video ref={video} key={`${guide}-${locale}`} className="feature-guide-video" src={serverUrl(`/guides/${guide}-${locale}.mp4`)} poster={serverUrl(`/guides/${guide}-${locale}.jpg`)} width="1280" height="832" autoPlay muted loop playsInline controls preload="metadata" aria-label={videos[guide].label}/>}
           <ul className="app-promo-features">{features.map(([title, detail]) => <li key={title}><strong>{title}</strong><p>{detail}</p></li>)}</ul>
-          <p className="feature-guide-note">{t("LUMIX S1II(DC-S1M2)에서 확인했어요. 카메라 USB 모드는 PC(Tether)로 두세요. 처음 열 때 macOS는 ‘시스템 설정 → 개인정보 보호 및 보안’에서 ‘그래도 열기’를, Windows는 SmartScreen 창에서 ‘추가 정보 → 실행’을 눌러 주세요. 아직 코드 서명과 공증을 하지 않아서 뜨는 안내예요.")}</p>
+          <p className="feature-guide-note">{t("LUMIX S1II(DC-S1M2)와 L10에서 확인했어요. 카메라 USB 모드는 PC(Tether)로 두고, L10·S9처럼 USB 모드에 LUMIX Lab이 있는 기종은 LUMIX Lab으로 두세요. 처음 열 때 macOS는 ‘시스템 설정 → 개인정보 보호 및 보안’에서 ‘그래도 열기’를, Windows는 SmartScreen 창에서 ‘추가 정보 → 실행’을 눌러 주세요. 아직 코드 서명과 공증을 하지 않아서 뜨는 안내예요.")}</p>
           <p className="feature-guide-note app-promo-mac-fix">{t("macOS에서 ‘손상되었기 때문에 열 수 없습니다’가 뜨면 앱을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 아래 명령을 실행하세요.")}<code>xattr -cr /Applications/sosang.app</code></p>
         </div>
         <footer className="app-promo-footer">

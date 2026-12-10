@@ -46,7 +46,7 @@ export function FeatureGuide({ guide, locale, t, firstVisitKey }: { guide: Guide
     title: t("카메라 LUT 관리하는 법"),
     label: t("카메라 LUT 목록을 읽고, 지우고, 위치를 바꾸고, .cube 파일을 넣는 과정을 보여 주는 영상"),
     steps: [
-      [t("카메라 연결"), t("카메라 USB 모드를 PC(Tether)로 두고 USB로 연결하세요. LUMIX Tether 앱은 꺼 주세요.")],
+      [t("카메라 연결"), t("카메라 USB 모드를 PC(Tether)로 두고 USB로 연결하세요. L10·S9처럼 USB 모드에 LUMIX Lab이 있는 기종은 LUMIX Lab으로 설정하세요. LUMIX Tether 앱은 꺼 주세요.")],
       [t("목록 읽기"), t("‘카메라 LUT 목록 읽기’를 누르면 약 6초 뒤 칸 번호와 이름이 나옵니다. 카메라에서 고른 LUT에는 ‘카메라에서 선택됨’이 붙고, 이 칸은 지울 수 없습니다.")],
       [t("지우기"), t("한 칸은 ‘삭제’로, 여러 칸은 왼쪽 칸을 체크한 뒤 아래에 나오는 확인 창으로 한 번에 지웁니다.")],
       [t("위치 바꾸기"), t("‘위치 바꾸기’를 누르고 줄을 끌어다 놓거나 ↑↓로 두 칸을 맞바꾼 뒤, ‘카메라에 적용’으로 한 번에 씁니다.")],

@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-10-0.1.15', date: '2026-12-10', app: '0.1.15', items: {
+    ko: ['LUMIX L10(펌웨어 1.2)도 USB로 LUT 목록을 읽고 넣는 것을 확인했어요. 이제 확인된 기종으로 바로 쓸 수 있어요.',
+      'L10·S9처럼 카메라 USB 모드에 LUMIX Lab이 있으면 LUMIX Lab으로 설정하세요. 없으면 PC(Tether)로 두면 돼요.'],
+    en: ['Reading and adding LUTs over USB is now confirmed on the LUMIX L10 (firmware 1.2), so it writes without the experimental step.',
+      'If the camera\'s USB mode list has LUMIX Lab, as on the L10 and S9, choose it. Otherwise use PC (Tether).'] } },
   { id: '2026-12-08-0.1.14', date: '2026-12-08', app: '0.1.14', items: {
     ko: ['사진 보내기에서 WebP·JPG로 바꿔도 촬영 정보(EXIF, LUT 이름)와 별점 같은 XMP 정보가 그대로 남아요.',
       '사진 보내기 화면에 키보드 단축키 안내를 넣었어요. 처음 열면 사용방법이 자동으로 나오고, 왼쪽 위 ‘사용방법’에서 언제든 다시 볼 수 있어요.',

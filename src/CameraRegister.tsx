@@ -27,7 +27,7 @@ function cardAsLibrary(card: CardLibrary): CameraLibrary {
 export function errorText(t: Translate, error: unknown): string {
   const code = error instanceof CameraError ? error.code : 'internal'
   switch (code) {
-    case 'no_camera': return t("카메라를 찾지 못했습니다. USB로 연결하고 카메라의 USB 모드를 PC(Tether)로 설정해 주세요.")
+    case 'no_camera': return t("카메라를 찾지 못했습니다. USB로 연결하고 카메라의 USB 모드를 PC(Tether)로 설정해 주세요. L10·S9처럼 USB 모드에 LUMIX Lab이 있는 기종은 LUMIX Lab으로 설정하세요.")
     case 'busy': return t("다른 카메라 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.")
     case 'not_verified': return t("이 카메라 기종이나 펌웨어에는 아직 등록할 수 없습니다.")
     case 'unsupported_model': return t("아직 지원하지 않는 카메라입니다.")
@@ -105,7 +105,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
   const overwrite = !!entry?.inUse
   const experimental = !!library && !library.camera.writeSupported && library.camera.writeExperimental
   // Any LUT goes to any Panasonic body: a STD LUT made for another model, a Fujifilm simulation
-  // on the L10, or a body not yet verified (writes are backed up and checked either way).
+  // on a body not yet verified (writes are backed up and checked either way).
   const blocked = format === 'zip' ? t("ZIP은 카메라에 등록할 수 없습니다. STD 또는 V-Log 형식을 골라 주세요.")
     : !ready ? t("이 조합은 등록할 파일이 없습니다.")
     : library && !library.camera.writeSupported && !experimental ? t("{0} 펌웨어 {1}에는 아직 등록할 수 없습니다. 목록 읽기만 할 수 있습니다.", [library.camera.model, library.camera.firmware])
@@ -160,7 +160,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
     {!library ? <>
       <p className="camera-register-help">{t("USB로 연결한 LUMIX의 LUT 라이브러리에 SD 카드 없이 바로 넣습니다. 먼저 카메라의 목록을 읽습니다.")}</p>
       <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readLibrary()}>{t("카메라 LUT 목록 읽기")}</button>
-      {!isMobileApp() && <><p className="camera-register-help">{t("USB 테더 연결이 없는 카메라(예: L10)는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
+      {!isMobileApp() && <><p className="camera-register-help">{t("USB로 연결되지 않는 카메라는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
       <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{t("설정 파일에 바로 등록")}</button></>}
     </> : <>
       {card && card.files.length > 1 && <>

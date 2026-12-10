@@ -33,7 +33,7 @@ const OP_WRITE_SETTINGS: u16 = 0x9422;
 const RESP_OK: u16 = 0x2001;
 
 /// Bodies and firmware whose LUT Library writes were verified on real hardware.
-pub const VERIFIED_FOR_WRITE: &[(&str, &str)] = &[("DC-S1M2", "1.5")];
+pub const VERIFIED_FOR_WRITE: &[(&str, &str)] = &[("DC-S1M2", "1.5"), ("DC-L10", "1.2")];
 
 #[derive(Debug)]
 pub enum PtpError {

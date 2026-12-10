@@ -17,7 +17,7 @@ const MANUAL_SAVE_RESTORE = {
 function CardGuide({ locale, t }: { locale: Locale; t: Translate }) {
   return <section className="card-guide" aria-labelledby="card-guide-title">
     <h2 id="card-guide-title">{t("카드의 카메라 설정 파일로 넣기")}</h2>
-    <p className="card-guide-lead">{t("USB 테더 연결이 없는 카메라(예: LUMIX L10)는 카메라의 [카메라 설정을 저장/복원] 기능을 거쳐 LUT를 넣습니다. 카메라가 카드에 저장한 설정 파일에 앱이 LUT를 더하고, 카메라가 그 파일을 다시 불러옵니다.")}</p>
+    <p className="card-guide-lead">{t("USB로 연결되지 않는 카메라는 카메라의 [카메라 설정을 저장/복원] 기능을 거쳐 LUT를 넣습니다. 카메라가 카드에 저장한 설정 파일에 앱이 LUT를 더하고, 카메라가 그 파일을 다시 불러옵니다.")}</p>
     <ol className="card-steps">
       <li>
         <h3>{t("카메라에서 설정을 카드에 저장")}</h3>
