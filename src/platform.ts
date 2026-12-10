@@ -15,9 +15,17 @@ function tauri(): TauriInternals | undefined {
   return typeof globalThis === 'object' ? (globalThis as TauriWindow).__TAURI_INTERNALS__ : undefined
 }
 
-/** True inside the desktop app. */
+/** True inside the app (desktop, or the iPhone/Android build). */
 export function isApp(): boolean {
   return !!tauri()
+}
+
+/** True inside the iPhone/iPad or Android build of the app. iPadOS reports a Mac user agent,
+ *  so a Mac with touch points counts as an iPad. */
+export function isMobileApp(): boolean {
+  if (!isApp() || typeof navigator !== 'object') return false
+  const ua = navigator.userAgent
+  return /iPhone|iPad|iPod|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
 }
 
 /** Resolve a site-absolute path ("/luts/...") against the data server. Other URLs pass through. */

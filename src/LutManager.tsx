@@ -4,7 +4,7 @@ import { errorText } from './CameraRegister'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { FeatureGuide } from './FeatureGuide'
 import { SdCardManager } from './SdCardManager'
-import { cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, type CameraLibrary, type CameraProgress } from './platform.ts'
+import { cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, type CameraLibrary, type CameraProgress } from './platform.ts'
 import './lutManager.css'
 
 type Busy = null | { kind: 'reading' } | { kind: 'deleting'; indices: number[] } | { kind: 'adding'; indices: number[] } | { kind: 'restoring'; indices: number[] } | { kind: 'moving'; indices: number[] }
@@ -27,6 +27,8 @@ function styleLabel(t: Translate, code: number): string {
 /** LUT management: over USB (tether) or through the camera's settings file on a card. */
 export function LutManager({ locale, t }: { locale: Locale; t: Translate }) {
   const [source, setSource] = useState<'usb' | 'card'>('usb')
+  // A phone cannot open the card's folder, so only USB is offered there.
+  if (isMobileApp()) return <UsbLutManager locale={locale} t={t}/>
   return <>
     <div className="lut-source">
       <div className="lut-source-tabs" role="group" aria-label={t("LUT 넣는 방법")}>
@@ -280,7 +282,7 @@ function UsbLutManager({ locale, t }: { locale: Locale; t: Translate }) {
     <div className="lut-manager-intro">
       <div>
         <div className="lut-manager-title"><h1>{t("LUT 관리")}</h1><FeatureGuide guide="lut-manager" locale={locale} t={t}/></div>
-        <p>{t("USB로 연결한 카메라의 LUT 라이브러리를 보고, LUT를 지우거나 내 .cube 파일을 넣습니다. 바꾸기 전에 카메라 설정을 이 컴퓨터에 백업합니다.")}</p>
+        <p>{isMobileApp() ? t("USB로 연결한 카메라의 LUT 라이브러리를 보고, LUT를 지우거나 내 .cube 파일을 넣습니다. 바꾸기 전에 카메라 설정을 이 기기에 백업합니다.") : t("USB로 연결한 카메라의 LUT 라이브러리를 보고, LUT를 지우거나 내 .cube 파일을 넣습니다. 바꾸기 전에 카메라 설정을 이 컴퓨터에 백업합니다.")}</p>
       </div>
       <button type="button" className="lut-manager-read" disabled={!!busy} onClick={() => void read()}>{library ? t("목록 다시 읽기") : t("카메라 LUT 목록 읽기")}</button>
     </div>
@@ -435,7 +437,7 @@ function UsbLutManager({ locale, t }: { locale: Locale; t: Translate }) {
 
       <section className="lut-manager-backups" aria-labelledby="lut-backup-title">
         <h2 id="lut-backup-title">{t("설정 백업")}</h2>
-        <p className="lut-manager-help">{t("LUT를 넣거나 지우기 전마다 카메라 설정 전체를 이 컴퓨터에 백업합니다. 되돌리면 그 시점 이후 바꾼 LUT와 설정이 모두 그때 상태로 돌아갑니다. 같은 카메라에만 되돌릴 수 있습니다.")}</p>
+        <p className="lut-manager-help">{isMobileApp() ? t("LUT를 넣거나 지우기 전마다 카메라 설정 전체를 이 기기에 백업합니다. 되돌리면 그 시점 이후 바꾼 LUT와 설정이 모두 그때 상태로 돌아갑니다. 같은 카메라에만 되돌릴 수 있습니다.") : t("LUT를 넣거나 지우기 전마다 카메라 설정 전체를 이 컴퓨터에 백업합니다. 되돌리면 그 시점 이후 바꾼 LUT와 설정이 모두 그때 상태로 돌아갑니다. 같은 카메라에만 되돌릴 수 있습니다.")}</p>
         <button type="button" className="lut-manager-secondary" disabled={!!busy} onClick={() => void showBackups()}>{backups ? t("백업 목록 새로고침") : t("백업 목록 보기")}</button>
         {!backups ? null
           : !backups.length ? <p className="lut-manager-note">{t("되돌릴 수 있는 백업이 없습니다.")}</p>

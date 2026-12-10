@@ -6,6 +6,7 @@ use photo_courier::{image, scan, Error, Format, Job, Kind, PhotoEntry};
 use std::path::PathBuf;
 use tauri::ipc::Response;
 use tauri::AppHandle;
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 impl From<Error> for CommandError {
@@ -32,7 +33,15 @@ fn read(path: &str) -> Result<Vec<u8>, CommandError> {
     std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
 }
 
+/// Folder picker; null when cancelled. Mobile file dialogs pick files, not folders.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn courier_pick_folder(_app: AppHandle) -> Result<Option<String>, CommandError> {
+    Err(CommandError::new("unsupported", "picking a folder is not available on mobile"))
+}
+
 /// Folder picker; null when cancelled.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn courier_pick_folder(app: AppHandle) -> Result<Option<String>, CommandError> {
     blocking(move || {

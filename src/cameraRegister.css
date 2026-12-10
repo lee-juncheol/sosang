@@ -23,3 +23,11 @@
 .camera-register-done p,.camera-register-error p{margin:0}
 .camera-register-done small,.camera-register-error small{display:block;margin-top:4px;color:var(--faint);font-family:var(--mono);font-size:11px}
 @media(max-width:650px){.camera-register{display:none}}
+/* Phone app: a button in the bottom bar opens the panel as a sheet. */
+.camera-sheet-open{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid var(--accent);border-radius:7px;color:var(--accent);font-size:14px;font-weight:600}
+.camera-sheet{position:fixed;inset:auto 0 0;width:100%;max-width:none;max-height:88dvh;margin:0;border:0;border-top:1px solid #414349;border-radius:14px 14px 0 0;padding:18px 16px max(18px,env(safe-area-inset-bottom));background:#1b1c20;color:var(--text);overflow-y:auto;overscroll-behavior:contain}
+.camera-sheet::backdrop{background:#000a}
+.camera-sheet .camera-register{display:flex;margin:0;padding:0;border:0}
+.camera-sheet .camera-register-heading{min-height:36px;align-items:center;padding-right:44px}
+.camera-sheet-close{position:absolute;top:14px;right:8px;width:40px;height:40px;display:grid;place-items:center;border-radius:8px;color:var(--muted)}
+@media(hover:none){.camera-sheet-close:focus{outline:none}}

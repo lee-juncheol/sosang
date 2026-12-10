@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
-import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CardFile, type CardLibrary } from './platform.ts'
+import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CardFile, type CardLibrary } from './platform.ts'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
 import './cameraRegister.css'
 
@@ -160,8 +160,8 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
     {!library ? <>
       <p className="camera-register-help">{t("USB로 연결한 LUMIX의 LUT 라이브러리에 SD 카드 없이 바로 넣습니다. 먼저 카메라의 목록을 읽습니다.")}</p>
       <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readLibrary()}>{t("카메라 LUT 목록 읽기")}</button>
-      <p className="camera-register-help">{t("USB 테더 연결이 없는 카메라(예: L10)는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
-      <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{t("설정 파일에 바로 등록")}</button>
+      {!isMobileApp() && <><p className="camera-register-help">{t("USB 테더 연결이 없는 카메라(예: L10)는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
+      <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{t("설정 파일에 바로 등록")}</button></>}
     </> : <>
       {card && card.files.length > 1 && <>
         <label className="output-label" htmlFor="camera-card-file">{t("카드의 설정 파일")}</label>

@@ -20,10 +20,11 @@ pub fn run() {
             app.exit(0);
         }
     });
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(camera::CameraLock::default())
         .invoke_handler(tauri::generate_handler![
             camera::camera_status,

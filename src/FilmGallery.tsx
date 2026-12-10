@@ -134,7 +134,7 @@ export function FilmGallery({ catalog, t, collection, onSelectCollection, onUseL
         <div className="gallery-filter-bar"><div className={recommended ? 'gallery-filters gallery-pair-filters' : 'gallery-filters'} role="group" aria-label={recommended ? t("갤러리 조합 필터") : t("갤러리 필름 필터")}>
           <button aria-pressed={filter === 'all'} onClick={() => selectFilter('all')}>{t("전체")}<small>{photos.length}</small></button>
           {groups.map(group => <button key={group.key} aria-pressed={filter === group.key} onClick={() => selectFilter(group.key)}>{group.label}<small>{group.count}</small></button>)}
-        </div><span className="gallery-count" role="status">{t("{0}장", [visible.length])}</span></div>
+        </div><span className="gallery-count sr-only" role="status">{t("{0}장", [visible.length])}</span></div>
         <div className="gallery-grid">{visible.map((photo, index) => {
           const film = filmById.get(photo.filmId)!
           return <article className="gallery-card" key={photo.id}><button className="gallery-open" aria-label={t("{0} · {1} 크게 보기", [film.name, photo.sourceFilename])} onClick={event => { opener.current = event.currentTarget; setOpened({ collection, id: photo.id }) }}>

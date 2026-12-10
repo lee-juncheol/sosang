@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Translate } from './i18n'
 import type { CameraProgress } from './platform.ts'
@@ -20,6 +20,9 @@ function CameraSteps({ t, step }: { t: Translate; step: CameraProgress | null })
 
 export function CameraBusyOverlay({ t, status, step }: { t: Translate; status: string; step?: CameraProgress | null }) {
   const card = useRef<HTMLDivElement>(null)
+  // Inside an open modal dialog (the phone app's camera sheet) the overlay must be drawn in that
+  // dialog: a modal sits in the top layer, above anything in document.body.
+  const [host] = useState<Element>(() => openModal() ?? document.body)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     card.current?.focus()
@@ -33,5 +36,13 @@ export function CameraBusyOverlay({ t, status, step }: { t: Translate; status: s
       {step !== undefined && <CameraSteps t={t} step={step}/>}
       <p className="camera-busy-status" role="status" aria-live="polite">{status}</p>
     </div>
-  </div>, document.body)
+  </div>, host)
+}
+
+function openModal(): Element | null {
+  try {
+    return document.querySelector('dialog:modal')
+  } catch {
+    return document.querySelector('dialog[open]')
+  }
 }

@@ -205,7 +205,7 @@ def catalog(records, stocks, previous=None):
                                    and c.get('processMode') not in ('official_direct', 'official_print')]
         # Supplied Fuji cubes are already S1II Standard outputs. They stay in
         # their separate inventory and must never enter the engine or adapter.
-        for key in ['referenceStudy','suppliedFuji','filmCast','printTiming','labAim']:
+        for key in ['referenceStudy','suppliedFuji','nikonRecipes','filmCast','printTiming','labAim']:
             if key in previous: result[key]=previous[key]
         result['counts']={s:sum(c['status']==s for c in result['combinations']) for s in ['ready','failed','unsupported','not-generated']}
     save_json(PUBLIC/'catalog.json',result)

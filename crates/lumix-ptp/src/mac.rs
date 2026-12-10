@@ -197,7 +197,30 @@ fn ensure_browser() {
             active: None,
         });
         drop(s);
-        unsafe { browser.start() };
+        #[cfg(target_os = "macos")]
+        unsafe {
+            browser.start()
+        };
+        // iOS lists no camera until the user lets the app control it; ask once, then browse.
+        #[cfg(target_os = "ios")]
+        {
+            let done = RcBlock::new(|_status: std::ptr::NonNull<objc2_image_capture_core::ICAuthorizationStatus>| {
+                on_main(|| {
+                    STATE.with(|s| {
+                        if let Some(state) = s.borrow().as_ref() {
+                            unsafe { state._browser.start() };
+                        }
+                    })
+                });
+            });
+            // The iOS Simulator's ImageCaptureCore lacks this method (and has no USB cameras);
+            // calling it there aborts the app at launch.
+            if browser.respondsToSelector(objc2::sel!(requestControlAuthorizationWithCompletion:)) {
+                unsafe { browser.requestControlAuthorizationWithCompletion(&done) };
+            } else {
+                unsafe { browser.start() };
+            }
+        }
     });
 }
 

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Locale, Translate } from './i18n'
 import './lutUsageGuide.css'
 import './featureGuide.css'
-import { serverUrl } from './platform.ts'
+import { isMobileApp, serverUrl } from './platform.ts'
 
 type Guide = 'lut-manager' | 'photo-sending'
 
@@ -51,7 +51,7 @@ export function FeatureGuide({ guide, locale, t, firstVisitKey }: { guide: Guide
       [t("지우기"), t("한 칸은 ‘삭제’로, 여러 칸은 왼쪽 칸을 체크한 뒤 아래에 나오는 확인 창으로 한 번에 지웁니다.")],
       [t("위치 바꾸기"), t("‘위치 바꾸기’를 누르고 줄을 끌어다 놓거나 ↑↓로 두 칸을 맞바꾼 뒤, ‘카메라에 적용’으로 한 번에 씁니다.")],
       [t("내 LUT 넣기"), t(".cube 파일을 끌어다 놓거나 ‘파일 고르기’로 고르면 빈 칸에 차례로 배정됩니다. ‘카메라에 넣기’로 씁니다.")],
-      [t("백업과 되돌리기"), t("카메라에 쓸 때마다 그 전 설정을 이 컴퓨터에 백업합니다. ‘백업 목록 보기’에서 그 시점으로 되돌릴 수 있습니다.")],
+      [t("백업과 되돌리기"), isMobileApp() ? t("카메라에 쓸 때마다 그 전 설정을 이 기기에 백업합니다. ‘백업 목록 보기’에서 그 시점으로 되돌릴 수 있습니다.") : t("카메라에 쓸 때마다 그 전 설정을 이 컴퓨터에 백업합니다. ‘백업 목록 보기’에서 그 시점으로 되돌릴 수 있습니다.")],
     ],
     note: t("카메라에 쓰는 동안(약 25초)에는 카메라를 만지거나 케이블을 빼지 마세요."),
   } : {
