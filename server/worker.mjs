@@ -149,18 +149,22 @@ const USAGE_PATH = '/api/usage';
 const USAGE_EVENTS = ['status', 'list', 'register', 'delete', 'rearrange', 'restore', 'card_list', 'card_register'];
 const USAGE_SUPPORT = ['supported', 'experimental', 'unsupported'];
 const USAGE_TEXT = /^[\w .()/+-]{1,40}$/;
+// For a camera that was not found: what the app saw instead (no device, other devices only, or
+// a LUMIX in PC(Storage) mode). Only these categories, never a device name.
+const USAGE_SEEN = ['nothing', 'other', 'storage'];
 
 /** The row kept from a usage report, or null when it is not acceptable. */
 export function usageRow(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const { event, model = '', firmware = '', support = '', result, ms, version, os = '' } = input;
+  const { event, model = '', firmware = '', support = '', result, ms, version, os = '', seen = '' } = input;
   if (!USAGE_EVENTS.includes(event)) return null;
   if (typeof result !== 'string' || !/^[a-z_]{1,40}$/.test(result)) return null;
   if (!Number.isInteger(ms) || ms < 0 || ms > 3_600_000) return null;
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) return null;
   for (const text of [model, firmware, os]) if (typeof text !== 'string' || (text && !USAGE_TEXT.test(text))) return null;
   if (support && !USAGE_SUPPORT.includes(support)) return null;
-  return { event, model, firmware, support, result, ms, version, os };
+  if (seen && !USAGE_SEEN.includes(seen)) return null;
+  return { event, model, firmware, support, result, ms, version, os, seen };
 }
 
 let usageTableReady = false;
@@ -185,11 +189,13 @@ async function usage(request, env) {
   try { row = usageRow(JSON.parse(raw)); } catch { row = null; }
   if (!row) return json({ error: 'bad_request' }, 400, headers);
   if (!usageTableReady) {
-    await env.USAGE.prepare('CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, received TEXT NOT NULL, event TEXT NOT NULL, model TEXT, firmware TEXT, support TEXT, result TEXT NOT NULL, ms INTEGER, version TEXT, os TEXT)').run();
+    await env.USAGE.prepare('CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, received TEXT NOT NULL, event TEXT NOT NULL, model TEXT, firmware TEXT, support TEXT, result TEXT NOT NULL, ms INTEGER, version TEXT, os TEXT, seen TEXT)').run();
+    // Tables made before `seen` existed get the column here; it fails once it is there.
+    try { await env.USAGE.prepare('ALTER TABLE usage ADD COLUMN seen TEXT').run(); } catch { /* already added */ }
     usageTableReady = true;
   }
-  await env.USAGE.prepare('INSERT INTO usage (received, event, model, firmware, support, result, ms, version, os) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(new Date().toISOString(), row.event, row.model, row.firmware, row.support, row.result, row.ms, row.version, row.os).run();
+  await env.USAGE.prepare('INSERT INTO usage (received, event, model, firmware, support, result, ms, version, os, seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(new Date().toISOString(), row.event, row.model, row.firmware, row.support, row.result, row.ms, row.version, row.os, row.seen).run();
   return json({ ok: true }, 200, headers);
 }
 

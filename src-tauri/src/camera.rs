@@ -67,11 +67,14 @@ pub struct CommandError {
     /// so a failed read still says which body it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     camera: Option<CameraStatus>,
+    /// For `no_camera`: what the search saw instead ("nothing", "other", "storage").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seen: Option<&'static str>,
 }
 
 impl CommandError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        CommandError { code, message: message.into(), camera: None }
+        CommandError { code, message: message.into(), camera: None, seen: None }
     }
 
     fn with_camera(mut self, camera: CameraStatus) -> Self {
@@ -93,7 +96,7 @@ impl CommandError {
 impl From<PtpError> for CommandError {
     fn from(e: PtpError) -> Self {
         let code = match &e {
-            PtpError::NoCamera | PtpError::Timeout("the camera to appear") => "no_camera",
+            PtpError::NoCamera(_) | PtpError::Timeout("the camera to appear") => "no_camera",
             PtpError::Timeout(_) => "timeout",
             PtpError::Session(_) => "session",
             PtpError::NotVerified { .. } => "not_verified",
@@ -110,7 +113,11 @@ impl From<PtpError> for CommandError {
             PtpError::Unsupported => "unsupported_platform",
             _ => "camera_error",
         };
-        CommandError::new(code, e.to_string())
+        let seen = match &e {
+            PtpError::NoCamera(seen) => Some(seen.as_str()),
+            _ => None,
+        };
+        CommandError { seen, ..CommandError::new(code, e.to_string()) }
     }
 }
 
@@ -520,5 +527,15 @@ mod tests {
         assert!(json["camera"].get("serial").is_none());
         let plain = serde_json::to_value(CommandError::new("no_camera", "none")).unwrap();
         assert!(plain.get("camera").is_none());
+        assert!(plain.get("seen").is_none());
+    }
+
+    #[test]
+    fn no_camera_says_what_the_search_saw() {
+        let json = serde_json::to_value(CommandError::from(PtpError::NoCamera(lumix_ptp::Seen::StorageMode))).unwrap();
+        assert_eq!(json["code"], "no_camera");
+        assert_eq!(json["seen"], "storage");
+        let other = serde_json::to_value(CommandError::from(PtpError::Timeout("the camera to answer"))).unwrap();
+        assert!(other.get("seen").is_none());
     }
 }

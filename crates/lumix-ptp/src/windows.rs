@@ -8,7 +8,7 @@
 //! PnP device IDs can contain the camera's serial number, so they never go into an error
 //! message or a log.
 
-use crate::PtpError;
+use crate::{PtpError, Seen};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -135,10 +135,12 @@ fn find_and_open(hint: &str, timeout: Duration) -> Result<IPortableDevice, PtpEr
         }
         let mut chosen = None;
         let mut fallback = None;
+        let mut others = false;
         for id in device_ids(&manager) {
             let id_ptr = PCWSTR(id.as_ptr());
             let manufacturer = read_string(|buf, len| unsafe { manager.GetDeviceManufacturer(id_ptr, buf, len) });
             if !manufacturer.to_ascii_lowercase().contains("panasonic") {
+                others = true;
                 continue;
             }
             let name = read_string(|buf, len| unsafe { manager.GetDeviceFriendlyName(id_ptr, buf, len) });
@@ -157,7 +159,9 @@ fn find_and_open(hint: &str, timeout: Duration) -> Result<IPortableDevice, PtpEr
             return open_device(&id);
         }
         if Instant::now() >= deadline {
-            return Err(PtpError::NoCamera);
+            // A camera in PC(Storage) mode shows up as a disk drive, not as a Panasonic WPD
+            // device, so Windows cannot tell storage mode apart from another device.
+            return Err(PtpError::NoCamera(if others { Seen::OtherDevices } else { Seen::Nothing }));
         }
         std::thread::sleep(Duration::from_millis(500));
     }

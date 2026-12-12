@@ -14,11 +14,15 @@ const daysAt = args.indexOf('--days');
 const days = daysAt === -1 ? null : Number(args[daysAt + 1]);
 if (days !== null && !(Number.isInteger(days) && days > 0)) { console.error('Usage: --days <whole number>'); process.exit(2); }
 const since = days ? `WHERE received >= datetime('now', '-${days} days')` : '';
-const sql = args.includes('--recent')
-  ? 'SELECT received, event, model, firmware, support, result, ms, version, os FROM usage ORDER BY id DESC LIMIT 30'
-  : `SELECT model, firmware, support, event, result, COUNT(*) AS rows, MAX(received) AS last FROM usage ${since} GROUP BY model, firmware, support, event, result ORDER BY model, firmware, event, result`;
+// `seen` (what a search that found no camera saw instead) came with app 0.1.16; the column is
+// added by the worker at its first report after that deploy, so older tables lack it.
+const query = (seen) => args.includes('--recent')
+  ? `SELECT received, event, model, firmware, support, result, ${seen ? 'seen, ' : ''}ms, version, os FROM usage ORDER BY id DESC LIMIT 30`
+  : `SELECT model, firmware, support, event, result, ${seen ? 'seen, ' : ''}COUNT(*) AS rows, MAX(received) AS last FROM usage ${since} GROUP BY model, firmware, support, event, result${seen ? ', seen' : ''} ORDER BY model, firmware, event, result`;
+const d1 = (sql) => spawnSync(process.execPath, [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'd1', 'execute', 'sosang-usage', '--remote', '--json', '--command', sql, '--config', 'wrangler.jsonc'], { cwd: root, encoding: 'utf8' });
 
-const run = spawnSync(process.execPath, [path.join(root, 'node_modules/wrangler/bin/wrangler.js'), 'd1', 'execute', 'sosang-usage', '--remote', '--json', '--command', sql, '--config', 'wrangler.jsonc'], { cwd: root, encoding: 'utf8' });
+let run = d1(query(true));
+if (run.status !== 0 && /no such column: seen/.test(run.stdout + run.stderr)) run = d1(query(false));
 if (run.status !== 0) {
   if (/no such table/.test(run.stdout + run.stderr)) { console.log('No reports yet.'); process.exit(0); }
   process.stderr.write(run.stderr || run.stdout); process.exit(run.status || 1);

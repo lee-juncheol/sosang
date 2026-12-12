@@ -4,7 +4,8 @@ import { errorText } from './CameraRegister'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { FeatureGuide } from './FeatureGuide'
 import { SdCardManager } from './SdCardManager'
-import { cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, type CameraLibrary, type CameraProgress } from './platform.ts'
+import { NoCameraHelp } from './NoCameraHelp'
+import { CameraError, type CameraSeen, cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, type CameraLibrary, type CameraProgress } from './platform.ts'
 import './lutManager.css'
 
 type Busy = null | { kind: 'reading' } | { kind: 'deleting'; indices: number[] } | { kind: 'adding'; indices: number[] } | { kind: 'restoring'; indices: number[] } | { kind: 'moving'; indices: number[] }
@@ -36,11 +37,11 @@ export function LutManager({ locale, t }: { locale: Locale; t: Translate }) {
         <button type="button" aria-pressed={source === 'card'} onClick={() => setSource('card')}>{t("SD 카드")}</button>
       </div>
     </div>
-    {source === 'usb' ? <UsbLutManager locale={locale} t={t}/> : <SdCardManager locale={locale} t={t}/>}
+    {source === 'usb' ? <UsbLutManager locale={locale} t={t} onUseCard={() => setSource('card')}/> : <SdCardManager locale={locale} t={t}/>}
   </>
 }
 
-function UsbLutManager({ locale, t }: { locale: Locale; t: Translate }) {
+function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate; onUseCard?: () => void }) {
   const [library, setLibrary] = useState<CameraLibrary | null>(null)
   const [busy, setBusy] = useState<Busy>(null)
   const [step, setStep] = useState<CameraProgress | null>(null)
@@ -58,10 +59,10 @@ function UsbLutManager({ locale, t }: { locale: Locale; t: Translate }) {
   /** Pending new order while moving LUTs: `arrange[k]` = slot whose LUT goes to slot k (null = empty). */
   const [arrange, setArrange] = useState<(number | null)[] | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
-  const [error, setError] = useState<{ text: string; detail: string } | null>(null)
+  const [error, setError] = useState<{ text: string; detail: string; noCamera?: { seen: CameraSeen | null } } | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const fail = (e: unknown) => setError({ text: errorText(t, e), detail: e instanceof Error ? e.message : String(e) })
+  const fail = (e: unknown) => setError({ text: errorText(t, e), detail: e instanceof Error ? e.message : String(e), ...(e instanceof CameraError && e.code === 'no_camera' ? { noCamera: { seen: e.seen } } : {}) })
 
   async function read() {
     setBusy({ kind: 'reading' }); setError(null); setDone(null); setConfirmDelete(null); setConfirmBulk(false); setChecked(new Set()); setArrange(null)
@@ -293,7 +294,8 @@ function UsbLutManager({ locale, t }: { locale: Locale; t: Translate }) {
       <p>{doneText}</p>
       <small>{t("바꾸기 전 카메라 설정 백업: {0}", [done.backup])}</small>
     </div>}
-    {error && <div className="lut-manager-error" role="alert"><p>{error.text}</p><small>{error.detail}</small></div>}
+    {error?.noCamera ? <NoCameraHelp t={t} seen={error.noCamera.seen} detail={error.detail} busy={!!busy} onRetry={() => void read()} onUseCard={onUseCard}/>
+      : error && <div className="lut-manager-error" role="alert"><p>{error.text}</p><small>{error.detail}</small></div>}
 
     {library && <div className="lut-manager-body">
       <section className="lut-manager-list" aria-labelledby="lut-list-title">

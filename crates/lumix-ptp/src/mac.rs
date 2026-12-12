@@ -1,7 +1,7 @@
 //! ImageCaptureCore transport. All ImageCaptureCore objects live on the main thread (kept in a
 //! thread-local there); callers block on channels from another thread.
 
-use crate::PtpError;
+use crate::{PtpError, Seen};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -11,12 +11,12 @@ use objc2_core_graphics::CGImage;
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSError, NSObject, NSObjectProtocol};
 use objc2_image_capture_core::{
     ICCameraDevice, ICCameraDeviceDelegate, ICCameraItem, ICDevice, ICDeviceBrowser, ICDeviceBrowserDelegate, ICDeviceDelegate,
-    ICDeviceLocationTypeMask, ICDeviceTypeMask,
+    ICDeviceLocationTypeMask, ICDeviceTypeMask, ICTransportTypeMassStorage,
 };
 use std::cell::RefCell;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -235,7 +235,11 @@ fn try_open_pending() {
         let mut s = s.borrow_mut();
         let state = s.as_mut()?;
         let hint = state.pending.as_ref()?;
-        let camera = state.cameras.iter().find(|c| unsafe { c.name() }.is_some_and(|n| n.to_string().contains(hint.as_str())))?.clone();
+        let camera = state
+            .cameras
+            .iter()
+            .find(|c| takes_ptp(c) && unsafe { c.name() }.is_some_and(|n| n.to_string().contains(hint.as_str())))?
+            .clone();
         unsafe { camera.setDelegate(Some(ProtocolObject::from_ref(&*state.device_delegate))) };
         state.pending = None;
         state.active = Some(camera.clone());
@@ -243,6 +247,42 @@ fn try_open_pending() {
     });
     if let Some(camera) = camera {
         unsafe { camera.requestOpenSession() };
+    }
+}
+
+/// Panasonic's USB vendor ID.
+const PANASONIC_VID: i32 = 0x04DA;
+
+/// The USB vendor ID, or 0 where ImageCaptureCore does not report one.
+fn vendor_id(c: &ICCameraDevice) -> i32 {
+    if c.respondsToSelector(objc2::sel!(usbVendorID)) {
+        unsafe { c.usbVendorID() }
+    } else {
+        0
+    }
+}
+
+/// A card or a camera in PC(Storage) mode, which ImageCaptureCore also lists as a camera.
+fn mass_storage(c: &ICCameraDevice) -> bool {
+    unsafe { c.transportType() }.is_some_and(|t| &*t == unsafe { ICTransportTypeMassStorage })
+}
+
+/// Main thread: a camera this crate can talk to. Other makers' devices (an iPhone, another
+/// camera) and storage-mode devices take no LUMIX PTP commands, so they are never opened. A
+/// device with no vendor ID is let through, as before.
+fn takes_ptp(c: &ICCameraDevice) -> bool {
+    let vid = vendor_id(c);
+    (vid == 0 || vid == PANASONIC_VID) && !mass_storage(c)
+}
+
+/// Main thread: what the browser has seen, for a search that found nothing to open.
+fn seen(state: &MainState) -> Seen {
+    if state.cameras.iter().any(|c| vendor_id(c) == PANASONIC_VID && mass_storage(c)) {
+        Seen::StorageMode
+    } else if state.cameras.is_empty() {
+        Seen::Nothing
+    } else {
+        Seen::OtherDevices
     }
 }
 
@@ -273,23 +313,38 @@ impl Session {
             });
             try_open_pending();
         });
-        let got = session.events.lock().unwrap().recv_timeout(timeout + Duration::from_secs(20));
+        let first = session.events.lock().unwrap().recv_timeout(timeout);
+        let got = match first {
+            Err(RecvTimeoutError::Timeout) => {
+                // Nothing opened in `timeout`. With no camera picked, stop waiting now (and stop
+                // the pending search in the same main-thread step, so none can start after this);
+                // with one picked, give its session up to 20 s more to open.
+                let (found_tx, found_rx) = channel();
+                on_main(move || {
+                    let picked = STATE.with(|s| {
+                        let mut s = s.borrow_mut();
+                        let Some(state) = s.as_mut() else { return Err(Seen::Nothing) };
+                        if state.active.is_some() {
+                            return Ok(());
+                        }
+                        state.pending = None;
+                        Err(seen(state))
+                    });
+                    let _ = found_tx.send(picked);
+                });
+                match found_rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(Err(seen)) => return Err(PtpError::NoCamera(seen)),
+                    Ok(Ok(())) => session.events.lock().unwrap().recv_timeout(Duration::from_secs(20)),
+                    Err(_) => return Err(PtpError::Timeout("the camera to appear")),
+                }
+            }
+            other => other,
+        };
         match got {
             Ok(Event::Opened(Ok(()))) => Ok(session),
             Ok(Event::Opened(Err(e))) => Err(PtpError::Session(e)),
             Ok(_) => Err(PtpError::Session("camera disconnected".into())),
-            Err(_) => {
-                // Distinguish "never found" from "found but the session did not open".
-                let (found_tx, found_rx) = channel();
-                on_main(move || {
-                    let found = STATE.with(|s| s.borrow().as_ref().is_some_and(|st| st.active.is_some()));
-                    let _ = found_tx.send(found);
-                });
-                match found_rx.recv_timeout(Duration::from_secs(2)) {
-                    Ok(true) => Err(PtpError::Timeout("the session to open")),
-                    _ => Err(PtpError::NoCamera),
-                }
-            }
+            Err(_) => Err(PtpError::Timeout("the session to open")),
         }
     }
 

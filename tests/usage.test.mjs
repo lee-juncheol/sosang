@@ -30,7 +30,7 @@ test('a report from the app is stored as one row without anything about the send
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'tauri://localhost');
   const insert = env.USAGE.statements.find(s => s.sql.startsWith('INSERT'));
   assert.match(insert.values[0], /^\d{4}-\d\d-\d\dT/);
-  assert.deepEqual(insert.values.slice(1), ['register', 'DC-S1M2', '1.5', 'supported', 'ok', 24810, '0.1.9', 'macOS']);
+  assert.deepEqual(insert.values.slice(1), ['register', 'DC-S1M2', '1.5', 'supported', 'ok', 24810, '0.1.9', 'macOS', '']);
   assert(!JSON.stringify(insert.values).includes('203.0.113.7'));
 });
 
@@ -45,12 +45,13 @@ test('only the desktop app may report', async () => {
 });
 
 test('reports outside the fixed shape are refused', () => {
-  assert.deepEqual(usageRow(good), good);
-  assert.deepEqual(usageRow({ ...good, event: 'card_register', model: 'DC-L10', firmware: '' }), { ...good, event: 'card_register', model: 'DC-L10', firmware: '' });
-  assert.deepEqual(usageRow({ event: 'status', result: 'no_camera', ms: 900, version: '0.1.9' }), { event: 'status', model: '', firmware: '', support: '', result: 'no_camera', ms: 900, version: '0.1.9', os: '' });
+  assert.deepEqual(usageRow(good), { ...good, seen: '' });
+  assert.deepEqual(usageRow({ ...good, event: 'card_register', model: 'DC-L10', firmware: '' }), { ...good, event: 'card_register', model: 'DC-L10', firmware: '', seen: '' });
+  assert.deepEqual(usageRow({ event: 'status', result: 'no_camera', ms: 900, version: '0.1.9' }), { event: 'status', model: '', firmware: '', support: '', result: 'no_camera', ms: 900, version: '0.1.9', os: '', seen: '' });
+  assert.deepEqual(usageRow({ event: 'list', result: 'no_camera', ms: 5020, version: '0.1.16', seen: 'storage' }).seen, 'storage');
   for (const change of [
     { event: 'photo' }, { result: 'OK!' }, { ms: -1 }, { ms: 1.5 }, { ms: 4_000_000 }, { version: 'dev' },
-    { model: 'x'.repeat(41) }, { model: 'serial\n123' }, { firmware: 7 }, { support: 'maybe' }, { os: '<script>' },
+    { model: 'x'.repeat(41) }, { model: 'serial\n123' }, { firmware: 7 }, { support: 'maybe' }, { os: '<script>' }, { seen: 'Jane iPhone' },
   ]) assert.equal(usageRow({ ...good, ...change }), null, JSON.stringify(change));
   for (const value of [null, [], 'text']) assert.equal(usageRow(value), null);
 });

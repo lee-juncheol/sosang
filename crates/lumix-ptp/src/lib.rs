@@ -35,9 +35,31 @@ const RESP_OK: u16 = 0x2001;
 /// Bodies and firmware whose LUT Library writes were verified on real hardware.
 pub const VERIFIED_FOR_WRITE: &[(&str, &str)] = &[("DC-S1M2", "1.5"), ("DC-L10", "1.2")];
 
+/// What the search saw when it found no LUMIX camera to open. Only a category, never a device
+/// name (another device's name can be personal, like "Jane's iPhone").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// No camera or portable device at all: unplugged, switched off or a charge-only cable.
+    Nothing,
+    /// Only other devices (a phone, another camera, a card reader).
+    OtherDevices,
+    /// A Panasonic camera in a storage mode (PC(Storage)), which takes no PTP commands.
+    StorageMode,
+}
+
+impl Seen {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Seen::Nothing => "nothing",
+            Seen::OtherDevices => "other",
+            Seen::StorageMode => "storage",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum PtpError {
-    NoCamera,
+    NoCamera(Seen),
     Timeout(&'static str),
     Session(String),
     /// The camera answered with a PTP response code other than OK.
@@ -58,7 +80,7 @@ pub enum PtpError {
 impl std::fmt::Display for PtpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PtpError::NoCamera => write!(f, "no LUMIX camera found over USB"),
+            PtpError::NoCamera(seen) => write!(f, "no LUMIX camera found over USB (seen: {})", seen.as_str()),
             PtpError::Timeout(what) => write!(f, "timed out waiting for {what}"),
             PtpError::Session(m) => write!(f, "could not open a session with the camera: {m}"),
             PtpError::Response { op, code } => write!(f, "camera rejected operation {op:#06x} with response {code:#06x}"),

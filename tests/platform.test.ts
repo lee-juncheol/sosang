@@ -35,6 +35,8 @@ test('usage reports carry only the body, the result and the app version', () => 
     { event: 'list', model: 'DC-S5M2', firmware: '3.0', support: 'experimental', result: 'ok', ms: 6412, version: '0.1.9', os: 'Windows' })
   assert.deepEqual(usageReport('camera_status', 'no_camera', 900, null, '0.1.9', undefined),
     { event: 'status', model: '', firmware: '', support: '', result: 'no_camera', ms: 900, version: '0.1.9' })
+  assert.deepEqual(usageReport('camera_list_luts', 'no_camera', 5020, null, '0.1.16', 'Windows', 'other'),
+    { event: 'list', model: '', firmware: '', support: '', result: 'no_camera', ms: 5020, version: '0.1.16', os: 'Windows', seen: 'other' })
   assert.equal(usageReport('courier_list', 'ok', 1, camera, '0.1.9', 'macOS'), null)
   assert.equal(usageSupport({ writeSupported: true, writeExperimental: false }), 'supported')
   assert.equal(usageSupport({ writeSupported: false, writeExperimental: false }), 'unsupported')

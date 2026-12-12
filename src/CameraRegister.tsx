@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
-import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CardFile, type CardLibrary } from './platform.ts'
+import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CameraSeen, type CardFile, type CardLibrary } from './platform.ts'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
+import { NoCameraHelp } from './NoCameraHelp'
 import './cameraRegister.css'
 
 type Props = {
@@ -56,7 +57,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
   const [name, setName] = useState(() => cameraLutName(filename))
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
   const [result, setResult] = useState<CameraRegisterResult | null>(null)
-  const [error, setError] = useState<{ text: string; detail: string } | null>(null)
+  const [error, setError] = useState<{ text: string; detail: string; noCamera?: { seen: CameraSeen | null } } | null>(null)
   /** Set while registering into a card settings file instead of the camera over USB. */
   const [card, setCard] = useState<{ files: CardFile[]; path: string } | null>(null)
 
@@ -66,7 +67,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
   if (!isApp()) return null
 
   const busy = phase !== 'idle'
-  const fail = (e: unknown) => setError({ text: errorText(t, e), detail: e instanceof Error ? e.message : String(e) })
+  const fail = (e: unknown) => setError({ text: errorText(t, e), detail: e instanceof Error ? e.message : String(e), ...(e instanceof CameraError && e.code === 'no_camera' ? { noCamera: { seen: e.seen } } : {}) })
 
   function adopt(next: CameraLibrary) {
     setLibrary(next)
@@ -194,6 +195,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
         : <p>{t("{0}번 칸에 ‘{1}’을 등록했습니다. 카메라 메뉴의 LUT 라이브러리에서 확인하세요.", [result.index, result.name])}</p>}
       <small>{card ? t("바꾸기 전 설정 파일 백업: {0}", [result.backup]) : t("등록 전 카메라 설정 백업: {0}", [result.backup])}</small>
     </div>}
-    {error && <div className="camera-register-error" role="alert"><p>{error.text}</p><small>{error.detail}</small></div>}
+    {error?.noCamera ? <NoCameraHelp t={t} seen={error.noCamera.seen} detail={error.detail} busy={busy} onRetry={() => void readLibrary()} onUseCard={() => void readCard()}/>
+      : error && <div className="camera-register-error" role="alert"><p>{error.text}</p><small>{error.detail}</small></div>}
   </section>
 }
