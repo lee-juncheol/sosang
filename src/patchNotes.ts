@@ -11,6 +11,13 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-12-0.1.16', date: '2026-12-12', app: '0.1.16', items: {
+    ko: ['필름과 인화지에 ☆를 눌러 즐겨찾기할 수 있어요. 즐겨찾기한 것은 목록 맨 위에 오고, 브랜드 줄 맨 앞 ☆ 탭에서 모아 볼 수 있어요.',
+      '카메라를 찾지 못하면 확인할 것(전원, USB 모드, 케이블, 다른 프로그램)을 바로 보여 주고, SD 카드로 넣는 방법으로 바로 넘어갈 수 있어요.',
+      'Mac에서 카메라를 찾지 못할 때 25초 기다리던 것을 5초로 줄였어요. iPhone 같은 다른 기기가 함께 연결되어 있어도 LUMIX만 찾아요.'],
+    en: ['Star films and papers with ☆. Starred ones come first in the list, and the ☆ tab at the start of the brand row gathers them.',
+      'When no camera is found, the app shows what to check (power, USB mode, cable, other programs) and offers to add the LUT through the SD card instead.',
+      'On a Mac, “no camera found” now comes after 5 seconds instead of 25, and other connected devices such as an iPhone are skipped.'] } },
   { id: '2026-12-10-0.1.15', date: '2026-12-10', app: '0.1.15', items: {
     ko: ['LUMIX L10(펌웨어 1.2)도 USB로 LUT 목록을 읽고 넣는 것을 확인했어요. 이제 확인된 기종으로 바로 쓸 수 있어요.',
       'L10·S9처럼 카메라 USB 모드에 LUMIX Lab이 있으면 LUMIX Lab으로 설정하세요. 없으면 PC(Tether)로 두면 돼요.'],
