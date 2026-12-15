@@ -72,11 +72,20 @@ export async function verifySuppliedFuji(rootDir, catalog) {
   assert.equal(provenance.officialUnmodifiedProduct, false);
   assert.equal(provenance.interpolation, 'tetrahedral');
   assert.deepEqual(provenance.looks.map(look => look.id).sort(), supplied.looks.map(look => look.stock.id).sort());
-  let numericRows = 0;
+  let numericRows = 0, originals = 0, repairs = 0;
   for (const look of supplied.looks) {
     const record = provenance.looks.find(value => value.id === look.stock.id);
     assert.deepEqual(record.distributed, look.std); assert.equal(record.sourceFile, look.sourceFile);
-    assert.equal(record.sourceSha256, look.sourceSha256); assert.equal(record.numericRowsUnchanged, true);
+    assert.equal(record.sourceSha256, look.sourceSha256);
+    // A Film Lab repair replaces the supplied rows on purpose; it must say so and
+    // name the file it replaced. Unrepaired looks still authenticate original bytes.
+    const repaired = record.repair != null;
+    if (repaired) {
+      assert.equal(record.numericRowsUnchanged, false, 'Repaired look must not claim unchanged rows');
+      assert(typeof record.repair.method === 'string' && record.repair.method.length > 0, 'Repair method missing');
+      assert(sha256.test(record.repair.previousDistributedSha256), 'Repair must name the replaced file');
+      assert(Number.isFinite(record.repair.exposureStopsAt18Grey), 'Repair exposure step missing');
+    } else assert.equal(record.numericRowsUnchanged, true);
     assert.equal(record.resolution, 33); assert.equal(record.rows, 33 ** 3);
     assert.deepEqual(record.domainMin, [0, 0, 0]); assert.deepEqual(record.domainMax, [1, 1, 1]);
     assert(Array.isArray(record.metadataAdded) && record.metadataAdded.every(line => allowedMetadata.has(line)), 'Unexpected supplied LUT metadata alteration');
@@ -88,10 +97,14 @@ export async function verifySuppliedFuji(rootDir, catalog) {
     const headerEnd = bytes.indexOf(10) + 1;
     assert(headerEnd > 0 && text.startsWith('TITLE '), 'Missing source title');
     const additions = Buffer.from(record.metadataAdded.map(line => `${line}\n`).join(''), 'ascii');
-    assert(bytes.subarray(headerEnd, headerEnd + additions.length).equals(additions), 'Recorded metadata insertion differs');
-    const original = Buffer.concat([bytes.subarray(0, headerEnd), bytes.subarray(headerEnd + additions.length)]);
-    assert.equal(original.length, record.sourceBytes, 'Original cube byte count changed');
-    assert.equal(hash(original), look.sourceSha256, 'Original cube content changed');
+    if (repaired) assert.equal(text.split(/\r?\n/)[1], '#LUMIXPHOTOSTYLE STD', 'Repaired cube must keep the LUMIX STD tag on line 2');
+    else assert(bytes.subarray(headerEnd, headerEnd + additions.length).equals(additions), 'Recorded metadata insertion differs');
+    if (!repaired) {
+      const original = Buffer.concat([bytes.subarray(0, headerEnd), bytes.subarray(headerEnd + additions.length)]);
+      assert.equal(original.length, record.sourceBytes, 'Original cube byte count changed');
+      assert.equal(hash(original), look.sourceSha256, 'Original cube content changed');
+      originals += 1;
+    } else repairs += 1;
     const rows = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !/^(?:#|TITLE\s|LUT_3D_SIZE\s|DOMAIN_(?:MIN|MAX)\s)/.test(line));
     assert.equal(rows.length, record.rows);
     assert.equal(hash(rows.map(line => line.split(/\s+/).join(' ') + '\n').join('')), record.numericRowsSha256, 'Supplied numeric rows changed');
@@ -100,5 +113,5 @@ export async function verifySuppliedFuji(rootDir, catalog) {
     assert.equal(minimum, record.minimum); assert.equal(maximum, record.maximum);
     numericRows += rows.length;
   }
-  return { method: supplied.methodId, camera: supplied.cameraId, luts: supplied.looks.length, originalFilesAuthenticated: supplied.looks.length, numericRows, additionalTransforms: 0 };
+  return { method: supplied.methodId, camera: supplied.cameraId, luts: supplied.looks.length, originalFilesAuthenticated: originals, repairedLooks: repairs, numericRows, additionalTransforms: 0 };
 }

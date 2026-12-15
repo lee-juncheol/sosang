@@ -28,13 +28,13 @@ test('supplied FUJIFILM remains a separate nine-look STD-only catalog', async ()
   }
 });
 
-test('supplied LUT verification authenticates original bytes and rejects color edits even after output hashes are refreshed', async () => {
+test('supplied LUT verification checks recorded repairs and rejects unrecorded color edits even after output hashes are refreshed', async () => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'sosang-supplied-fuji-'));
   const catalog = JSON.parse(await fs.readFile(catalogPath, 'utf8'));
   try {
     await fs.cp(new URL('../public/supplied-fuji/', import.meta.url), path.join(temporary, 'supplied-fuji'), { recursive: true });
     const result = await verifySuppliedFuji(temporary, catalog);
-    assert.equal(result.luts, 9); assert.equal(result.originalFilesAuthenticated, 9);
+    assert.equal(result.luts, 9); assert.equal(result.originalFilesAuthenticated + result.repairedLooks, 9); assert.equal(result.repairedLooks, 9);
     assert.equal(result.numericRows, 9 * 33 ** 3); assert.equal(result.additionalTransforms, 0);
     await fs.writeFile(path.join(temporary, 'supplied-fuji/extra.cube'), 'stale copy');
     await assert.rejects(verifySuppliedFuji(temporary, catalog), /file inventory/);
@@ -52,6 +52,6 @@ test('supplied LUT verification authenticates original bytes and rejects color e
     await fs.writeFile(provenancePath, updatedProvenance);
     catalog.suppliedFuji.provenance.bytes = Buffer.byteLength(updatedProvenance);
     catalog.suppliedFuji.provenance.sha256 = hash(updatedProvenance);
-    await assert.rejects(verifySuppliedFuji(temporary, catalog), /Original cube (byte count|content) changed/);
+    await assert.rejects(verifySuppliedFuji(temporary, catalog), /Original cube (byte count|content) changed|Supplied numeric rows changed/);
   } finally { await fs.rm(temporary, { recursive: true, force: true }); }
 });
