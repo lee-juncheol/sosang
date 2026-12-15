@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-15-0.1.17', date: '2026-12-15', app: '0.1.17', items: {
+    ko: ['소니 알파 카메라의 크리에이티브 룩 9가지(PT, NT, VV, VV2, FL, FL2, FL3, IN, SH)를 LUMIX Standard용 LUT로 만들어 Sony 탭에 추가했어요. Imaging Edge로 같은 사진을 렌더링해 맞춘 근사치예요.',
+      'LUMIX S9 펌웨어 2.0처럼 설정 저장 방식이 조금 바뀐 카메라도 LUT 목록을 읽을 수 있게 했어요. 쓰는 방법이 확인되지 않은 경우에는 목록만 보여 주고 아무것도 쓰지 않아요.'],
+    en: ['Added the nine Creative Looks of Sony Alpha cameras (PT, NT, VV, VV2, FL, FL2, FL3, IN, SH) as LUMIX Standard LUTs in a new Sony tab. They are approximations fitted to Imaging Edge renders of the same photos.',
+      'Cameras whose settings are stored a little differently, such as the LUMIX S9 on firmware 2.0, can now have their LUT list read. Where writing hasn\'t been confirmed, the app only shows the list and writes nothing.'] } },
   { id: '2026-12-12-0.1.16', date: '2026-12-12', app: '0.1.16', items: {
     ko: ['필름과 인화지에 ☆를 눌러 즐겨찾기할 수 있어요. 즐겨찾기한 것은 목록 맨 위에 오고, 브랜드 줄 맨 앞 ☆ 탭에서 모아 볼 수 있어요.',
       '카메라를 찾지 못하면 확인할 것(전원, USB 모드, 케이블, 다른 프로그램)을 바로 보여 주고, SD 카드로 넣는 방법으로 바로 넘어갈 수 있어요.',
