@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-15-0.1.18', date: '2026-12-15', app: '0.1.18', items: {
+    ko: ['후지 시뮬레이션 9종의 밝기를 맞추고, ASTIA·PROVIA·VELVIA에서 하늘 색이 보라와 청록으로 갈라지던 문제와 VELVIA·ETERNA 블리치 바이패스의 피부색을 고쳤어요.',
+      'macOS Ventura 같은 이전 macOS에서 비교·적용 미리보기가 "Type error"로 실패하던 문제를 고쳤어요.'],
+    en: ['Evened out the brightness of the nine Fujifilm simulations, fixed skies splitting into purple and teal in ASTIA, PROVIA and VELVIA, and fixed skin tones in VELVIA and ETERNA Bleach Bypass.',
+      'Fixed the Compare and Applied previews failing with "Type error" on older macOS such as Ventura.'] } },
   { id: '2026-12-15-0.1.17', date: '2026-12-15', app: '0.1.17', items: {
     ko: ['소니 알파 카메라의 크리에이티브 룩 9가지(PT, NT, VV, VV2, FL, FL2, FL3, IN, SH)를 LUMIX Standard용 LUT로 만들어 Sony 탭에 추가했어요. Imaging Edge로 같은 사진을 렌더링해 맞춘 근사치예요.',
       'LUMIX S9 펌웨어 2.0처럼 설정 저장 방식이 조금 바뀐 카메라도 LUT 목록을 읽을 수 있게 했어요. 쓰는 방법이 확인되지 않은 경우에는 목록만 보여 주고 아무것도 쓰지 않아요.'],
