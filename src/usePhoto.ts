@@ -12,6 +12,19 @@ export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.we
 const MAX_BYTES = 30 * 1024 * 1024
 const MAX_EDGE = 2048
 
+/**
+ * Decode with EXIF orientation applied. WebKit before Safari 17 (e.g. macOS Ventura's
+ * stock WebKit) knows only 'none' | 'flipY' and throws a bare TypeError ("Type error")
+ * for 'from-image'; its default already follows the EXIF orientation, so retry without options.
+ */
+export async function decodeOriented(source: Blob): Promise<ImageBitmap> {
+  try { return await createImageBitmap(source, { imageOrientation: 'from-image' }) }
+  catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    return createImageBitmap(source)
+  }
+}
+
 function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('미리보기 이미지를 만들지 못했습니다.')), 'image/png'))
 }
@@ -37,7 +50,7 @@ export function usePhotoUpload(onSelected: () => void) {
       if (!/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) throw new Error('JPG, PNG, WebP 사진을 선택해 주세요. HEIC·RAW는 JPG로 변환한 뒤 사용할 수 있습니다.')
       if (file.size > MAX_BYTES) throw new Error('사진 한 장은 30 MB까지 선택할 수 있습니다.')
       if (!file.size) throw new Error('비어 있는 파일입니다. 다른 사진을 선택해 주세요.')
-      try { bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }) }
+      try { bitmap = await decodeOriented(file) }
       catch { throw new Error('사진을 읽지 못했습니다. 손상되지 않은 JPG, PNG, WebP 파일을 선택해 주세요.') }
       if (request !== sequence.current) return
       if (bitmap.width * bitmap.height > 80_000_000) throw new Error('8,000만 화소 이하의 사진을 선택해 주세요.')
@@ -85,7 +98,7 @@ export function useSamplePhoto(sample: Sample | null) {
         if (!response.ok) throw new Error(`샘플 사진을 불러오지 못했습니다 (${response.status}).`)
         const blob = await response.blob()
         if (!blob.size || blob.size > MAX_BYTES) throw new Error('샘플 이미지의 크기를 확인해 주세요.')
-        bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+        bitmap = await decodeOriented(blob)
         if (!active) return
         if (bitmap.width !== sample.width || bitmap.height !== sample.height || bitmap.width * bitmap.height > 80_000_000) throw new Error('샘플 이미지의 해상도가 카탈로그와 다릅니다.')
         const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height
