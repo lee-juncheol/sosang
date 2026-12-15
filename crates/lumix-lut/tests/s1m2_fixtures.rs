@@ -2,7 +2,7 @@
 //! The captures hold personal camera settings, so they live in the git-ignored
 //! `tests/fixtures/local/` folder; each test is skipped when its file is absent.
 
-use lumix_lut::{parse_cube, BaseStyle, Error, Lut33, SettingsBlob};
+use lumix_lut::{parse_cube, BaseStyle, Error, Lut33, Reason, SettingsBlob};
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> Option<Vec<u8>> {
@@ -518,4 +518,102 @@ fn a_restore_differs_only_in_camera_kept_state() {
     bytes[n - 1] = sum.wrapping_neg();
     let touched = SettingsBlob::parse(bytes).unwrap();
     assert_eq!(saved.differences_outside_camera_state(&touched), vec![name_table_byte]);
+}
+
+fn u32_at(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+}
+
+/// Header offsets of the title item and the LUT item (as found with their known numbers).
+fn title_and_lut_headers(b: &[u8]) -> (usize, usize) {
+    let header = |ids: [u16; 2], ok: &dyn Fn(usize) -> bool| {
+        (0x40..b.len() - 16)
+            .find(|&o| ids.contains(&u16::from_le_bytes([b[o], b[o + 1]])) && b[o + 2..o + 4] == [0, 0] && ok(o + 8))
+            .unwrap()
+    };
+    let titles = header([0x02F4, 0x02F5], &|p| {
+        let arr = u32_at(b, p + 4) as usize;
+        arr % 41 == 0 && [776, 968].contains(&(arr / 41))
+    });
+    let luts = header([0x051F, 0x0520], &|p| u32_at(b, p + 4) == 0x34A4C);
+    (titles, luts)
+}
+
+/// A USB read (with its 12-byte property header) of each kind of body at hand.
+fn bodies() -> Vec<(&'static str, Vec<u8>)> {
+    let mut out = Vec::new();
+    if let Some(b) = fixture("s1m2_fw15_first_read.bin") {
+        out.push(("DC-S1M2", b));
+    }
+    for (name, model) in [("l10_camset_original.dat", "DC-L10"), ("s9_ewen_v14_pal.dat", "DC-S9")] {
+        if let Some(f) = fixture(name) {
+            out.push((model, SettingsBlob::from_card_file(&f).unwrap().into_bytes()));
+        }
+    }
+    out
+}
+
+/// Firmware that numbers the items otherwise (DC-S9 fw 2.0 stopped at "unknown layout") is read
+/// by the items' shape, and written like the known layouts.
+#[test]
+fn renumbered_items_are_found_by_their_shape() {
+    for (model, b) in bodies() {
+        let before = SettingsBlob::parse(b.clone()).unwrap();
+        let (t, l) = title_and_lut_headers(&b);
+        let mut moved = b.clone();
+        moved[t..t + 2].copy_from_slice(&0x0301u16.to_le_bytes());
+        moved[t + 8..t + 12].copy_from_slice(&7u32.to_le_bytes());
+        moved[l..l + 2].copy_from_slice(&0x0611u16.to_le_bytes());
+        moved[l + 8..l + 12].copy_from_slice(&9u32.to_le_bytes());
+        reseal(&mut moved);
+        let s = SettingsBlob::parse(moved.clone()).unwrap_or_else(|e| panic!("{model}: {e}"));
+        assert_eq!(s.entries(), before.entries(), "{model}");
+        assert!(s.writable(), "{model}");
+        assert_eq!((0..41).map(|k| s.shown(k)).collect::<Vec<_>>(), (0..41).map(|k| before.shown(k)).collect::<Vec<_>>(), "{model}");
+        let slot = s.free_slots()[0];
+        let out = s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false).unwrap();
+        assert_eq!(out.lut(slot), Some(test01()), "{model}");
+
+        // A table whose entries are not numbered 0, 1, 2, ... is not taken for the titles.
+        let mut broken = moved.clone();
+        let first = t + 16;
+        broken[first + 3 * 776..first + 3 * 776 + 4].copy_from_slice(&9u32.to_le_bytes());
+        reseal(&mut broken);
+        assert!(matches!(SettingsBlob::parse(broken), Err(Error::Format(Reason::NoTitles, _))), "{model}");
+        // Nor are LUT records of another length.
+        let mut broken = moved.clone();
+        broken[l + 12..l + 16].copy_from_slice(&0x34A4Du32.to_le_bytes());
+        reseal(&mut broken);
+        assert!(matches!(SettingsBlob::parse(broken), Err(Error::Format(Reason::NoLuts, _))), "{model}");
+    }
+}
+
+/// Title entries followed by per-entry data of a size no tested body uses are listed, but
+/// nothing is written to such a body.
+#[test]
+fn title_tables_of_an_unknown_size_are_read_but_not_written() {
+    for (model, b) in bodies() {
+        let before = SettingsBlob::parse(b.clone()).unwrap();
+        let (t, _) = title_and_lut_headers(&b);
+        let arr = u32_at(&b, t + 12) as usize;
+        let add = 41 * 64;
+        let mut grown = b[..t + 16 + arr].to_vec();
+        grown.extend(std::iter::repeat_n(0u8, add));
+        grown.extend_from_slice(&b[t + 16 + arr..]);
+        let item_len = u32_at(&grown, t + 4) as usize + add;
+        grown[t + 4..t + 8].copy_from_slice(&(item_len as u32).to_le_bytes());
+        grown[t + 12..t + 16].copy_from_slice(&((arr + add) as u32).to_le_bytes());
+        let n = grown.len();
+        grown[4..8].copy_from_slice(&((n - 8) as u32).to_le_bytes());
+        grown[8..12].copy_from_slice(&((n - 12) as u32).to_le_bytes());
+        reseal(&mut grown);
+        let s = SettingsBlob::parse(grown).unwrap_or_else(|e| panic!("{model}: {e}"));
+        assert_eq!(s.entries(), before.entries(), "{model}");
+        assert!(!s.writable(), "{model}");
+        assert_eq!(s.shown(2), None, "{model}");
+        let slot = s.free_slots()[0];
+        let refused = s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false);
+        assert!(matches!(refused, Err(Error::Format(Reason::ReadOnly, _))), "{model}");
+        assert!(matches!(s.without_lut(2), Err(Error::Format(Reason::ReadOnly, _))), "{model}");
+    }
 }

@@ -70,11 +70,15 @@ pub struct CommandError {
     /// For `no_camera`: what the search saw instead ("nothing", "other", "storage").
     #[serde(skip_serializing_if = "Option::is_none")]
     seen: Option<&'static str>,
+    /// For `unknown_layout`: which check the settings data failed ("no_titles", "count", ...),
+    /// a fixed word with no camera data in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
 }
 
 impl CommandError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        CommandError { code, message: message.into(), camera: None, seen: None }
+        CommandError { code, message: message.into(), camera: None, seen: None, reason: None }
     }
 
     fn with_camera(mut self, camera: CameraStatus) -> Self {
@@ -101,7 +105,7 @@ impl From<PtpError> for CommandError {
             PtpError::Session(_) => "session",
             PtpError::NotVerified { .. } => "not_verified",
             PtpError::Settings(lumix_lut::Error::UnsupportedModel(_)) => "unsupported_model",
-            PtpError::Settings(lumix_lut::Error::Format(_)) => "unknown_layout",
+            PtpError::Settings(lumix_lut::Error::Format(..)) => "unknown_layout",
             PtpError::Settings(lumix_lut::Error::Cube(_) | lumix_lut::Error::UnsupportedPhotoStyle(_)) => "bad_cube",
             PtpError::Settings(lumix_lut::Error::InvalidName(_)) => "bad_name",
             PtpError::Settings(lumix_lut::Error::Slot(_)) => "bad_slot",
@@ -117,7 +121,11 @@ impl From<PtpError> for CommandError {
             PtpError::NoCamera(seen) => Some(seen.as_str()),
             _ => None,
         };
-        CommandError { seen, ..CommandError::new(code, e.to_string()) }
+        let reason = match &e {
+            PtpError::Settings(lumix_lut::Error::Format(reason, _)) => Some(reason.as_str()),
+            _ => None,
+        };
+        CommandError { seen, reason, ..CommandError::new(code, e.to_string()) }
     }
 }
 
@@ -519,15 +527,17 @@ mod tests {
     #[test]
     fn a_failed_call_names_the_open_camera_but_not_its_serial() {
         let camera = CameraStatus { manufacturer: "Panasonic".into(), model: "DC-S5M2".into(), firmware: "3.2".into(), write_supported: false, write_experimental: true };
-        let error = CommandError::from(lumix_lut::Error::Format("titles".into())).with_camera(camera);
+        let error = CommandError::from(lumix_lut::Error::Format(lumix_lut::Reason::NoTitles, "titles".into())).with_camera(camera);
         let json = serde_json::to_value(&error).unwrap();
         assert_eq!(json["code"], "unknown_layout");
+        assert_eq!(json["reason"], "no_titles");
         assert_eq!(json["camera"]["model"], "DC-S5M2");
         assert_eq!(json["camera"]["firmware"], "3.2");
         assert!(json["camera"].get("serial").is_none());
         let plain = serde_json::to_value(CommandError::new("no_camera", "none")).unwrap();
         assert!(plain.get("camera").is_none());
         assert!(plain.get("seen").is_none());
+        assert!(plain.get("reason").is_none());
     }
 
     #[test]

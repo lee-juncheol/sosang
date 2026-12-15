@@ -54,10 +54,54 @@ const MODEL_PREFIX: &str = "DC-";
 /// Longest title accepted, matching LUMIX Lab's file-name limit.
 pub const MAX_NAME_CHARS: usize = 95;
 
+/// Which check a settings blob failed, as a short fixed word that can be reported without
+/// any camera data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Shorter than any settings blob.
+    Short,
+    /// Not a `0x080000A2` settings property.
+    NotSettings,
+    /// The length fields do not match the data.
+    Length,
+    /// No item holds LUT records of the known length.
+    NoLuts,
+    /// More than one item looks like the LUT records.
+    LutsAmbiguous,
+    /// A LUT record has another length than the first.
+    RecordLength,
+    /// No item holds one title entry per LUT record.
+    NoTitles,
+    /// More than one item looks like the title table.
+    TitlesAmbiguous,
+    /// The title table has fewer entries than there are LUT records.
+    Count,
+    /// The blob was read, but its title entries carry per-entry data of a size no tested body
+    /// uses, so it is not written.
+    ReadOnly,
+}
+
+impl Reason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Reason::Short => "short",
+            Reason::NotSettings => "not_settings",
+            Reason::Length => "length",
+            Reason::NoLuts => "no_luts",
+            Reason::LutsAmbiguous => "luts_ambiguous",
+            Reason::RecordLength => "record_length",
+            Reason::NoTitles => "no_titles",
+            Reason::TitlesAmbiguous => "titles_ambiguous",
+            Reason::Count => "count",
+            Reason::ReadOnly => "read_only",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// The bytes are not a settings blob this crate understands.
-    Format(String),
+    /// The bytes are not a settings blob this crate understands (or not one it can write).
+    Format(Reason, String),
     UnsupportedModel(String),
     Checksum { stored: u8, expected: u8 },
     Cube(String),
@@ -77,7 +121,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Format(m) => write!(f, "unrecognised settings data: {m}"),
+            Error::Format(_, m) => write!(f, "unrecognised settings data: {m}"),
             Error::UnsupportedModel(m) => write!(f, "camera model {m} is not supported yet"),
             Error::Checksum { stored, expected } => write!(f, "settings checksum mismatch (stored {stored:#04x}, expected {expected:#04x})"),
             Error::Cube(m) => write!(f, "cannot use this .cube file: {m}"),
@@ -140,6 +184,9 @@ struct Layout {
     /// L10: after the title entries comes one 192-byte block per entry whose byte 188 is the
     /// camera menu's LUT display switch (1 = shown). The S1II has no such block.
     shown: Option<usize>,
+    /// Whether the title table has a size a tested body uses (776 bytes per entry, or 776 + 192
+    /// as on the L10). Other sizes are read but never written.
+    writable: bool,
 }
 
 /// A validated settings blob (`[prop][len][datalen][data...][checksum]`).
@@ -171,13 +218,14 @@ fn checksum_for(bytes: &[u8]) -> u8 {
     sum.wrapping_neg()
 }
 
-/// Find exactly one item header `[id u16][index 0 u16][len u32]` whose payload passes `check`.
-fn find_item(b: &[u8], id: u16, check: impl Fn(usize, usize) -> bool) -> Result<usize, Error> {
+/// Find exactly one item header `[id u16][index 0 u16][len u32]` whose payload passes `check`;
+/// otherwise the number of matches (0 or more than one).
+fn find_item(b: &[u8], id: u16, check: impl Fn(usize, usize) -> bool) -> Result<usize, usize> {
     find_item_at(b, id, 0, check)
 }
 
 /// Like [`find_item`] for item index `seq` (some items are stored several times).
-fn find_item_at(b: &[u8], id: u16, seq: u16, check: impl Fn(usize, usize) -> bool) -> Result<usize, Error> {
+fn find_item_at(b: &[u8], id: u16, seq: u16, check: impl Fn(usize, usize) -> bool) -> Result<usize, usize> {
     let pat = id.to_le_bytes();
     let mut found = Vec::new();
     for o in 0x40..b.len().saturating_sub(8) {
@@ -190,37 +238,42 @@ fn find_item_at(b: &[u8], id: u16, seq: u16, check: impl Fn(usize, usize) -> boo
     }
     match found.as_slice() {
         [one] => Ok(*one),
-        [] => Err(Error::Format(format!("item {id:#06x} not found"))),
-        _ => Err(Error::Format(format!("item {id:#06x} is ambiguous ({} matches)", found.len()))),
+        _ => Err(found.len()),
     }
 }
 
-/// The first of `(item id, first payload word)` pairs that is found exactly once; the error of
-/// the first pair when none is.
-fn first_item(b: &[u8], ids: &[(u16, u32)], check: impl Fn(usize, usize) -> bool) -> Result<usize, Error> {
-    let mut first_error = None;
-    for &(id, lead) in ids {
-        match find_item(b, id, |p, len| len >= 4 && u32_at(b, p) == lead && check(p, len)) {
-            Ok(p) => return Ok(p),
-            Err(e) => {
-                first_error.get_or_insert(e);
-            }
-        }
-    }
-    Err(first_error.expect("at least one item id"))
+/// The first of `(item id, first payload word)` pairs that is found exactly once.
+fn first_item(b: &[u8], ids: &[(u16, u32)], check: impl Fn(usize, usize) -> bool) -> Option<usize> {
+    ids.iter().find_map(|&(id, lead)| find_item(b, id, |p, len| len >= 4 && u32_at(b, p) == lead && check(p, len)).ok())
 }
+
+/// Payload offsets of every item header `[id u16][index u16][len u32]`, whatever its id,
+/// whose payload passes `check`.
+fn items_where(b: &[u8], check: impl Fn(usize, usize) -> bool) -> Vec<usize> {
+    (0x40..b.len().saturating_sub(8))
+        .filter(|&o| {
+            let len = u32_at(b, o + 4) as usize;
+            o + 8 + len < b.len() && check(o + 8, len)
+        })
+        .map(|o| o + 8)
+        .collect()
+}
+
+/// Longest per-entry block accepted after the 776-byte title entries when the title table is
+/// found by its shape (the L10 has 192).
+const MAX_EXTRA: usize = 4096;
 
 impl SettingsBlob {
     /// Validate a blob read with `0x9421` / `0x080000A2`.
     pub fn parse(bytes: Vec<u8>) -> Result<Self, Error> {
         if bytes.len() < 0x100 {
-            return Err(Error::Format("too short".into()));
+            return Err(Error::Format(Reason::Short, "too short".into()));
         }
         if u32_at(&bytes, 0) != SETTINGS_PROP {
-            return Err(Error::Format("not a 0x080000A2 settings property".into()));
+            return Err(Error::Format(Reason::NotSettings, "not a 0x080000A2 settings property".into()));
         }
         if u32_at(&bytes, 4) as usize + 8 != bytes.len() || u32_at(&bytes, 8) as usize + 12 != bytes.len() {
-            return Err(Error::Format("length fields do not match the data size".into()));
+            return Err(Error::Format(Reason::Length, "length fields do not match the data size".into()));
         }
         let expected = checksum_for(&bytes);
         let stored = *bytes.last().unwrap();
@@ -234,37 +287,97 @@ impl SettingsBlob {
         }
 
         // Title table payload: [u32 0x0A][u32 array bytes][entries...]. On the S1II the array is
-        // exactly one entry per LUT record; the L10 adds more data after the entries, so the
-        // count comes from the LUT records below.
+        // exactly one entry per LUT record; the L10 adds a 192-byte block per entry after the
+        // entries, so the count comes from the LUT records.
+        // LUT section payload: [u32 0x0C][records of (u32 len + len bytes)...][8 trailing bytes on fw 1.5]
         // Card files saved by DC-S9 (fw 1.4), DC-G9M2 (fw 2.3) and DC-S5M2 (fw 3.2) number both
         // items one higher and start their payloads with 0 instead of 0x0A / 0x0C; the rest is
         // laid out as on the S1II. Their menu-selection items were not found.
-        let t = first_item(&bytes, &[(ITEM_TITLES, 0x0A), (ITEM_TITLES + 1, 0)], |p, len| {
-            len >= 8 && {
-                let arr = u32_at(&bytes, p + 4) as usize;
-                arr + 8 <= len && arr >= TITLE_STRIDE && (arr % TITLE_STRIDE == 0 || arr % (TITLE_STRIDE + EXTRA_STRIDE) == 0)
-            }
-        })?;
-        let title_bytes = u32_at(&bytes, t + 4) as usize;
-        // LUT section payload: [u32 0x0C][records of (u32 len + len bytes)...][8 trailing bytes on fw 1.5]
-        let l = first_item(&bytes, &[(ITEM_LUTS, 0x0C), (ITEM_LUTS + 1, 0)], |p, len| {
+        // Bodies whose items are numbered otherwise (DC-S9 fw 2.0 failed here, 2026-12-14) are
+        // found by the items' shape instead, see `items_by_shape`.
+        let record_len = 4 + LUT_RECORD_LEN as usize;
+        let known = first_item(&bytes, &[(ITEM_LUTS, 0x0C), (ITEM_LUTS + 1, 0)], |p, len| {
             len > 4 + 4 + LUT_RECORD_LEN as usize && u32_at(&bytes, p + 4) == LUT_RECORD_LEN
-        })?;
+        })
+        .and_then(|l| {
+            let t = first_item(&bytes, &[(ITEM_TITLES, 0x0A), (ITEM_TITLES + 1, 0)], |p, len| {
+                len >= 8 && {
+                    let arr = u32_at(&bytes, p + 4) as usize;
+                    arr + 8 <= len && arr >= TITLE_STRIDE && (arr % TITLE_STRIDE == 0 || arr % (TITLE_STRIDE + EXTRA_STRIDE) == 0)
+                }
+            })?;
+            Some((t, l))
+        });
+        let (t, l) = match known {
+            Some(items) => items,
+            None => Self::items_by_shape(&bytes)?,
+        };
+        let title_bytes = u32_at(&bytes, t + 4) as usize;
         let llen = u32_at(&bytes, l - 4) as usize;
-        let record_count = (llen - 4) / (4 + LUT_RECORD_LEN as usize);
+        let record_count = (llen - 4) / record_len;
         let title_count = record_count;
         let shown = (title_bytes == title_count * (TITLE_STRIDE + EXTRA_STRIDE)).then(|| t + 8 + title_count * TITLE_STRIDE + EXTRA_SHOWN_AT);
-        let layout = Layout { titles: t + 8, title_count, records: l + 4, record_count, shown };
+        let writable = title_bytes == title_count * TITLE_STRIDE || shown.is_some();
+        let layout = Layout { titles: t + 8, title_count, records: l + 4, record_count, shown, writable };
         for r in 0..record_count {
-            if u32_at(&bytes, layout.records + r * (4 + LUT_RECORD_LEN as usize)) != LUT_RECORD_LEN {
-                return Err(Error::Format(format!("LUT record {r} has an unexpected length")));
+            if u32_at(&bytes, layout.records + r * record_len) != LUT_RECORD_LEN {
+                return Err(Error::Format(Reason::RecordLength, format!("LUT record {r} has an unexpected length")));
             }
         }
         if title_bytes < title_count * TITLE_STRIDE {
-            return Err(Error::Format(format!("{} titles but {record_count} LUT records", title_bytes / TITLE_STRIDE)));
+            return Err(Error::Format(Reason::Count, format!("{} titles but {record_count} LUT records", title_bytes / TITLE_STRIDE)));
         }
         let selected_at = Self::find_selected(&bytes);
         Ok(Self { bytes, layout, model, selected_at })
+    }
+
+    /// Find the LUT records and the title table by their shape, whatever their item numbers and
+    /// first payload words: the one item holding only LUT records of the known length, and the
+    /// one item holding a title table with an entry per record, each entry starting with its
+    /// own number (0, 1, 2, ...; true of every body read so far) and followed by up to
+    /// [`MAX_EXTRA`] bytes of per-entry data. Returns the payload offsets (titles, LUTs).
+    fn items_by_shape(b: &[u8]) -> Result<(usize, usize), Error> {
+        let record_len = 4 + LUT_RECORD_LEN as usize;
+        let luts = items_where(b, |p, len| {
+            len > 4 + record_len
+                && u32_at(b, p + 4) == LUT_RECORD_LEN
+                && matches!((len - 4) % record_len, 0 | 8)
+                && (0..(len - 4) / record_len).all(|r| u32_at(b, p + 4 + r * record_len) == LUT_RECORD_LEN)
+        });
+        let l = match luts.as_slice() {
+            [one] => *one,
+            [] => return Err(Error::Format(Reason::NoLuts, "no item holds LUT records".into())),
+            many => return Err(Error::Format(Reason::LutsAmbiguous, format!("{} items look like LUT records", many.len()))),
+        };
+        let n = (u32_at(b, l - 4) as usize - 4) / record_len;
+        let titles = items_where(b, |p, len| {
+            len >= 8 && {
+                let arr = u32_at(b, p + 4) as usize;
+                arr + 8 <= len
+                    && arr % n == 0
+                    && (TITLE_STRIDE..=TITLE_STRIDE + MAX_EXTRA).contains(&(arr / n))
+                    && (0..n).all(|k| u32_at(b, p + 8 + k * TITLE_STRIDE) == k as u32)
+            }
+        });
+        match titles.as_slice() {
+            [one] => Ok((*one, l)),
+            [] => Err(Error::Format(Reason::NoTitles, format!("no item holds {n} title entries"))),
+            many => Err(Error::Format(Reason::TitlesAmbiguous, format!("{} items look like the title table", many.len()))),
+        }
+    }
+
+    /// Refuse to change a blob whose title table has a size no tested body uses.
+    fn check_writable(&self) -> Result<(), Error> {
+        if self.layout.writable {
+            Ok(())
+        } else {
+            Err(Error::Format(Reason::ReadOnly, "this body's LUT Library has a layout the app can read but not yet write".into()))
+        }
+    }
+
+    /// Whether the app can change this blob (see [`Reason::ReadOnly`]).
+    pub fn writable(&self) -> bool {
+        self.layout.writable
     }
 
     /// Read a settings file the camera saved to its card (`AD_LUMIX/CAMSET/CAMSETnn.DAT`). It
@@ -430,6 +543,7 @@ impl SettingsBlob {
     /// Store several LUTs in one go (one write to the camera). Each is checked as in
     /// [`Self::with_lut`]; if any one is refused, nothing changes.
     pub fn with_luts(&self, luts: &[NewLut<'_>], allow_overwrite: bool) -> Result<SettingsBlob, Error> {
+        self.check_writable()?;
         if luts.is_empty() {
             return Err(Error::Slot("no LUTs to store".into()));
         }
@@ -552,6 +666,7 @@ impl SettingsBlob {
     /// Empty several entries in one go (one write to the camera). Each entry is checked as in
     /// [`Self::without_lut`]; if any one is refused, nothing changes.
     pub fn without_luts(&self, indices: &[usize]) -> Result<SettingsBlob, Error> {
+        self.check_writable()?;
         if indices.is_empty() {
             return Err(Error::Slot("no entries to delete".into()));
         }
@@ -616,6 +731,7 @@ impl SettingsBlob {
     /// copied from the record its old link pointed at. All copies read the blob as it was, so
     /// records that swap places don't overwrite each other.
     pub fn rearranged(&self, order: &[Option<usize>]) -> Result<SettingsBlob, Error> {
+        self.check_writable()?;
         let count = self.layout.title_count;
         if order.len() != count {
             return Err(Error::Slot(format!("the new order lists {} entries, the camera has {count}", order.len())));

@@ -200,6 +200,7 @@ export function SdCardManager({ locale, t }: { locale: Locale; t: Translate }) {
 
 function cardErrorText(t: Translate, e: unknown): string {
   const code = (e as { code?: string })?.code
+  if (code === 'unknown_layout' && (e as { reason?: string })?.reason === 'read_only') return errorText(t, e)
   if (code === 'unknown_layout' || code === 'unsupported_model') return t("이 설정 파일은 아직 읽을 수 없는 형식입니다.")
   if (code === 'verify_failed') return t("카드에 쓴 내용을 다시 읽어 보니 달라서, 원래 파일로 되돌렸습니다.")
   return errorText(t, e)
