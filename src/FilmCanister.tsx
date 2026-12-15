@@ -15,7 +15,7 @@ const stockColor = (stock: Stock) => stock.brand === 'Fujifilm'
 export function FilmCanister({ stock }: { stock: Stock }) {
   // Digital simulations get a LUT badge rather than a film-stock label.
   if (stock.type === 'official' || stock.type === 'supplied') return <span className="film-canister-official" aria-hidden="true">
-    <span>{stock.brand === 'Nikon' ? 'NIKON' : 'FUJI'}</span><b>STD</b><small>LUT</small>
+    <span>{stock.brand === 'Nikon' ? 'NIKON' : stock.brand === 'Sony' ? 'SONY' : 'FUJI'}</span><b>STD</b><small>LUT</small>
   </span>
 
   const iso = stock.name.match(/(?:^|[^0-9])(\d{2,3})(?:D|T|F|H)?\b/)?.[1] || '35'
