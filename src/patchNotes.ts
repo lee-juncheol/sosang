@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-17-0.1.19', date: '2026-12-17', app: '0.1.19', items: {
+    ko: ['리코 GR의 이미지 컨트롤 6가지(비비드, 포지티브 필름, 네거티브 필름, 시네마 옐로, 시네마 그린, 크로스 프로세스)를 LUMIX Standard용 LUT로 추가했어요.',
+      '필름 목록에서 필름 변환과 카메라 제조사 컬러를 나눠서 볼 수 있어요.',
+      'ORWO XT 320 필름과 새 샘플 사진을 추가했어요.',
+      'LUT 목록을 읽지 못한 카메라는 설정 데이터의 구조 숫자(크기와 번호만, LUT 이름이나 시리얼은 빼고)를 함께 보내요. 새 펌웨어를 지원하는 데 써요.'],
+    en: ['Added the six Ricoh GR Image Controls (Vivid, Positive Film, Negative Film, Cinema Yellow, Cinema Green, Cross Processing) as LUMIX Standard LUTs.',
+      'The film list can show film conversions and camera makers\' colours separately.',
+      'Added ORWO XT 320 and new sample photos.',
+      'When a camera\'s LUT list can\'t be read, the app now sends numbers describing the layout of its settings data (sizes and counts only, never LUT names or the serial) to help support new firmware.'] } },
   { id: '2026-12-15-0.1.18', date: '2026-12-15', app: '0.1.18', items: {
     ko: ['후지 시뮬레이션 9종의 밝기를 맞추고, ASTIA·PROVIA·VELVIA에서 하늘 색이 보라와 청록으로 갈라지던 문제와 VELVIA·ETERNA 블리치 바이패스의 피부색을 고쳤어요.',
       'macOS Ventura 같은 이전 macOS에서 비교·적용 미리보기가 "Type error"로 실패하던 문제를 고쳤어요.'],
