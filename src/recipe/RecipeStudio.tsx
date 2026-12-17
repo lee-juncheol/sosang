@@ -11,7 +11,10 @@ import { bakeRecipeCube, describeSettings, NEUTRAL_SETTINGS, RECIPE_MODEL, type 
 import { EXAMPLE_RECIPES, type ExampleRecipe } from './presets.ts'
 import { fieldsFromText, parseRecipeFields, type ParsedRecipe, type RecipeField } from './parse.ts'
 import { exportRecipes, importRecipes, loadRecipes, newId, saveRecipes, type RecipeSource, type SavedRecipe } from './store.ts'
+
 import './recipeStudio.css'
+
+const FUJISTYLE_RECIPES = 'https://www.fujistyleapp.com/fujifilm-recipes/'
 
 type Draft = { id?: string; example?: string; start?: string; name: string; settings: RecipeSettings; exposure?: string; note?: string; source?: RecipeSource; notInLut?: RecipeField[] }
 
@@ -204,6 +207,7 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
   return <div className="rcp">
     <div className="rcp-intro"><div><h1>{t("필름 레시피")}</h1><p>{t("후지 시뮬레이션 위에 레시피 설정을 얹어 LUMIX Standard용 LUT로 만듭니다. 레시피는 이 브라우저에만 저장됩니다.")}</p></div>
       <div className="rcp-top-actions">
+        <a className="rcp-fujistyle-link" href={FUJISTYLE_RECIPES} target="_blank" rel="noreferrer">{t("FUJISTYLE에서 레시피 찾기")}<span aria-hidden="true">↗</span></a>
         <button type="button" className="rcp-mine-button" aria-haspopup="dialog" onClick={() => setMineOpen(true)}>{t("내 레시피")} <small>{recipes.length}</small></button>
         <button type="button" className="primary" onClick={() => setImportOpen(true)}>{t("레시피 가져오기")}</button>
         <input ref={backupInput} type="file" accept="application/json,.json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importBackup(f) }}/>
@@ -320,7 +324,7 @@ function ImportDialog({ t, onClose, onAdopt }: { t: Translate; onClose: () => vo
   return <dialog ref={dialog} className="rcp-dialog" aria-label={t("레시피 가져오기")} onClose={onClose}>
     <button type="button" className="rcp-dialog-close" aria-label={t("닫기")} onClick={() => dialog.current?.close()}>×</button>
     <h2>{t("레시피 가져오기")}</h2>
-    <p>{t("FUJISTYLE 레시피 링크를 붙여 넣거나, Fuji X Weekly 등의 레시피 설정 글(“Highlight: -1” 같은 줄)을 그대로 붙여 넣으세요.")}</p>
+    <p>{t("FUJISTYLE 레시피 링크를 붙여 넣거나, Fuji X Weekly 등의 레시피 설정 글(“Highlight: -1” 같은 줄)을 그대로 붙여 넣으세요.")} <a href={FUJISTYLE_RECIPES} target="_blank" rel="noreferrer">{t("FUJISTYLE 레시피 둘러보기 ↗")}</a></p>
     <textarea rows={6} value={input} placeholder={'https://www.fujistyleapp.com/fujifilm-recipes/…\n\nFilm Simulation: Classic Chrome\nDynamic Range: DR400\nHighlight: -1 …'} onChange={e => { setInput(e.target.value); setFound(undefined) }}/>
     <div className="rcp-dialog-actions"><button type="button" className="primary" disabled={!input.trim() || busy} onClick={() => void read()}>{busy ? t("읽는 중…") : t("읽기")}</button></div>
     {error && <p className="rcp-error">{error}</p>}

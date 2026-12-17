@@ -1,5 +1,13 @@
 // Korean source strings are stable message keys; data and filenames are not translated.
 export const english: Readonly<Record<string, string>> = {
+  "업데이트 · 2026년 12월": "Update · December 2026",
+  "후지 레시피 링크 적용과 리코·소니 색감을 보여 주는 짧은 영상": "Short video showing a Fujifilm recipe link being applied and the new Ricoh and Sony colors",
+  "후지 필름 레시피를 바로 적용": "Apply Fujifilm recipes in one step",
+  "레시피 메뉴에서 ‘레시피 가져오기’를 누르고 FUJISTYLE 레시피 링크를 붙여 넣으면, 필름 시뮬레이션부터 화이트밸런스까지 설정을 읽어 바로 적용해요. Fuji X Weekly 같은 레시피 설정 글을 그대로 붙여 넣어도 돼요. 마음에 드는 레시피는 LUMIX Standard용 LUT로 받아 카메라에 바로 넣을 수 있어요.": "In Recipes, tap ‘Import a recipe’ and paste a FUJISTYLE recipe link. Everything from the film simulation to the white balance is read and applied right away. You can also paste the settings text of a recipe from sites like Fuji X Weekly. Save the ones you love as LUMIX Standard LUTs and load them straight into your camera.",
+  "리코 GR 색감": "Ricoh GR colors",
+  "스튜디오의 ‘제조사 컬러 → Ricoh’에 GR의 이미지 컨트롤 6가지가 생겼어요. Vivid, Positive Film, Negative Film, Cinema Yellow, Cinema Green, Cross Processing을 LUMIX에서 그대로 즐겨 보세요.": "Studio › Maker colors › Ricoh now has the six GR Image Controls. Enjoy Vivid, Positive Film, Negative Film, Cinema Yellow, Cinema Green and Cross Processing on your LUMIX.",
+  "소니 색감": "Sony colors",
+  "‘제조사 컬러 → Sony’에서 소니 알파의 크리에이티브 룩 9가지(PT, NT, VV, VV2, FL, FL2, FL3, IN, SH)를 고를 수 있어요. 모든 LUMIX 기종용 Standard LUT로 받을 수 있어요.": "Pick from the nine Sony Alpha Creative Looks (PT, NT, VV, VV2, FL, FL2, FL3, IN, SH) under Maker colors › Sony, as Standard LUTs for every LUMIX model.",
   "업데이트 · 2026년 11월": "Update · November 2026",
   "새로워진 점": "What's new",
   "업데이트 내역": "Updates",
@@ -1010,6 +1018,8 @@ export const english: Readonly<Record<string, string>> = {
   "노출 보정 메모": "Exposure compensation note",
   "레시피 {0}개를 {1}로 내보냈습니다.": "Exported {0} recipes to {1}.",
   "레시피 {0}개를 불러왔습니다.": "Imported {0} recipes.",
+  "FUJISTYLE에서 레시피 찾기": "Find recipes on FUJISTYLE",
+  "FUJISTYLE 레시피 둘러보기 ↗": "Browse FUJISTYLE recipes ↗",
   "레시피 가져오기": "Import a recipe",
   "레시피 이름": "Recipe name",
   "레시피 페이지를 찾지 못했습니다.": "The recipe page was not found.",

@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-18-1.0.0', date: '2026-12-18', app: '1.0.0', items: {
+    ko: ['sosang 앱의 첫 정식 버전 1.0.0이에요.',
+      '레시피 화면과 레시피 가져오기 창에 FUJISTYLE 레시피 목록으로 가는 링크를 넣었어요. 앱에서는 기본 브라우저로 열려요.'],
+    en: ['sosang 1.0.0, the first official release of the app.',
+      'The Recipes view and the recipe import window now link to the FUJISTYLE recipe list. In the app it opens in your default browser.'] } },
   { id: '2026-12-17-0.1.19', date: '2026-12-17', app: '0.1.19', items: {
     ko: ['리코 GR의 이미지 컨트롤 6가지(비비드, 포지티브 필름, 네거티브 필름, 시네마 옐로, 시네마 그린, 크로스 프로세스)를 LUMIX Standard용 LUT로 추가했어요.',
       '필름 목록에서 필름 변환과 카메라 제조사 컬러를 나눠서 볼 수 있어요.',

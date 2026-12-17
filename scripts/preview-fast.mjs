@@ -33,6 +33,8 @@ for (const name of await fs.readdir(app)) if (name.endsWith('.html')) await fs.c
 await fs.cp(path.join(root, 'public/samples'), path.join(output, 'samples'), {
   recursive: true, filter: entry => !path.relative(path.join(root, 'public/samples'), entry).split(path.sep).join('/').startsWith('external'),
 });
+// What's-new videos shown in the first-visit layer.
+await fs.cp(path.join(root, 'public/whats-new'), path.join(output, 'whats-new'), { recursive: true });
 // The site reads the split index; catalog.json is the fallback. Only the sample list changes.
 const samples = JSON.parse(await fs.readFile(path.join(root, 'public/catalog.json'), 'utf8')).samples;
 for (const file of ['catalog.json', 'catalog/index.json']) {
