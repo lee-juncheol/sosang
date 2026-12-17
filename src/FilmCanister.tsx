@@ -13,10 +13,13 @@ const stockColor = (stock: Stock) => stock.brand === 'Fujifilm'
     : stock.id.includes('gold') || stock.id.includes('ektar') ? '#dda363' : '#cfb88c'
 
 export function FilmCanister({ stock }: { stock: Stock }) {
-  // Digital simulations get a LUT badge rather than a film-stock label.
-  if (stock.type === 'official' || stock.type === 'supplied') return <span className="film-canister-official" aria-hidden="true">
-    <span>{stock.brand === 'Nikon' ? 'NIKON' : stock.brand === 'Sony' ? 'SONY' : 'FUJI'}</span><b>STD</b><small>LUT</small>
-  </span>
+  // Maker colours (camera looks) get an SD card with the maker's colours and name: it is a file
+  // that goes into the camera. Film emulations keep the film cartridge below.
+  if (stock.type === 'official' || stock.type === 'supplied') {
+    const maker = stock.brand === 'Nikon' ? 'nikon' : stock.brand === 'Sony' ? 'sony' : stock.brand === 'Ricoh' ? 'ricoh' : 'fuji'
+    const word = maker === 'nikon' ? 'Nikon' : maker === 'sony' ? 'SONY' : maker === 'ricoh' ? 'RICOH' : 'FUJIFILM'
+    return <span className={`maker-card maker-${maker}`} aria-hidden="true"><span className="maker-label">{word}</span><b>STD</b></span>
+  }
 
   const iso = stock.name.match(/(?:^|[^0-9])(\d{2,3})(?:D|T|F|H)?\b/)?.[1] || '35'
   return <span className="film-canister" aria-hidden="true" style={{ '--stock-color': stockColor(stock) } as CSSProperties}>

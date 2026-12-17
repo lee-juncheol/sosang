@@ -1,3 +1,5 @@
+import { fujistyleFields, fujistyleRecipeUrl } from './recipe-import.mjs';
+
 // Cloudflare supplies this country code; no IP address or location is stored.
 // Missing geolocation lets the browser apply its own language fallback.
 export function localeForCountry(country) {
@@ -258,14 +260,70 @@ async function download(request, env) {
   return json({ ok: true }, 200, headers);
 }
 
+// One pasted FUJISTYLE recipe link -> its settings (see recipe-import.mjs). Same-origin or the
+// desktop app only, USAGE_LIMIT per address, cached a day per recipe page.
+const RECIPE_IMPORT_PATH = '/api/recipe-import';
+async function recipeImport(request, env, ctx) {
+  const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin' };
+  const origin = request.headers.get('Origin');
+  const url = new URL(request.url);
+  if (isAppOrigin(origin)) headers['Access-Control-Allow-Origin'] = origin;
+  if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, { ...headers, Allow: 'GET' });
+  if (origin && !isAppOrigin(origin) && origin !== url.origin) return json({ error: 'forbidden' }, 403, headers);
+  const page = fujistyleRecipeUrl(url.searchParams.get('url'));
+  if (!page) return json({ error: 'unsupported_url' }, 400, headers);
+  if (env.USAGE_LIMIT) {
+    const { success } = await env.USAGE_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+    if (!success) return json({ error: 'rate_limited' }, 429, headers);
+  }
+  const cacheKey = new Request('https://recipe-import.cache/' + encodeURIComponent(page));
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const hit = cache && await cache.match(cacheKey);
+  if (hit) return json(await hit.json(), 200, headers);
+  let response;
+  try { response = await fetch(page, { redirect: 'manual', headers: { Accept: 'text/html', 'User-Agent': 'sosang-recipe-import/1.0' } }); }
+  catch { return json({ error: 'upstream' }, 502, headers); }
+  if (response.status === 404) return json({ error: 'not_found' }, 404, headers);
+  if (!response.ok || !(response.headers.get('Content-Type') || '').includes('text/html')) return json({ error: 'upstream' }, 502, headers);
+  const html = await response.text();
+  if (html.length > 2_000_000) return json({ error: 'upstream' }, 502, headers);
+  const result = { ...fujistyleFields(html), url: page, source: 'FUJISTYLE' };
+  if (!result.fields.length) return json({ error: 'no_settings' }, 422, headers);
+  if (cache) ctx?.waitUntil?.(cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } })));
+  return json(result, 200, headers);
+}
+
+// Preview versions (`npm run preview:upload`) are served at <alias>-sosang.<account>.workers.dev
+// and share production bindings, so they never write statistics or send inquiries and ask
+// search engines not to index them.
+export function isPreviewHost(hostname) {
+  return hostname.endsWith('.workers.dev') && !hostname.startsWith('sosang.');
+}
+
+async function previewFetch(request, env, ctx, pathname) {
+  if (pathname === CONTACT_PATH || pathname === USAGE_PATH || pathname === DOWNLOAD_PATH) {
+    if (request.method === 'POST') return json({ ok: true, preview: true }, 200, { 'Cache-Control': 'no-store' });
+  }
+  return productionFetch(request, env, ctx, pathname);
+}
+
+function productionFetch(request, env, ctx, pathname) {
+  if (pathname === '/api/locale') return locale(request);
+  if (pathname === CONTACT_PATH) return contact(request, env, ctx);
+  if (pathname === USAGE_PATH) return usage(request, env);
+  if (pathname === DOWNLOAD_PATH) return download(request, env);
+  if (pathname === APP_UPDATE_PATH) return appUpdate(request, env);
+  if (pathname === RECIPE_IMPORT_PATH) return recipeImport(request, env, ctx);
+  return env.ASSETS.fetch(request);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
-    if (pathname === '/api/locale') return locale(request);
-    if (pathname === CONTACT_PATH) return contact(request, env, ctx);
-    if (pathname === USAGE_PATH) return usage(request, env);
-    if (pathname === DOWNLOAD_PATH) return download(request, env);
-    if (pathname === APP_UPDATE_PATH) return appUpdate(request, env);
-    return env.ASSETS.fetch(request);
+    const { pathname, hostname } = new URL(request.url);
+    if (!isPreviewHost(hostname)) return productionFetch(request, env, ctx, pathname);
+    const response = await previewFetch(request, env, ctx, pathname);
+    const marked = new Response(response.body, response);
+    marked.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return marked;
   },
 };

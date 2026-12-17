@@ -1,0 +1,124 @@
+/* Film recipe page. Photographs and LUT pixels are never styled with filters or opacity. */
+.rcp{padding-bottom:32px}
+.rcp-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:24px 0 20px}
+.rcp-intro h1{font-size:28px;font-weight:600;letter-spacing:-1px;margin:0}
+.rcp-intro p{font-size:14px;color:var(--muted);line-height:1.6;margin:6px 0 0;max-width:640px}
+.rcp-top-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.rcp button.primary,.rcp-top-actions button,.rcp-save-row button,.rcp-dialog button.primary{min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--text);background:var(--raised)}
+.rcp button.primary{background:var(--mint);border-color:var(--mint);color:#18291b;font-weight:600}
+.rcp button:disabled{opacity:.45;cursor:default}
+.rcp-save-row .danger{color:#ff8c8c;background:transparent}
+.rcp-grid{display:grid;grid-template-columns:260px minmax(0,1fr) 320px;gap:24px;align-items:start}
+.rcp-list,.rcp-box{background:var(--surface);border:1px solid var(--line-faint);border-radius:12px;min-width:0}
+.rcp-list{padding:12px;position:sticky;top:12px}
+.rcp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--well);border:1px solid var(--line);border-radius:7px;margin-bottom:12px}
+.rcp-tabs button{min-height:34px;border-radius:5px;font-size:13px;color:var(--muted)}
+.rcp-tabs button.active{background:var(--raised);color:var(--text)}
+.rcp-tabs small{font:10px var(--mono);color:var(--faint);margin-left:4px}
+.rcp-cards{display:flex;flex-direction:column;gap:4px;max-height:calc(100dvh - 260px);overflow-y:auto}
+.rcp-cards.examples{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rcp-card{display:flex;flex-direction:column;gap:6px;text-align:left;padding:6px;border:1px solid transparent;border-radius:8px;min-width:0}
+.rcp-cards.mine .rcp-card{padding:10px}
+.rcp-card:hover{background:#212226}
+.rcp-card.active{background:var(--accent-soft);border-color:#9aff0052}
+.rcp-thumb{display:block;aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:var(--well)}
+.rcp-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.rcp-thumb i{display:block;width:100%;height:100%}
+.rcp-card-text strong{display:block;font-size:13px;font-weight:550;line-height:1.35;overflow-wrap:anywhere}
+.rcp-card-text small{display:block;font:9.5px var(--mono);color:var(--faint);margin-top:3px;letter-spacing:.3px}
+.rcp-empty,.rcp-list-note{font-size:12.5px;color:var(--faint);line-height:1.7;margin:8px 4px}
+.rcp-stage{background:var(--well);border:1px solid var(--line-faint);border-radius:12px;padding:12px;display:grid;place-items:center;min-height:320px}
+/* Fit the photo inside the stage by height too, so tall portraits never spill over the sample strip. */
+.rcp-compare{--rcp-max-h:calc(100dvh - 330px);position:relative;width:min(100%,calc(var(--rcp-max-h) * var(--rcp-ar,1.5)));margin:auto;display:grid}
+.rcp-compare img{grid-area:1/1;width:100%;height:100%;object-fit:contain;display:block}
+.rcp-tag{position:absolute;top:10px;font-size:11px;padding:3px 7px;border-radius:4px;background:#000a;color:#fff;pointer-events:none}
+.rcp-tag.left{left:10px}.rcp-tag.right{right:10px}
+.rcp-loading{color:var(--faint);font-size:14px}
+.rcp-samples{display:flex;gap:6px;overflow-x:auto;padding:10px 0 4px}
+.rcp-samples button,.rcp-upload{flex:0 0 auto;width:72px;height:48px;border-radius:5px;overflow:hidden;border:2px solid transparent;padding:0;display:grid;place-items:center}
+.rcp-samples button img{width:100%;height:100%;object-fit:cover;display:block}
+.rcp-samples .active{border-color:var(--mint)}
+.rcp-upload{border:1px dashed #44454c;font-size:12px;color:var(--muted);cursor:pointer}
+.rcp-credit{font-size:11.5px;color:var(--faint);line-height:1.6;margin:4px 0 0;overflow-wrap:anywhere}
+.rcp-editor{display:flex;flex-direction:column;gap:12px;min-width:0}
+.rcp-box{padding:16px;display:flex;flex-direction:column;gap:10px}
+.rcp-name{width:100%;min-height:40px;border:1px solid var(--line);background:var(--well);color:var(--text);border-radius:6px;padding:0 10px;font-size:16px;font-weight:600}
+.rcp-source{font-size:12px;color:var(--faint);margin:0;overflow-wrap:anywhere}.rcp-source a{color:var(--muted)}
+.rcp-field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted)}
+.rcp-field select,.rcp-field input,.rcp-field textarea{width:100%;min-height:38px;border:1px solid #414249;border-radius:6px;padding:6px 10px;background:#17181b;color:var(--text);font-size:14px;resize:vertical}
+.rcp-gauge{display:grid;grid-template-columns:84px minmax(0,1fr) 58px;align-items:center;gap:8px;min-height:32px;font-size:12.5px;color:var(--muted)}
+.rcp-gauge input[type=range]{width:100%;accent-color:var(--mint);cursor:pointer}
+.rcp-gauge output{display:none}
+.rcp-number{width:100%;min-height:28px;border:1px solid var(--line);border-radius:5px;background:var(--well);color:var(--text);font-size:13px;text-align:right;padding:0 4px;font-variant-numeric:tabular-nums}
+.rcp-segment-row{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.rcp-segments{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:3px;background:var(--well);border:1px solid var(--line);border-radius:6px}
+.rcp-segments button{min-height:28px;border-radius:4px;font-size:12.5px;color:var(--muted)}
+.rcp-segments button.active{background:var(--raised);color:var(--text)}
+.rcp-wb{display:flex;flex-direction:column;gap:4px;padding-top:4px;border-top:1px solid var(--line-faint)}
+.rcp-wb small{font-size:12px;color:var(--faint);padding-left:2px}
+.rcp-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);min-height:30px}
+.rcp-notinlut{font-size:12px;color:var(--faint);line-height:1.6;border-top:1px solid var(--line-faint);padding-top:8px}
+.rcp-notinlut p{margin:2px 0 0;color:var(--muted)}
+.rcp-save-row{display:flex;gap:6px;flex-wrap:wrap}.rcp-save-row .primary{flex:1}
+.rcp-box .download-button{margin-top:0}
+.rcp-filename{margin:0;font:11px var(--mono);color:var(--faint);overflow-wrap:anywhere}
+.rcp-hint{font-size:12px;color:var(--faint);line-height:1.7;margin:0}
+.rcp-notice{font-size:13px;color:var(--mint);line-height:1.6;margin:0}.rcp-notice:empty{display:none}
+.rcp-error{color:#ff9b9b;font-size:13px;line-height:1.6;margin:8px 0 0}
+.rcp-dialog{width:min(560px,calc(100% - 32px));max-height:88dvh;padding:24px;border:1px solid #43454d;border-radius:14px;background:var(--surface);color:var(--text)}
+.rcp-dialog::backdrop{background:#000b}
+.rcp-dialog h2{font-size:19px;margin:0 0 8px}.rcp-dialog p{font-size:13px;color:var(--muted);line-height:1.7;margin:0 0 12px}
+.rcp-dialog textarea{width:100%;border:1px solid #414249;border-radius:6px;padding:10px;background:#17181b;color:var(--text);font:13px var(--mono);resize:vertical}
+.rcp-dialog-close{position:absolute;top:12px;right:14px;font-size:22px;color:var(--faint)}
+.rcp-dialog-actions{display:flex;justify-content:flex-end;margin-top:10px}
+.rcp-found{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px}
+.rcp-found table{border-collapse:collapse;font-size:13px}.rcp-found th{text-align:left;color:var(--faint);font-weight:400;padding:4px 12px 4px 0;white-space:nowrap;vertical-align:top}.rcp-found td{padding:4px 0;color:var(--text)}
+@media(max-width:1200px){.rcp-grid{grid-template-columns:220px minmax(0,1fr) 290px;gap:16px}.rcp-intro{flex-direction:column;align-items:flex-start;gap:14px}.rcp-top-actions{justify-content:flex-start}.rcp-cards.examples{grid-template-columns:1fr}.rcp-cards.examples .rcp-card{flex-direction:row;align-items:center;gap:10px}.rcp-cards.examples .rcp-thumb{flex:0 0 72px;width:72px}}
+@media(max-width:900px){.rcp-grid{grid-template-columns:minmax(0,1fr)}.rcp-preview{order:-1}.rcp-list{position:static}.rcp-cards{max-height:none}.rcp-cards.examples{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.rcp-cards.examples .rcp-card{flex-direction:column;align-items:stretch}.rcp-cards.examples .rcp-thumb{flex:none;width:auto}.rcp-intro{flex-direction:column;align-items:flex-start}.rcp-top-actions{justify-content:flex-start}.rcp-compare{--rcp-max-h:70dvh}}
+@media(max-width:600px){
+  .rcp-intro{padding:16px 0 14px;gap:14px}.rcp-intro h1{font-size:24px}
+  .rcp-top-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .rcp-grid{gap:12px}
+  .rcp-stage{min-height:0;padding:6px;border-radius:10px}
+  .rcp-list{padding:10px}
+  .rcp-cards,.rcp-cards.examples{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;gap:8px;scroll-snap-type:x proximity;padding-bottom:4px}
+  .rcp-cards .rcp-card,.rcp-cards.examples .rcp-card{flex:0 0 132px;scroll-snap-align:start}
+  .rcp-box{padding:12px}
+  .rcp-gauge{grid-template-columns:72px minmax(0,1fr) 52px;gap:6px}
+  .rcp-segment-row{grid-template-columns:72px minmax(0,1fr);gap:6px}
+  .rcp-field select,.rcp-field input,.rcp-field textarea,.rcp-name,.rcp-number{font-size:16px}
+}
+/* One column: recipes first, then the photo, which stays pinned at the top while the
+   sliders below scroll, so each change is visible without scrolling back up. */
+@media(max-width:900px){
+  .rcp-list{order:-2}
+  .rcp-preview{order:-1;position:sticky;top:0;z-index:5;background:var(--canvas);padding:6px 0 4px;margin:0 -2px}
+  .rcp-compare{--rcp-max-h:36dvh}
+  .rcp-samples{padding-top:6px}
+}
+/* My recipes button and layer. */
+.rcp-mine-button small{font:11px var(--mono);color:var(--faint);margin-left:4px}
+.rcp-dialog h2 small{font:13px var(--mono);color:var(--faint);margin-left:6px;font-weight:400}
+.rcp-mine{width:min(480px,calc(100% - 32px))}
+.rcp-mine::backdrop,.rcp-dialog::backdrop{background:#000a}
+.rcp-mine-list{list-style:none;margin:4px 0 12px;padding:0;display:flex;flex-direction:column;gap:4px;max-height:min(52dvh,460px);overflow-y:auto}
+.rcp-mine-list button{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 12px;border:1px solid var(--line-faint);border-radius:8px;background:var(--well);color:var(--text)}
+.rcp-mine-list button:hover{background:#212226}
+.rcp-mine-list button.active{border-color:#9aff0052;background:var(--accent-soft)}
+.rcp-mine-list strong{font-size:14px;font-weight:550;overflow-wrap:anywhere}
+.rcp-mine-list small{font:10.5px var(--mono);color:var(--faint)}
+.rcp-mine .rcp-dialog-actions{gap:6px}
+.rcp-mine .rcp-dialog-actions button{min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--text);background:var(--raised)}
+/* Sample strip: arrows slide the row; hidden on touch screens, where the row swipes natively. */
+.rcp-strip{position:relative;display:flex;align-items:center;gap:6px}
+.rcp-strip .rcp-samples{flex:1;min-width:0;scroll-behavior:smooth;scrollbar-width:thin;cursor:grab}
+.rcp-strip .rcp-samples.dragging{cursor:grabbing;scroll-behavior:auto;user-select:none}
+.rcp-strip .rcp-samples.dragging *{pointer-events:none}
+.rcp-strip-arrow{flex:0 0 28px;height:48px;margin-top:6px;border-radius:6px;border:1px solid var(--line);background:var(--raised);color:var(--text);font-size:22px;line-height:1;display:grid;place-items:center}
+.rcp-strip-arrow:hover:not(:disabled){background:#303136}
+.rcp-strip-arrow:disabled{opacity:.3;cursor:default}
+@media(hover:none){.rcp-strip-arrow{display:none}.rcp-strip .rcp-samples{cursor:auto}}
+/* Original / applied switch over the photo. */
+.rcp-view{position:absolute;top:8px;left:8px;display:flex;gap:2px;padding:3px;border-radius:7px;background:#000b;z-index:1}
+.rcp-view button{min-height:30px;min-width:52px;padding:0 10px;border-radius:5px;font-size:12.5px;color:#ddd}
+.rcp-view button.active{background:#fff;color:#111;font-weight:600}

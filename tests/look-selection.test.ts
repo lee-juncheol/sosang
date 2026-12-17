@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { findLook, findFilmCast, processModeFor, selectStdAsset, selectDownloadAsset, selectStdQa, cameraForSample, sampleForCamera, downloadFilename, UNSUPPORTED_L10, suppliedCombination, previewCameraFor } from '../src/lookSelection.ts'
+import { findLook, findFilmCast, processModeFor, selectStdAsset, selectPreviewStdAsset, selectDownloadAsset, selectStdQa, cameraForSample, sampleForCamera, downloadFilename, UNSUPPORTED_L10, suppliedCombination, previewCameraFor } from '../src/lookSelection.ts'
 import type { Asset, Combination, Sample, SuppliedFujiLook } from '../src/types.ts'
 
 const negative = { id: 'portra', type: 'negative' }
@@ -167,6 +167,14 @@ test('supplied Fuji is a direct S1II STD asset with no paper, V-Log, ZIP or alte
   for (const format of ['vlog', 'zip'] as const) assert.equal(selectDownloadAsset(combo, format, 'S1II'), undefined)
   assert.equal(downloadFilename(look.stock, undefined, combo.processMode, 'std', 'LUMIX S1II'), 'ASTIA.cube')
   assert.equal(selectStdQa(combo, 'S1II').metric, undefined)
+})
+
+test('supplied looks preview on samples from any supported LUMIX body, never on DMC-L10', () => {
+  const look: SuppliedFujiLook = { stock: { id: 'ricoh_gr_vivid', name: 'Vivid', type: 'supplied', stage: 'digital', brand: 'Ricoh', use: 'ricoh_image_control', recommendedPrint: null, sha256: 'source' }, std: file('ricoh_gr_vivid.cube'), sourceFile: 'GR IV Vivid', sourceSha256: 'source' }
+  const combo = suppliedCombination(look, 'S1II')
+  for (const camera of ['S1II', 'GH7', 'G9II', 'GH6', 'S1RII', 'S9', 'S1IIE']) assert.equal(selectPreviewStdAsset(combo, camera), look.std)
+  assert.equal(selectPreviewStdAsset(combo, UNSUPPORTED_L10), undefined)
+  assert.equal(selectDownloadAsset(combo, 'std', 'GH7'), undefined)
 })
 
 test('S1II sample preview is independent from export camera, while uploads use the export camera', () => {

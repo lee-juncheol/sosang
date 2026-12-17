@@ -218,3 +218,24 @@ fieldset:disabled .paper-fav{display:none}
 .paper-quick-info>.paper-quick-fav[aria-pressed=true]{color:var(--accent);border-color:#9aff0055}
 @media(max-width:1200px) and (min-width:901px){.brand-filters{grid-template-columns:repeat(4,minmax(0,1fr))}.brand-filters .brand-fav{padding:7px 2px}}
 @media(max-width:900px) and (min-width:651px){.film-group>.film-option .film-copy>strong{padding-right:20px}}
+/* Phones (web too): logo and buttons on the first row, menu full width on the second, so the
+   bar grows instead of spilling its buttons over the page title. */
+@media(max-width:650px){.topbar{flex-wrap:wrap;height:auto;row-gap:0;padding-bottom:6px}.topbar-left{display:contents}.brand-link{order:0;min-height:54px}.topbar-right{order:1;min-height:54px}.site-nav{order:2;flex:1 0 100%;gap:4px}.site-nav a{flex:1;justify-content:center;font-size:14px;min-height:40px;padding:0 6px}}
+
+/* Brand tabs: film brands first, then camera colour looks under a small caption. Rows wrap
+   instead of squeezing, so names are never cut off however narrow the library column is. */
+.brand-filters,.brand-filters:is(*){display:flex;flex-wrap:wrap;gap:2px;row-gap:2px}
+.brand-filters button,.brand-filters:is(*) button{flex:1 0 auto;min-width:auto;padding-left:6px;padding-right:6px}
+.brand-filters .brand-fav{flex:0 0 auto}
+/* Film emulation / maker colours: a clear two-way switch above the search and brand chips. */
+.library-groups{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin:14px 12px 0;padding:3px;background:var(--well);border:1px solid var(--line);border-radius:9px;--pill-bg:var(--accent-soft);--pill-shadow:inset 0 0 0 1px #9aff0052}
+.library-groups button{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 6px;border-radius:6px;font-size:13px;font-weight:550;color:var(--muted);white-space:nowrap}
+.library-groups button small{font:10px var(--mono);color:var(--faint)}
+.library-groups .active{color:var(--text)}.library-groups .active small{color:var(--mint)}
+.library-groups:not(.pill-on) .active{background:var(--accent-soft)}
+.library-groups+.search-field{margin-top:10px}
+@media(max-width:650px){.library-groups{margin:14px 14px 0}.library-groups button{min-height:44px;font-size:14px}}
+@media(max-width:1200px) and (min-width:901px){.brand-filters:is(*) button{padding-left:3px;padding-right:3px}.brand-filters .brand-fav{padding-left:5px;padding-right:5px}}
+@media(max-width:1200px) and (min-width:901px){.library-groups button small{display:none}.library-groups button{font-size:12px;padding:0 3px}.brand-filters:is(*){gap:1px}.brand-filters:is(*) button{padding-left:2px;padding-right:2px;font-size:11px}.brand-filters .brand-fav{padding-left:4px;padding-right:4px}}
+@media(min-width:1201px){.brand-filters:is(*){gap:1px}.brand-filters:is(*) button{padding-left:4px;padding-right:4px}.brand-filters .brand-fav{padding-left:7px;padding-right:7px}}
+@media(max-width:1200px) and (min-width:901px){.brand-filters:is(*){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}.brand-filters:is(*) button,.brand-filters .brand-fav{padding:6px 2px;font-size:12px}}

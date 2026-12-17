@@ -44,6 +44,8 @@ EXPERIMENTAL = {
     'kodak_vision2_expression_500t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_500t (photo dE00 2.37), about the recipe error, so it may not look clearly different.',
     'kodak_exr_200t': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to kodak_vision3_500t (photo dE00 3.1), about the recipe error, so it may not look clearly different.',
     'agfaphoto_vista_200': 'Film Lab draft from the manufacturer datasheet. Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. Close to fujifilm_xtra_400 (photo dE00 2.55), about the recipe error, so it may not look clearly different.',
+    # LOCAL ONLY (2026-11-30): user test in the local app, not approved for release.
+    'orwo_xt_320': 'LOCAL TEST ONLY. Film Lab draft from the ORWO XT 320 datasheet (c. 1990-93, scan from Brian Pritchard). Tone curves from the sheet, dyes based on spektrafilm Kodak Vision3 250D dyes, print cast editorial. Not compared with real film. See artifacts/films/orwo/xt320/README.md.',
 }
 _installed = False
 _upstream_filters = None

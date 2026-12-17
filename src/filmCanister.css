@@ -67,3 +67,24 @@
 .film-canister-official>span { font-size:7px; letter-spacing:1px; }
 .film-canister-official>b { font-size:12px; font-weight:500; }
 .film-canister-official>small { font-size:6px; letter-spacing:1px; }
+
+/* Maker colours: a small SD card in each maker's colours (the LUT is a file for the camera). */
+.maker-card {
+  position:relative; width:34px; height:46px; flex-shrink:0; display:flex; flex-direction:column; align-items:stretch;
+  border-radius:3px; background:linear-gradient(160deg,#3a3c42,#26272c); font-family:var(--mono);
+  clip-path:polygon(0 0,70% 0,100% 17%,100% 100%,0 100%);
+}
+.maker-card::before {
+  content:''; position:absolute; top:2px; left:4px; width:17px; height:6px;
+  background:repeating-linear-gradient(90deg,#c9a85a 0 2px,transparent 2px 4px); opacity:.85;
+}
+.maker-label {
+  margin:10px 3px 0; height:21px; display:grid; place-items:center; border-radius:2px;
+  background:var(--maker-bg); color:var(--maker-fg); font:var(--maker-font); letter-spacing:var(--maker-track,0); white-space:nowrap; overflow:hidden;
+}
+.maker-card>b { margin-top:auto; padding-bottom:4px; text-align:center; font-size:8px; font-weight:500; letter-spacing:1px; color:#9a9ca4; }
+.maker-fuji  { --maker-bg:linear-gradient(180deg,#14a05a,#0b7d45); --maker-fg:#fff; --maker-font:700 5px/1 var(--sans,system-ui); --maker-track:0; }
+.maker-nikon { --maker-bg:#ffd400; --maker-fg:#111; --maker-font:italic 800 9.5px/1 var(--sans,system-ui); --maker-track:-.3px; }
+.maker-sony  { --maker-bg:linear-gradient(180deg,#e9eaec,#b9bcc2); --maker-fg:#111; --maker-font:700 7.5px/1 Georgia,'Times New Roman',serif; --maker-track:.8px; }
+.maker-ricoh { --maker-bg:#111; --maker-fg:#e8202f; --maker-font:800 7px/1 var(--sans,system-ui); --maker-track:.6px; box-shadow:inset 0 0 0 1px #e8202f55; }
+.film-option.selected .maker-card, .film-option:hover .maker-card { background:linear-gradient(160deg,#45484f,#2c2d33); }

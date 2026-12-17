@@ -12,6 +12,7 @@ import { verifyGallery } from './verify-gallery.mjs';
 import { verifySuppliedFuji } from './verify-supplied-fuji.mjs';
 import { verifySplit, verifySlim } from './verify-split.mjs';
 import { validateUpdateManifest, hostedReleaseFiles, APP_UPDATE_TARGET } from './app-update.mjs';
+import { assertFreeSample } from './verify-gallery.mjs';
 
 export const MAX_FILES = 20_000;
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -43,7 +44,8 @@ export async function verifyCloudflare(rootDir = 'dist-cloudflare', sourceDir = 
   assert.equal(catalog.combinations.filter(combo => combo.processMode === 'official_direct' || combo.processMode === 'official_print').length, 0);
   assert.equal(catalog.suppliedFuji?.looks.length, 9, 'The nine supplied FUJIFILM STD looks must remain available');
   assert(catalog.combinations.every(combo => combo.processMode !== 'reference_interpretation' && !combo.id.endsWith('__reference')));
-  assert(catalog.samples.every(sample => ['camera-std', 'synthetic-srgb'].includes(sample.inputKind) && sample.source === null), 'Only user photos and the synthetic chart belong in the public build');
+  assert(catalog.samples.every(sample => ['camera-std', 'synthetic-srgb'].includes(sample.inputKind) && (sample.source === null || sample.id.startsWith('free_'))), 'Only user photos, licensed free LUMIX samples and the synthetic chart belong in the public build');
+  for (const sample of catalog.samples.filter(sample => sample.id.startsWith('free_'))) assertFreeSample(sample);
 
   const files = new Map();
   async function walk(directory) {

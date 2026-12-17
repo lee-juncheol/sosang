@@ -60,7 +60,9 @@ TARGET_CHROMA = {'kodak_vision3_200t': 10.0, 'kodak_vision3_500t': 10.0,
                  'kodak_portra_160': 2.0, 'kodak_vision3_50d': 2.0, 'kodak_vision3_250d': 2.0,
                  # 2026-11-30 datasheet drafts follow their Vision3 / upstream siblings.
                  'kodak_vision2_100t': 10.0, 'kodak_vision2_200t': 10.0,
-                 'kodak_vision2_expression_500t': 10.0, 'kodak_exr_200t': 10.0, 'kodak_vision2_250d': 2.0}
+                 'kodak_vision2_expression_500t': 10.0, 'kodak_exr_200t': 10.0, 'kodak_vision2_250d': 2.0,
+                 # LOCAL ONLY (2026-11-30, not for release): ORWO XT 320 draft, tungsten cine rule.
+                 'orwo_xt_320': 10.0}
 MIN_AMOUNT = 0.2
 # Editorial cast direction (CIELAB hue, degrees) for films whose database
 # direction is the opposite of their known look (database hue in brackets):
@@ -76,7 +78,9 @@ TARGET_HUE = {'fujifilm_c200': 180.0, 'fujifilm_xtra_400': 160.0,
               # Derived from sheet-vs-sheet filter data (artifacts/films/cast_root), not a remembered look.
               'agfaphoto_vista_200': 61.7,
               # Daylight cine category rule (REVIEW-2026-11-30 section 7): mean data direction of VISION3 50D/250D.
-              'kodak_vision2_250d': 210.0}
+              'kodak_vision2_250d': 210.0,
+              # LOCAL ONLY (2026-11-30, not for release): ORWO XT 320 draft, tungsten cine rule.
+              'orwo_xt_320': 215.0}
 DIRECTION_POLICY_DATA = 'film-data'
 DIRECTION_POLICY_HUE = 'editorial-hue'
 HUE_FORMULA = 'appliedCC = filmCC + hueShiftCC'

@@ -44,7 +44,7 @@ def prepare():
             if sha256(source) != sample['preparedSha256']:
                 raise ValueError(f"Prepared sample hash mismatch: {sample['id']}")
             metadata = sample['cameraMetadata']
-            if metadata['PhotoStyle'] != 'Standard or Custom' or metadata['LUT1Opacity'] != 0 or metadata['LUT2Opacity'] != 0:
+            if metadata['PhotoStyle'] != 'Standard or Custom' or metadata.get('LUT1Opacity', 0) != 0 or metadata.get('LUT2Opacity', 0) != 0:
                 raise ValueError('Sample must be Standard with both camera LUTs disabled')
             shutil.copyfile(source, destination)
             if sample.get('thumbnailPath'):

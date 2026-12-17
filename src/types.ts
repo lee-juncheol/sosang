@@ -74,6 +74,8 @@ export interface SuppliedFuji { methodId: 'supplied-fuji-std-v1'; cameraId: stri
 export interface NikonRecipes { methodId: 'nikon-recipe-std-v1'; cameraId: string; looks: SuppliedFujiLook[]; source: string; repository?: string; notice?: string }
 /** Sony Creative Looks fitted to Imaging Edge renders, as LUMIX Standard LUTs. */
 export interface SonyLooks { methodId: 'sony-creative-look-std-v1'; cameraId: string; looks: SuppliedFujiLook[]; notice?: string }
+/** RICOH GR Image Controls (default settings) as LUMIX Standard LUTs. */
+export interface RicohLooks { methodId: 'ricoh-image-control-std-v1'; cameraId: string; looks: SuppliedFujiLook[]; notice?: string }
 export interface Catalog {
   schemaVersion: number; engineCommit: string; engineVersion: string; adapter: string;
   films: Stock[]; papers: Stock[]; samples: Sample[]; combinations: Combination[];
@@ -84,6 +86,7 @@ export interface Catalog {
   suppliedFuji?: SuppliedFuji
   nikonRecipes?: NikonRecipes
   sonyLooks?: SonyLooks
+  ricohLooks?: RicohLooks
   filmCast?: { method: 'spektrafilm-print-reference-blend-v1'; amountPolicy: 'chroma-target'; minAmount: number; targetChroma: Record<string, number>; targetHue?: Record<string, number>; referenceFilm: string; variants: number; skipped: { id: string; reason: string }[]; limitations: string[] }
   labAim?: { method: 'film-lab-lab-aim-v1'; experimental: true; visualAim: number; variants: number; limitations: string[]
     papers: Record<string, { statusA: number[]; source: string }> }

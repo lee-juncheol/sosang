@@ -70,6 +70,24 @@ export function inspectWebp(bytes) {
 // the pairing it was actually shot with.
 export const recommendedAtCapture = { kodak_gold_200: 'kodak_portra_endura' };
 
+// Freely licensed LUMIX Standard photographs from other people: camera-rendered JPEGs
+// (original, the host's resized copy of a verified original, or the RW2's embedded JPEG).
+const FREE_MODELS = { 'DC-S1M2': 'S1II', 'DC-S1RM2': 'S1RII', 'DC-S5M2': 'S5II', 'DC-S5M2X': 'S5IIX', 'DC-G9M2': 'G9II', 'DC-GH6': 'GH6', 'DC-GH7': 'GH7', 'DC-S9': 'S9', 'DC-S1M2ES': 'S1IIE' };
+const FREE_HOSTS = { 'commons.wikimedia.org': /^\/wiki\/File:[^/]+$/, 'raw.pixls.us': /^\/data\/Panasonic\/DC-[A-Z0-9]+\/[^/]+\.RW2$/, 'discuss.pixls.us': /^\/t\/\d+$/ };
+const FREE_LICENSES = ['CC0', 'CC BY 4.0', 'CC BY-SA 4.0'];
+export function assertFreeSample(sample) {
+  assert.match(sample.id, /^free_[a-z0-9_]{3,40}$/);
+  const url = new URL(sample.source);
+  assert.equal(url.protocol, 'https:');
+  assert.match(url.pathname, FREE_HOSTS[url.hostname] ?? /^$/, 'Free sample must link to its licensed source page');
+  assert(['camera-jpeg', 'camera-jpeg-thumbnail', 'raw-embedded-jpeg'].includes(sample.sourceKind));
+  assert(FREE_LICENSES.some(license => sample.license.startsWith(license + ' (')), 'Free sample needs an accepted licence');
+  assert(sample.credit.includes(sample.license.split(' (')[0]) && sample.creditEn.includes(sample.license.split(' (')[0]), 'Credit must name the licence');
+  assert.equal(FREE_MODELS[sample.cameraMetadata.Model], sample.cameraId, 'Free sample camera does not match its EXIF model');
+  assert.match(sample.cameraMetadata.Software, /^Ver\.\d/, 'Free sample must be rendered by camera firmware');
+  assert.match(sample.sourceFilename, /^[^/\\]+\.(jpe?g|rw2)$/i);
+}
+
 export function assertPhotoContract(gallery, catalog) {
   assert.equal(gallery.schemaVersion, 1);
   assert.equal(gallery.source, 'user-provided');
@@ -112,9 +130,13 @@ export function assertPhotoContract(gallery, catalog) {
     assert(!sampleIds.has(sample.id), 'Duplicate Standard sample'); sampleIds.add(sample.id);
     assert(!filenames.has(sample.sourceFilename), 'Already graded gallery photo reused as a Standard sample');
     assert(!sampleNames.has(sample.sourceFilename), 'Duplicate Standard sample source'); sampleNames.add(sample.sourceFilename);
-    assert.equal(sample.source, null); assert.equal(sample.previewLut, 'std');
-    assert.equal(sample.cameraId, 'S1II');
-    assert.equal(sample.cameraMetadata.Model, 'DC-S1M2');
+    assert.equal(sample.previewLut, 'std');
+    if (sample.id.startsWith('free_')) assertFreeSample(sample);
+    else {
+      assert.equal(sample.source, null);
+      assert.equal(sample.cameraId, 'S1II');
+      assert.equal(sample.cameraMetadata.Model, 'DC-S1M2');
+    }
     assert.equal(sample.cameraMetadata.PhotoStyle, 'Standard or Custom');
     assert.equal(sample.cameraMetadata.LUT1Opacity, 0, 'Standard sample already has a LUT applied');
     assert.equal(sample.cameraMetadata.LUT2Opacity, 0, 'Standard sample already has a second LUT applied');
@@ -125,7 +147,7 @@ export function assertPhotoContract(gallery, catalog) {
   assert(catalog.samples.every(sample => ['camera-std', 'synthetic-srgb'].includes(sample.inputKind)), 'Retired external sample remains');
   assert.equal(catalog.samples.filter(sample => sample.inputKind === 'synthetic-srgb').length, 1, 'Keep one synthetic diagnostic chart');
   assert.equal(gallery.counts.photos, gallery.items.length);
-  assert.equal(gallery.counts.standardSamples, samples.length);
+  assert.equal(gallery.counts.standardSamples, samples.filter(sample => !sample.id.startsWith('free_')).length);
   assert.equal(gallery.counts.films, new Set(gallery.items.map(item => item.filmId)).size);
 }
 

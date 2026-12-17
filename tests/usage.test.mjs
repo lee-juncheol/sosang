@@ -70,3 +70,22 @@ test('the rate limit and a missing database stop a report before it is stored', 
   assert.equal((await send(good, { env: {} })).status, 503);
   assert.equal((await send('{bad', {})).status, 400);
 });
+
+test('a private preview version never writes statistics or sends inquiries', async () => {
+  const { isPreviewHost } = await import('../server/worker.mjs');
+  assert.equal(isPreviewHost('t1a2b3c4d5e6-sosang.someone.workers.dev'), true);
+  assert.equal(isPreviewHost('sosang.someone.workers.dev'), false);
+  assert.equal(isPreviewHost('sosang.app'), false);
+  for (const path of ['/api/usage', '/api/download', '/api/contact']) {
+    const env = { USAGE: database(), CONTACT: { put() { throw new Error('preview must not store'); } } };
+    const response = await worker.fetch(new Request('https://t1a2b3c4d5e6-sosang.someone.workers.dev' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://t1a2b3c4d5e6-sosang.someone.workers.dev' }, body: JSON.stringify(good),
+    }), env, { waitUntil() {} });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+    assert.equal(env.USAGE.statements.length, 0);
+  }
+  const env = { USAGE: database() };
+  assert.equal((await send(good, { env })).status, 200);
+  assert(env.USAGE.statements.some(s => s.sql.startsWith('INSERT')), 'production still records');
+});

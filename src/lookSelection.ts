@@ -13,6 +13,13 @@ export function selectStdAsset(combo: Combination | undefined, cameraId: string)
   return combo?.stdMethod === STD_METHOD ? combo.stdByCamera?.[cameraId]?.std : undefined
 }
 
+/** Preview: a supplied look is one file shared by every LUMIX body, so samples from any
+ *  supported camera use it. Downloads still go through selectStdAsset/selectDownloadAsset. */
+export function selectPreviewStdAsset(combo: Combination | undefined, cameraId: string) {
+  if (combo?.stdMethod === 'supplied-fuji-std-v1') return cameraId === UNSUPPORTED_L10 ? undefined : combo.suppliedStd?.asset
+  return selectStdAsset(combo, cameraId)
+}
+
 export function selectDownloadAsset(combo: Combination | undefined, format: 'std' | 'vlog' | 'zip', cameraId: string) {
   if (combo?.status !== 'ready') return undefined
   if (combo.stdMethod === 'supplied-fuji-std-v1') return format === 'std' ? selectStdAsset(combo, cameraId) : undefined
