@@ -102,6 +102,9 @@ impl Reason {
 pub enum Error {
     /// The bytes are not a settings blob this crate understands (or not one it can write).
     Format(Reason, String),
+    /// Like [`Error::Format`] for a blob whose LUT records or title table were not found, with
+    /// [`layout_shape`] of the blob: sizes and small header words only, no names or LUT data.
+    Layout { reason: Reason, detail: String, shape: String },
     UnsupportedModel(String),
     Checksum { stored: u8, expected: u8 },
     Cube(String),
@@ -118,10 +121,28 @@ pub enum Error {
     Reordered(String),
 }
 
+impl Error {
+    /// The check a settings blob failed, for [`Error::Format`] and [`Error::Layout`].
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Error::Format(r, _) | Error::Layout { reason: r, .. } => Some(*r),
+            _ => None,
+        }
+    }
+
+    /// [`layout_shape`] of a blob whose layout was not found.
+    pub fn shape(&self) -> Option<&str> {
+        match self {
+            Error::Layout { shape, .. } => Some(shape),
+            _ => None,
+        }
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Format(_, m) => write!(f, "unrecognised settings data: {m}"),
+            Error::Format(_, m) | Error::Layout { detail: m, .. } => write!(f, "unrecognised settings data: {m}"),
             Error::UnsupportedModel(m) => write!(f, "camera model {m} is not supported yet"),
             Error::Checksum { stored, expected } => write!(f, "settings checksum mismatch (stored {stored:#04x}, expected {expected:#04x})"),
             Error::Cube(m) => write!(f, "cannot use this .cube file: {m}"),
@@ -259,6 +280,89 @@ fn items_where(b: &[u8], check: impl Fn(usize, usize) -> bool) -> Vec<usize> {
         .collect()
 }
 
+/// Item numbers looked at by [`layout_shape`]: around the title items of every body read so far.
+const SHAPE_ITEM_IDS: std::ops::RangeInclusive<u16> = 0x02F0..=0x02FF;
+
+/// Numbers describing where a blob keeps its LUT records and title table, sent with a failed
+/// read so a body with an unknown layout can be understood without its data. Holds only counts,
+/// item numbers, lengths and header words below 0x10000 (anything larger is "x"); never names,
+/// LUT values or the serial.
+///
+/// `n41.l1.051f.0` LUT records per item, LUT-looking items, and the first one's id and index;
+/// `p0.41.776.h2f4.0.31832.10.31816` a run of entry numbers (first number, how many, byte step)
+/// and the 16 bytes before it read as an item header (id, index, length, two payload words);
+/// `i2f4.0.31832` item headers numbered 0x2F0-0x2FF holding at least one title entry's bytes.
+pub fn layout_shape(b: &[u8]) -> String {
+    let record_len = 4 + LUT_RECORD_LEN as usize;
+    let small = |v: u32| if v < 0x10000 { v.to_string() } else { "x".to_string() };
+    let luts = items_where(b, |p, len| {
+        len > 4 + record_len && u32_at(b, p + 4) == LUT_RECORD_LEN && matches!((len - 4) % record_len, 0 | 8)
+    });
+    let mut parts = Vec::new();
+    match luts.first() {
+        Some(&l) => parts.push(format!(
+            "n{}.l{}.{:x}.{}",
+            (u32_at(b, l - 4) as usize - 4) / record_len,
+            luts.len(),
+            u16_at(b, l - 8),
+            u16_at(b, l - 6)
+        )),
+        None => parts.push("n-".to_string()),
+    }
+    let inside = |o: usize| luts.iter().any(|&l| o + 8 > l && o < l + u32_at(b, l - 4) as usize);
+    let at = |v: u8| -> Vec<usize> {
+        (0..b.len().saturating_sub(1)).filter(|&o| b[o] == v && b[o + 1] == 0 && !inside(o)).collect()
+    };
+    let (ones, twos) = (at(1), at(2));
+    let mut runs = Vec::new();
+    for &r in &ones {
+        let lo = twos.partition_point(|&t| t < r + 512);
+        for &t in twos[lo..].iter().take_while(|&&t| t <= r + TITLE_STRIDE + MAX_EXTRA) {
+            let step = t - r;
+            let mut count = 2;
+            while r + count * step + 2 <= b.len() && u16_at(b, r + count * step) as usize == count + 1 {
+                count += 1;
+            }
+            let (first, q) = if r >= step && u16_at(b, r - step) == 0 { (0, r - step) } else { (1, r) };
+            let count = count + usize::from(first == 0);
+            if count >= 8 {
+                runs.push((count, step, first, q));
+            }
+        }
+    }
+    runs.sort_by(|a, b| b.0.cmp(&a.0).then(a.3.cmp(&b.3)));
+    if runs.is_empty() {
+        parts.push("p-".to_string());
+    }
+    for &(count, step, first, q) in runs.iter().take(2) {
+        let header = if q >= 16 {
+            format!(
+                "h{:x}.{}.{}.{}.{}",
+                u16_at(b, q - 16),
+                u16_at(b, q - 14),
+                small(u32_at(b, q - 12)),
+                small(u32_at(b, q - 8)),
+                small(u32_at(b, q - 4))
+            )
+        } else {
+            "h-".to_string()
+        };
+        parts.push(format!("p{first}.{count}.{step}.{header}"));
+    }
+    let mut items = 0;
+    for o in 0x40..b.len().saturating_sub(8) {
+        let (id, seq, len) = (u16_at(b, o), u16_at(b, o + 2), u32_at(b, o + 4) as usize);
+        if SHAPE_ITEM_IDS.contains(&id) && seq < 4 && (TITLE_STRIDE..=0x100000).contains(&len) && o + 8 + len < b.len() && !inside(o) {
+            parts.push(format!("i{id:x}.{seq}.{len}"));
+            items += 1;
+            if items == 8 {
+                break;
+            }
+        }
+    }
+    parts.join("_")
+}
+
 /// Longest per-entry block accepted after the 776-byte title entries when the title table is
 /// found by its shape (the L10 has 192).
 const MAX_EXTRA: usize = 4096;
@@ -295,6 +399,16 @@ impl SettingsBlob {
         // laid out as on the S1II. Their menu-selection items were not found.
         // Bodies whose items are numbered otherwise (DC-S9 fw 2.0 failed here, 2026-12-14) are
         // found by the items' shape instead, see `items_by_shape`.
+        let layout = Self::find_layout(&bytes).map_err(|e| match e {
+            Error::Format(reason, detail) => Error::Layout { reason, detail, shape: layout_shape(&bytes) },
+            other => other,
+        })?;
+        let selected_at = Self::find_selected(&bytes);
+        Ok(Self { bytes, layout, model, selected_at })
+    }
+
+    /// Where the title table and the LUT records are, checked against each other.
+    fn find_layout(bytes: &[u8]) -> Result<Layout, Error> {
         let record_len = 4 + LUT_RECORD_LEN as usize;
         let known = first_item(&bytes, &[(ITEM_LUTS, 0x0C), (ITEM_LUTS + 1, 0)], |p, len| {
             len > 4 + 4 + LUT_RECORD_LEN as usize && u32_at(&bytes, p + 4) == LUT_RECORD_LEN
@@ -310,7 +424,7 @@ impl SettingsBlob {
         });
         let (t, l) = match known {
             Some(items) => items,
-            None => Self::items_by_shape(&bytes)?,
+            None => Self::items_by_shape(bytes)?,
         };
         let title_bytes = u32_at(&bytes, t + 4) as usize;
         let llen = u32_at(&bytes, l - 4) as usize;
@@ -327,8 +441,7 @@ impl SettingsBlob {
         if title_bytes < title_count * TITLE_STRIDE {
             return Err(Error::Format(Reason::Count, format!("{} titles but {record_count} LUT records", title_bytes / TITLE_STRIDE)));
         }
-        let selected_at = Self::find_selected(&bytes);
-        Ok(Self { bytes, layout, model, selected_at })
+        Ok(layout)
     }
 
     /// Find the LUT records and the title table by their shape, whatever their item numbers and

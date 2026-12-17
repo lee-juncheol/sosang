@@ -579,12 +579,18 @@ fn renumbered_items_are_found_by_their_shape() {
         let first = t + 16;
         broken[first + 3 * 776..first + 3 * 776 + 4].copy_from_slice(&9u32.to_le_bytes());
         reseal(&mut broken);
-        assert!(matches!(SettingsBlob::parse(broken), Err(Error::Format(Reason::NoTitles, _))), "{model}");
+        let err = SettingsBlob::parse(broken).unwrap_err();
+        assert_eq!(err.reason(), Some(Reason::NoTitles), "{model}");
+        assert!(matches!(err, Error::Layout { .. }), "{model}");
+        let shape = err.shape().unwrap();
+        assert!(shape.starts_with("n41.l1.611.0_") && !shape.contains("p0.41.776."), "{model}: {shape}");
         // Nor are LUT records of another length.
         let mut broken = moved.clone();
         broken[l + 12..l + 16].copy_from_slice(&0x34A4Du32.to_le_bytes());
         reseal(&mut broken);
-        assert!(matches!(SettingsBlob::parse(broken), Err(Error::Format(Reason::NoLuts, _))), "{model}");
+        let err = SettingsBlob::parse(broken).unwrap_err();
+        assert_eq!(err.reason(), Some(Reason::NoLuts), "{model}");
+        assert!(err.shape().unwrap().starts_with("n-_p0.41.776.h301.0."), "{model}: {}", err.shape().unwrap());
     }
 }
 
@@ -615,5 +621,28 @@ fn title_tables_of_an_unknown_size_are_read_but_not_written() {
         let refused = s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false);
         assert!(matches!(refused, Err(Error::Format(Reason::ReadOnly, _))), "{model}");
         assert!(matches!(s.without_lut(2), Err(Error::Format(Reason::ReadOnly, _))), "{model}");
+    }
+}
+
+/// The numbers sent with a failed read find the title table of every body at hand by its run of
+/// entry numbers, and hold nothing but counts, item numbers, lengths and small header words.
+#[test]
+fn layout_shape_finds_the_title_table_and_holds_only_numbers() {
+    for (model, b) in bodies() {
+        let shape = lumix_lut::layout_shape(&b);
+        let (t, l) = title_and_lut_headers(&b);
+        let id = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let expect = format!(
+            "n41.l1.{:x}.0_p0.41.776.h{:x}.0.{}.{}.{}",
+            id(l),
+            id(t),
+            u32_at(&b, t + 4),
+            u32_at(&b, t + 8),
+            u32_at(&b, t + 12)
+        );
+        assert!(shape.starts_with(&expect), "{model}: {shape} (expected {expect})");
+        assert!(shape.len() <= 200, "{model}: {shape}");
+        assert!(shape.bytes().all(|c| c.is_ascii_digit() || b"abcdefhilnpx._-".contains(&c)), "{model}: {shape}");
+        println!("{model}: {shape}");
     }
 }

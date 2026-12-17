@@ -112,20 +112,22 @@ export function usageSupport(camera: Pick<CameraStatus, 'writeSupported' | 'writ
 }
 
 /** The report for one camera call, or null for calls that are not reported. */
-export function usageReport(cmd: string, result: string, ms: number, camera: CameraStatus | null, version: string, os: string | undefined, seen: CameraSeen | null = null, reason: LayoutReason | null = null) {
+/** Layout numbers from lumix_lut::layout_shape: digits, a few letters and separators only. */
+const SHAPE = /^[0-9a-fhilnpx._-]{1,200}$/
+export function usageReport(cmd: string, result: string, ms: number, camera: CameraStatus | null, version: string, os: string | undefined, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null) {
   const event = USAGE_EVENTS[cmd]
   if (!event) return null
-  return { event, model: camera?.model ?? '', firmware: camera?.firmware ?? '', support: camera ? usageSupport(camera) : '', result, ms: Math.round(ms), version, ...(os ? { os } : {}), ...(seen ? { seen } : {}), ...(reason ? { reason } : {}) }
+  return { event, model: camera?.model ?? '', firmware: camera?.firmware ?? '', support: camera ? usageSupport(camera) : '', result, ms: Math.round(ms), version, ...(os ? { os } : {}), ...(seen ? { seen } : {}), ...(reason ? { reason } : {}), ...(shape && SHAPE.test(shape) ? { shape } : {}) }
 }
 
 let appVersion: Promise<string> | null = null
-async function reportUsage(cmd: string, result: string, ms: number, camera: CameraStatus | null, seen: CameraSeen | null = null, reason: LayoutReason | null = null) {
+async function reportUsage(cmd: string, result: string, ms: number, camera: CameraStatus | null, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null) {
   try {
     appVersion ??= import('@tauri-apps/api/app').then(m => m.getVersion())
-    const report = usageReport(cmd, result, ms, camera, await appVersion, typeof navigator === 'object' ? osName(navigator.userAgent) : undefined, seen, reason)
+    const report = usageReport(cmd, result, ms, camera, await appVersion, typeof navigator === 'object' ? osName(navigator.userAgent) : undefined, seen, reason, shape)
     if (!report) return
     const today = new Date().toISOString().slice(0, 10)
-    const key = [report.event, report.model, report.firmware, report.support, report.result, report.seen ?? '', report.reason ?? '', report.version].join('|')
+    const key = [report.event, report.model, report.firmware, report.support, report.result, report.seen ?? '', report.reason ?? '', report.shape ?? '', report.version].join('|')
     let sent: Record<string, string> = {}
     try { sent = JSON.parse(localStorage.getItem(USAGE_SENT_KEY) || '{}') } catch { /* start over */ }
     if (sent[key] === today) return
@@ -148,13 +150,13 @@ async function cameraCall<T>(cmd: string, args?: Record<string, unknown>): Promi
     void reportUsage(cmd, 'ok', performance.now() - started, lastCamera)
     return value
   } catch (e) {
-    const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus; seen?: CameraSeen; reason?: LayoutReason } | string
+    const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus; seen?: CameraSeen; reason?: LayoutReason; shape?: string } | string
     const error = typeof err === 'object' && err && err.code ? new CameraError(err.code, err.message || err.code, err.seen ?? null, err.reason ?? null) : new CameraError('internal', String(typeof err === 'object' ? err?.message : err))
     // A call that failed after the camera opened still names the body, so the report does too.
     // One that failed before (no camera found) names none: an earlier camera may be gone.
     const opened = typeof err === 'object' && err?.camera?.model ? err.camera : null
     if (opened) remember(opened)
-    if (error.code !== 'busy') void reportUsage(cmd, error.code, performance.now() - started, opened, error.seen, error.reason)
+    if (error.code !== 'busy') void reportUsage(cmd, error.code, performance.now() - started, opened, error.seen, error.reason, typeof err === 'object' && typeof err?.shape === 'string' ? err.shape : null)
     throw error
   }
 }

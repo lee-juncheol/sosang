@@ -74,11 +74,15 @@ pub struct CommandError {
     /// a fixed word with no camera data in it.
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<&'static str>,
+    /// For `unknown_layout` when the LUT records or title table were not found: numbers describing
+    /// the settings data's layout ([`lumix_lut::layout_shape`]); no names, LUT values or serial.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape: Option<String>,
 }
 
 impl CommandError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        CommandError { code, message: message.into(), camera: None, seen: None, reason: None }
+        CommandError { code, message: message.into(), camera: None, seen: None, reason: None, shape: None }
     }
 
     fn with_camera(mut self, camera: CameraStatus) -> Self {
@@ -105,7 +109,7 @@ impl From<PtpError> for CommandError {
             PtpError::Session(_) => "session",
             PtpError::NotVerified { .. } => "not_verified",
             PtpError::Settings(lumix_lut::Error::UnsupportedModel(_)) => "unsupported_model",
-            PtpError::Settings(lumix_lut::Error::Format(..)) => "unknown_layout",
+            PtpError::Settings(lumix_lut::Error::Format(..) | lumix_lut::Error::Layout { .. }) => "unknown_layout",
             PtpError::Settings(lumix_lut::Error::Cube(_) | lumix_lut::Error::UnsupportedPhotoStyle(_)) => "bad_cube",
             PtpError::Settings(lumix_lut::Error::InvalidName(_)) => "bad_name",
             PtpError::Settings(lumix_lut::Error::Slot(_)) => "bad_slot",
@@ -121,11 +125,11 @@ impl From<PtpError> for CommandError {
             PtpError::NoCamera(seen) => Some(seen.as_str()),
             _ => None,
         };
-        let reason = match &e {
-            PtpError::Settings(lumix_lut::Error::Format(reason, _)) => Some(reason.as_str()),
-            _ => None,
+        let (reason, shape) = match &e {
+            PtpError::Settings(s) => (s.reason().map(|r| r.as_str()), s.shape().map(str::to_string)),
+            _ => (None, None),
         };
-        CommandError { seen, reason, ..CommandError::new(code, e.to_string()) }
+        CommandError { seen, reason, shape, ..CommandError::new(code, e.to_string()) }
     }
 }
 
@@ -531,9 +535,13 @@ mod tests {
         let json = serde_json::to_value(&error).unwrap();
         assert_eq!(json["code"], "unknown_layout");
         assert_eq!(json["reason"], "no_titles");
+        assert!(json.get("shape").is_none());
         assert_eq!(json["camera"]["model"], "DC-S5M2");
         assert_eq!(json["camera"]["firmware"], "3.2");
         assert!(json["camera"].get("serial").is_none());
+        let layout = lumix_lut::Error::Layout { reason: lumix_lut::Reason::NoTitles, detail: "titles".into(), shape: "n41.l1.51f.0_p-".into() };
+        let json = serde_json::to_value(CommandError::from(layout)).unwrap();
+        assert_eq!((json["code"].as_str(), json["reason"].as_str(), json["shape"].as_str()), (Some("unknown_layout"), Some("no_titles"), Some("n41.l1.51f.0_p-")));
         let plain = serde_json::to_value(CommandError::new("no_camera", "none")).unwrap();
         assert!(plain.get("camera").is_none());
         assert!(plain.get("seen").is_none());
