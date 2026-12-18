@@ -596,10 +596,11 @@ fn renumbered_items_are_found_by_their_shape() {
 
 /// DC-S9 firmware 2.0 and 2.1 sent the same layout numbers on 2026-12-17: the S9 items, with
 /// 4 more bytes in front of each title entry (780 apart) and a 192-byte block per entry as on
-/// the L10. Rebuilt from the firmware 1.4 card file, the layout gives exactly those numbers,
-/// and its LUTs are listed but nothing is written.
+/// the L10. Rebuilt from the firmware 1.4 card file, the layout gives exactly those numbers.
+/// Its LUTs are listed and new ones can be added, leaving the 4 bytes as they were; deleting
+/// stays off.
 #[test]
-fn s9_firmware_2_title_entries_are_read_but_not_written() {
+fn s9_firmware_2_takes_new_luts_but_keeps_the_leading_bytes() {
     let Some(file) = fixture("s9_ewen_v14_pal.dat") else { return };
     let before = SettingsBlob::from_card_file(&file).unwrap();
     let b = before.as_bytes().to_vec();
@@ -608,10 +609,14 @@ fn s9_firmware_2_title_entries_are_read_but_not_written() {
     assert_eq!(arr, 41 * 776);
     let mut out = b[..p + 8].to_vec();
     for k in 0..41 {
-        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&[1, 0, if k == 0 { 0 } else { 0x60 + k as u8 }, 0]);
         out.extend_from_slice(&b[p + 8 + k * 776..p + 8 + (k + 1) * 776]);
     }
-    out.extend(std::iter::repeat_n(0u8, 41 * 192));
+    for k in 0..41 {
+        let mut block = [0u8; 192];
+        block[188] = u8::from(k % 2 == 0);
+        out.extend_from_slice(&block);
+    }
     out.extend_from_slice(&b[p + 8 + arr..]);
     let item_len = u32_at(&b, t + 4) as usize + 41 * (4 + 192);
     out[t + 4..t + 8].copy_from_slice(&(item_len as u32).to_le_bytes());
@@ -622,14 +627,59 @@ fn s9_firmware_2_title_entries_are_read_but_not_written() {
     reseal(&mut out);
     assert_eq!(lumix_lut::layout_shape(&out), "n41.l1.520.0_p0.41.780.h9bbc.0.0.39852.1_i2f5.0.39868");
 
-    let s = SettingsBlob::parse(out).unwrap();
+    let s = SettingsBlob::parse(out.clone()).unwrap();
     assert_eq!(s.entries(), before.entries());
     assert!((2..11).all(|k| s.lut(k) == before.lut(k)));
-    assert!(!s.writable());
-    assert_eq!(s.shown(2), None);
+    assert!(!s.writable() && s.addable());
+    assert_eq!((0..4).map(|k| s.shown(k)).collect::<Vec<_>>(), [Some(true), Some(false), Some(true), Some(false)]);
+    let lead = |b: &[u8]| (0..41).map(|k| b[p + 8 + k * 780..p + 12 + k * 780].to_vec()).collect::<Vec<_>>();
+
     let slot = s.free_slots()[0];
-    assert!(matches!(s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false), Err(Error::Format(Reason::ReadOnly, _))));
+    assert_eq!(slot % 2, 1);
+    let added = s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false).unwrap();
+    assert_eq!(added.entries()[slot].name, "TEST01");
+    assert!(added.entries()[slot].in_use);
+    assert_eq!(added.lut(slot), Some(test01()));
+    assert_eq!(added.shown(slot), Some(true));
+    assert_eq!(added.entries()[..slot], s.entries()[..slot]);
+    assert_eq!(lead(added.as_bytes()), lead(&out));
+    let changed = added.as_bytes().iter().zip(&out).filter(|(a, b)| a != b).count();
+    assert!(changed > 0);
+
     assert!(matches!(s.without_lut(2), Err(Error::Format(Reason::ReadOnly, _))));
+    assert!(matches!(s.rearranged(&(0..41).map(Some).collect::<Vec<_>>()), Err(Error::Format(Reason::ReadOnly, _))));
+}
+
+/// A card file from a DC-S9 on firmware 2.x shared on Reddit (2026-12-18), all 41 entries used,
+/// many moved in the camera menu: it gives the same layout numbers, every LUT is listed and
+/// shown, and a LUT replaced in an entry that renders its own record keeps the leading bytes.
+#[test]
+fn s9_firmware_2_card_file_lists_every_lut() {
+    let Some(file) = fixture("s9_fw2x_reddit_camset01.dat") else { return };
+    let s = SettingsBlob::from_card_file(&file).unwrap();
+    assert_eq!(s.model(), "DC-S9");
+    assert_eq!(lumix_lut::layout_shape(s.as_bytes()), "n41.l1.520.0_p0.41.780.h9bbc.0.0.39852.1_i2f5.0.39868");
+    let entries = s.entries();
+    assert!(entries.iter().all(|e| e.in_use));
+    assert_eq!(entries[..2].iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Vlog_709", "ARRI 709"]);
+    assert!((1..41).all(|k| s.lut(k).is_some()));
+    assert!((0..41).all(|k| s.shown(k) == Some(true)));
+    assert!(!s.writable() && s.addable());
+    assert!(s.free_slots().is_empty());
+
+    let shared = s.shared_records();
+    let k = (2..41).find(|k| !shared.contains(k) && !s.camera_reordered().contains(k)).unwrap();
+    let out = s.with_lut(k, "TEST01", BaseStyle::Standard, &test01(), true).unwrap();
+    let back = SettingsBlob::from_card_file(out.card_file_bytes()).unwrap();
+    assert_eq!(back.entries()[k].name, "TEST01");
+    assert_eq!(back.lut(k), Some(test01()));
+    let others = |x: &SettingsBlob| x.entries().into_iter().filter(|e| e.index != k).collect::<Vec<_>>();
+    assert_eq!(others(&back), others(&s));
+    let diff: Vec<usize> = s.as_bytes().iter().zip(back.as_bytes()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
+    let end = back.as_bytes().len() - 1;
+    let (t, r) = (diff[0], *diff.iter().filter(|&&i| i != end).last().unwrap());
+    let outside: Vec<String> = diff.iter().filter(|&&i| !(i == back.as_bytes().len() - 1 || (i >= t && i < t + 776) || i + 0x34A50 > r)).take(8).map(|i| format!("{i:#x}")).collect();
+    assert!(outside.is_empty(), "{t:#x}..{r:#x}: {outside:?} of {}", diff.len());
 }
 
 /// Title entries followed by per-entry data of a size no tested body uses are listed, but

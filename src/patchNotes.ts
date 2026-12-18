@@ -11,6 +11,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-18-1.0.2', date: '2026-12-18', app: '1.0.2', items: {
+    ko: ['LUMIX S9 펌웨어 2.0·2.1에 LUT를 넣을 수 있어요. 그레인 같은 LUT별 설정은 건드리지 않고, 지우기와 순서 바꾸기는 아직 카메라 메뉴나 LUMIX Lab에서 해 주세요.'],
+    en: ['You can now add LUTs to a LUMIX S9 on firmware 2.0 or 2.1. Per-LUT settings such as grain are left as they are; delete or reorder LUTs in the camera menu or LUMIX Lab for now.'] } },
   { id: '2026-12-18-1.0.1', date: '2026-12-18', app: '1.0.1', items: {
     ko: ['LUMIX S9 펌웨어 2.0·2.1에서 LUT 목록을 읽을 수 있게 했어요. 이 펌웨어에 LUT를 쓰는 방법은 아직 확인하지 못해서 목록만 보여 주고 아무것도 쓰지 않아요.',
       '영어 화면에서 필름 변환·제조사 컬러 탭 글자가 칸 밖으로 넘치던 문제를 고쳤어요.',

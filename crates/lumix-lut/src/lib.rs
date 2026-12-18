@@ -29,7 +29,10 @@ const ITEM_LUTS: u16 = 0x051F;
 const TITLE_STRIDE: usize = 776;
 /// DC-S9 firmware 2.0 and 2.1 put 4 more bytes in front of each 776-byte title entry (the
 /// layout numbers they sent on 2026-12-17: 41 entries 780 bytes apart, then a 192-byte block
-/// per entry as on the L10). What those bytes hold is not known, so such bodies are read only.
+/// per entry laid out as on the L10, display switch included; a card file from such a body,
+/// 2026-12-18, agrees). The 4 bytes start with 1 on every used entry; what they hold is not
+/// known, so LUTs are added with those bytes left as they are, and deleting or moving entries
+/// stays off.
 const LONG_TITLE_LEAD: usize = 4;
 const TITLE_HEADER: usize = 8;
 const TITLE_NAME_BYTES: usize = 512;
@@ -214,6 +217,9 @@ struct Layout {
     /// Whether the title table has a size a tested body uses (776 bytes per entry, or 776 + 192
     /// as on the L10). Other sizes are read but never written.
     writable: bool,
+    /// Whether LUTs can be added: on writable tables, and on [`LONG_TITLE_LEAD`] tables with the
+    /// 192-byte blocks, leaving each entry's leading bytes untouched.
+    addable: bool,
 }
 
 /// A validated settings blob (`[prop][len][datalen][data...][checksum]`).
@@ -437,10 +443,10 @@ impl SettingsBlob {
         let llen = u32_at(&bytes, l - 4) as usize;
         let record_count = (llen - 4) / record_len;
         let title_count = record_count;
-        // Where the display switch of a body with longer entries sits is not known yet.
-        let shown = (lead == 0 && title_bytes == title_count * (TITLE_STRIDE + EXTRA_STRIDE)).then(|| t + 8 + title_count * TITLE_STRIDE + EXTRA_SHOWN_AT);
+        let shown = (title_bytes == title_count * (stride + EXTRA_STRIDE)).then(|| t + 8 + title_count * stride + EXTRA_SHOWN_AT);
         let writable = lead == 0 && (title_bytes == title_count * TITLE_STRIDE || shown.is_some());
-        let layout = Layout { titles: t + 8 + lead, stride, title_count, records: l + 4, record_count, shown, writable };
+        let addable = writable || (lead == LONG_TITLE_LEAD && shown.is_some());
+        let layout = Layout { titles: t + 8 + lead, stride, title_count, records: l + 4, record_count, shown, writable, addable };
         for r in 0..record_count {
             if u32_at(&bytes, layout.records + r * record_len) != LUT_RECORD_LEN {
                 return Err(Error::Format(Reason::RecordLength, format!("LUT record {r} has an unexpected length")));
@@ -500,6 +506,12 @@ impl SettingsBlob {
     /// Whether the app can change this blob (see [`Reason::ReadOnly`]).
     pub fn writable(&self) -> bool {
         self.layout.writable
+    }
+
+    /// Whether LUTs can be added to this blob; true wherever [`Self::writable`] is, and on
+    /// bodies whose entries carry leading bytes of unknown meaning (see [`LONG_TITLE_LEAD`]).
+    pub fn addable(&self) -> bool {
+        self.layout.addable
     }
 
     /// Read a settings file the camera saved to its card (`AD_LUMIX/CAMSET/CAMSETnn.DAT`). It
@@ -665,7 +677,9 @@ impl SettingsBlob {
     /// Store several LUTs in one go (one write to the camera). Each is checked as in
     /// [`Self::with_lut`]; if any one is refused, nothing changes.
     pub fn with_luts(&self, luts: &[NewLut<'_>], allow_overwrite: bool) -> Result<SettingsBlob, Error> {
-        self.check_writable()?;
+        if !self.layout.addable {
+            self.check_writable()?;
+        }
         if luts.is_empty() {
             return Err(Error::Slot("no LUTs to store".into()));
         }
