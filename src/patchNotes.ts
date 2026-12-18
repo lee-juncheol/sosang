@@ -11,6 +11,13 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-18-1.0.1', date: '2026-12-18', app: '1.0.1', items: {
+    ko: ['LUMIX S9 펌웨어 2.0·2.1에서 LUT 목록을 읽을 수 있게 했어요. 이 펌웨어에 LUT를 쓰는 방법은 아직 확인하지 못해서 목록만 보여 주고 아무것도 쓰지 않아요.',
+      '영어 화면에서 필름 변환·제조사 컬러 탭 글자가 칸 밖으로 넘치던 문제를 고쳤어요.',
+      '앱 받기 안내에 Windows 11 스마트 앱 컨트롤이 앱을 막을 때 해결하는 방법을 넣었어요.'],
+    en: ['The app can now list the LUTs on a LUMIX S9 with firmware 2.0 or 2.1. Writing to this firmware is not confirmed yet, so it only shows the list and writes nothing.',
+      'Fixed the Film emulation and Maker colors tab labels spilling out of their buttons in English.',
+      'The app download guide now explains what to do when Windows 11 Smart App Control blocks the app.'] } },
   { id: '2026-12-18-1.0.0', date: '2026-12-18', app: '1.0.0', items: {
     ko: ['sosang 앱의 첫 정식 버전 1.0.0이에요.',
       '레시피 화면과 레시피 가져오기 창에 FUJISTYLE 레시피 목록으로 가는 링크를 넣었어요. 앱에서는 기본 브라우저로 열려요.'],

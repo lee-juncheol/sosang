@@ -594,6 +594,44 @@ fn renumbered_items_are_found_by_their_shape() {
     }
 }
 
+/// DC-S9 firmware 2.0 and 2.1 sent the same layout numbers on 2026-12-17: the S9 items, with
+/// 4 more bytes in front of each title entry (780 apart) and a 192-byte block per entry as on
+/// the L10. Rebuilt from the firmware 1.4 card file, the layout gives exactly those numbers,
+/// and its LUTs are listed but nothing is written.
+#[test]
+fn s9_firmware_2_title_entries_are_read_but_not_written() {
+    let Some(file) = fixture("s9_ewen_v14_pal.dat") else { return };
+    let before = SettingsBlob::from_card_file(&file).unwrap();
+    let b = before.as_bytes().to_vec();
+    let (t, _) = title_and_lut_headers(&b);
+    let (p, arr) = (t + 8, u32_at(&b, t + 12) as usize);
+    assert_eq!(arr, 41 * 776);
+    let mut out = b[..p + 8].to_vec();
+    for k in 0..41 {
+        out.extend_from_slice(&1u32.to_le_bytes());
+        out.extend_from_slice(&b[p + 8 + k * 776..p + 8 + (k + 1) * 776]);
+    }
+    out.extend(std::iter::repeat_n(0u8, 41 * 192));
+    out.extend_from_slice(&b[p + 8 + arr..]);
+    let item_len = u32_at(&b, t + 4) as usize + 41 * (4 + 192);
+    out[t + 4..t + 8].copy_from_slice(&(item_len as u32).to_le_bytes());
+    out[p + 4..p + 8].copy_from_slice(&((41 * 972) as u32).to_le_bytes());
+    let n = out.len();
+    out[4..8].copy_from_slice(&((n - 8) as u32).to_le_bytes());
+    out[8..12].copy_from_slice(&((n - 12) as u32).to_le_bytes());
+    reseal(&mut out);
+    assert_eq!(lumix_lut::layout_shape(&out), "n41.l1.520.0_p0.41.780.h9bbc.0.0.39852.1_i2f5.0.39868");
+
+    let s = SettingsBlob::parse(out).unwrap();
+    assert_eq!(s.entries(), before.entries());
+    assert!((2..11).all(|k| s.lut(k) == before.lut(k)));
+    assert!(!s.writable());
+    assert_eq!(s.shown(2), None);
+    let slot = s.free_slots()[0];
+    assert!(matches!(s.with_lut(slot, "TEST01", BaseStyle::Standard, &test01(), false), Err(Error::Format(Reason::ReadOnly, _))));
+    assert!(matches!(s.without_lut(2), Err(Error::Format(Reason::ReadOnly, _))));
+}
+
 /// Title entries followed by per-entry data of a size no tested body uses are listed, but
 /// nothing is written to such a body.
 #[test]

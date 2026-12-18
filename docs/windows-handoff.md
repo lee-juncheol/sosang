@@ -218,6 +218,7 @@ cargo test -p lumix-lut -p lumix-ptp
 - 0.1.18(2026-12-15): 후지 시뮬레이션 9종 수리본(밝기, 하늘, 피부)이 들어갔습니다. 사진 디코딩은 `createImageBitmap`의 `imageOrientation: 'from-image'`를 먼저 쓰고, Safari 17 이전 WebKit처럼 TypeError가 나면 옵션 없이 다시 읽습니다(macOS Ventura의 "Type error" 미리보기 실패). Windows 실기 확인은 하지 못했습니다.
 - 0.1.19(2026-12-17): LUT 목록을 못 읽으면(`unknown_layout`) `lumix_lut::layout_shape`의 구조 숫자가 오류의 `shape`로 오고, 사용 통계와 Worker `usage` 표의 `shape` 열에 남습니다(`node scripts/usage-report.mjs --shapes`). 웹에는 Ricoh GR 룩, 필름/제조사 컬러 전환, ORWO XT 320, 새 샘플이 들어갔습니다. Windows 실기 확인은 하지 못했습니다.
 - 1.0.0(2026-12-18): 첫 정식 버전. 버전 번호만 1.0.0으로 올렸고 기능은 0.1.19와 같습니다. 웹에는 레시피 화면의 FUJISTYLE 링크(앱에서는 `open_external`로 기본 브라우저)와 12월 새 소식 팝업이 들어갔습니다. Windows 실기 확인은 하지 못했습니다.
+- 1.0.1(2026-12-18): S9 fw 2.0·2.1이 보낸 구조 숫자(`n41.l1.520.0_p0.41.780.h9bbc.0.0.39852.1_i2f5.0.39868`)대로, 제목 항목 앞에 4바이트가 붙어 780바이트 간격인 표를 `items_by_shape`가 찾고 읽기 전용으로 엽니다(`LONG_TITLE_LEAD`, 표시 스위치는 읽지 않음). 웹은 앱 받기 창에 스마트 앱 컨트롤 안내, 영어 라이브러리 탭 줄바꿈. 실기 S9 2.x와 Windows 확인은 하지 못했습니다.
 - 0.1.16(2026-12-12): 카메라를 찾지 못하면 `no_camera` 오류에 `seen`(`nothing`·`other`·`storage`)을 붙이고, 앱이 확인 목록과 SD 카드 버튼을 보여 줍니다. 사용 통계도 `seen`을 보내며, Worker는 첫 보고 때 `usage` 표에 `seen` 열을 추가합니다. macOS는 5초 안에 고를 카메라가 없으면 바로 끝내고, Panasonic 제조사 번호가 아닌 기기와 저장장치 모드 기기는 열지 않습니다. Windows는 이번에 실기 확인을 하지 못했습니다. 웹에 먼저 배포된 필름·인화지 즐겨찾기도 함께 들어갔습니다(Sony·ORWO 제외).
 
 ## 보류한 것

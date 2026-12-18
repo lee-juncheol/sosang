@@ -27,6 +27,10 @@ pub const LUT_ENTRIES: usize = GRID * GRID * GRID;
 const ITEM_TITLES: u16 = 0x02F4;
 const ITEM_LUTS: u16 = 0x051F;
 const TITLE_STRIDE: usize = 776;
+/// DC-S9 firmware 2.0 and 2.1 put 4 more bytes in front of each 776-byte title entry (the
+/// layout numbers they sent on 2026-12-17: 41 entries 780 bytes apart, then a 192-byte block
+/// per entry as on the L10). What those bytes hold is not known, so such bodies are read only.
+const LONG_TITLE_LEAD: usize = 4;
 const TITLE_HEADER: usize = 8;
 const TITLE_NAME_BYTES: usize = 512;
 /// Link value of an empty title entry.
@@ -198,7 +202,9 @@ pub struct LibraryEntry {
 
 #[derive(Debug, Clone, Copy)]
 struct Layout {
-    titles: usize, // first title entry
+    titles: usize, // first title entry (its number field)
+    /// Bytes from one title entry to the next: 776, or 780 on [`LONG_TITLE_LEAD`] bodies.
+    stride: usize,
     title_count: usize,
     records: usize, // first LUT record
     record_count: usize,
@@ -422,24 +428,26 @@ impl SettingsBlob {
             })?;
             Some((t, l))
         });
-        let (t, l) = match known {
-            Some(items) => items,
+        let (t, l, lead) = match known {
+            Some((t, l)) => (t, l, 0),
             None => Self::items_by_shape(bytes)?,
         };
+        let stride = TITLE_STRIDE + lead;
         let title_bytes = u32_at(&bytes, t + 4) as usize;
         let llen = u32_at(&bytes, l - 4) as usize;
         let record_count = (llen - 4) / record_len;
         let title_count = record_count;
-        let shown = (title_bytes == title_count * (TITLE_STRIDE + EXTRA_STRIDE)).then(|| t + 8 + title_count * TITLE_STRIDE + EXTRA_SHOWN_AT);
-        let writable = title_bytes == title_count * TITLE_STRIDE || shown.is_some();
-        let layout = Layout { titles: t + 8, title_count, records: l + 4, record_count, shown, writable };
+        // Where the display switch of a body with longer entries sits is not known yet.
+        let shown = (lead == 0 && title_bytes == title_count * (TITLE_STRIDE + EXTRA_STRIDE)).then(|| t + 8 + title_count * TITLE_STRIDE + EXTRA_SHOWN_AT);
+        let writable = lead == 0 && (title_bytes == title_count * TITLE_STRIDE || shown.is_some());
+        let layout = Layout { titles: t + 8 + lead, stride, title_count, records: l + 4, record_count, shown, writable };
         for r in 0..record_count {
             if u32_at(&bytes, layout.records + r * record_len) != LUT_RECORD_LEN {
                 return Err(Error::Format(Reason::RecordLength, format!("LUT record {r} has an unexpected length")));
             }
         }
-        if title_bytes < title_count * TITLE_STRIDE {
-            return Err(Error::Format(Reason::Count, format!("{} titles but {record_count} LUT records", title_bytes / TITLE_STRIDE)));
+        if title_bytes < title_count * stride {
+            return Err(Error::Format(Reason::Count, format!("{} titles but {record_count} LUT records", title_bytes / stride)));
         }
         Ok(layout)
     }
@@ -448,8 +456,9 @@ impl SettingsBlob {
     /// first payload words: the one item holding only LUT records of the known length, and the
     /// one item holding a title table with an entry per record, each entry starting with its
     /// own number (0, 1, 2, ...; true of every body read so far) and followed by up to
-    /// [`MAX_EXTRA`] bytes of per-entry data. Returns the payload offsets (titles, LUTs).
-    fn items_by_shape(b: &[u8]) -> Result<(usize, usize), Error> {
+    /// [`MAX_EXTRA`] bytes of per-entry data. Entries may start with [`LONG_TITLE_LEAD`] more
+    /// bytes in front of the number. Returns the payload offsets (titles, LUTs) and that lead.
+    fn items_by_shape(b: &[u8]) -> Result<(usize, usize, usize), Error> {
         let record_len = 4 + LUT_RECORD_LEN as usize;
         let luts = items_where(b, |p, len| {
             len > 4 + record_len
@@ -463,17 +472,17 @@ impl SettingsBlob {
             many => return Err(Error::Format(Reason::LutsAmbiguous, format!("{} items look like LUT records", many.len()))),
         };
         let n = (u32_at(b, l - 4) as usize - 4) / record_len;
-        let titles = items_where(b, |p, len| {
-            len >= 8 && {
-                let arr = u32_at(b, p + 4) as usize;
-                arr + 8 <= len
-                    && arr % n == 0
-                    && (TITLE_STRIDE..=TITLE_STRIDE + MAX_EXTRA).contains(&(arr / n))
-                    && (0..n).all(|k| u32_at(b, p + 8 + k * TITLE_STRIDE) == k as u32)
-            }
-        });
+        let numbered = |p: usize, lead: usize| {
+            let stride = TITLE_STRIDE + lead;
+            let arr = u32_at(b, p + 4) as usize;
+            arr % n == 0 && (stride..=stride + MAX_EXTRA).contains(&(arr / n)) && (0..n).all(|k| u32_at(b, p + 8 + lead + k * stride) == k as u32)
+        };
+        let titles: Vec<(usize, usize)> = items_where(b, |p, len| len >= 8 && u32_at(b, p + 4) as usize + 8 <= len)
+            .into_iter()
+            .flat_map(|p| [0, LONG_TITLE_LEAD].into_iter().filter(move |&lead| numbered(p, lead)).map(move |lead| (p, lead)))
+            .collect();
         match titles.as_slice() {
-            [one] => Ok((*one, l)),
+            [(one, lead)] => Ok((*one, l, *lead)),
             [] => Err(Error::Format(Reason::NoTitles, format!("no item holds {n} title entries"))),
             many => Err(Error::Format(Reason::TitlesAmbiguous, format!("{} items look like the title table", many.len()))),
         }
@@ -537,7 +546,7 @@ impl SettingsBlob {
     }
 
     fn title_offset(&self, index: usize) -> usize {
-        self.layout.titles + index * TITLE_STRIDE
+        self.layout.titles + index * self.layout.stride
     }
 
     /// Whether the camera menu shows the entry's LUT, on bodies with that switch (L10);
