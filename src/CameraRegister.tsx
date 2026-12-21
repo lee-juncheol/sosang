@@ -165,9 +165,9 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
       {library && <span>{card ? `${library.camera.model} · ${t("카드 설정 파일")}` : `${library.camera.model} · ${t("펌웨어 {0}", [library.camera.firmware])}`}</span>}
     </div>
     {!library ? <>
-      {!labels && <p className="camera-register-help">{t("USB로 연결한 LUMIX의 LUT 라이브러리에 SD 카드 없이 바로 넣습니다. 먼저 카메라의 목록을 읽습니다.")}</p>}
+      {!labels && <p className="camera-register-help">{t("USB로 연결한 LUMIX에 SD 카드 없이 바로 넣어요.")}</p>}
       <button type="button" className={labels ? 'camera-register-primary' : 'camera-register-secondary'} disabled={busy} onClick={() => void readLibrary()}>{labels ? labels.read : t("카메라로 바로 넣기")}</button>
-      {!isMobileApp() && (!labels || labels.card) && <><p className="camera-register-help">{labels?.card ? labels.card.help : t("USB로 연결되지 않는 카메라는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
+      {!isMobileApp() && (!labels || labels.card) && <><p className="camera-register-help">{labels?.card ? labels.card.help : t("카드의 카메라 설정 파일에 넣고, 카메라에서 [로드]로 불러와요.")}</p>
       <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{labels?.card ? labels.card.button : t("설정 파일에 바로 등록")}</button></>}
     </> : <>
       {card && card.files.length > 1 && <>
