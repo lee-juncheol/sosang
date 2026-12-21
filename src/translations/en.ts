@@ -637,6 +637,8 @@ export const english: Readonly<Record<string, string>> = {
   "같은 장면을 X-E5와 L10으로 찍은 카메라 JPG예요. L10에는 sosang {0} 파일을 넣었고, 구도와 밝기만 맞췄어요(X-E5는 노출 +1로 찍혔어요).": "Camera JPGs of the same scene from an X-E5 and an L10. The L10 had the sosang {0} file loaded; only framing and brightness were matched (the X-E5 was shot at +1 EV).",
   "루믹스 유저를 위한 {0}가지 색상 LUT": "{0} colour LUTs for LUMIX shooters",
   "크게 보기": "Enlarge",
+  "sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.": "Every sosang colour is designed from measured data, not matched by eye.",
+  "LUMIX 기본 색감(표준)에 맞춰 원본에 가장 가까운 색을 냈어요.": "Each one is built on LUMIX's standard colour to land as close to the original as possible.",
   "리코 이미지 컨트롤 · 인화지 없음": "Ricoh Image Control · no print",
   "리코 이미지 컨트롤": "Ricoh Image Control",
   "RICOH 이미지 컨트롤": "RICOH IMAGE CONTROL",

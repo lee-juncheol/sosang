@@ -7,6 +7,7 @@
 .easy-home{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:40px;align-items:start}
 .easy-side{position:sticky;top:12px}
 .easy-main{padding-top:34px}
+.easy-data{margin:-4px 0 40px;padding:0 0 0 14px;border-left:3px solid var(--accent);font-size:14px;line-height:1.6;color:var(--muted)}.easy-data b{color:var(--text,#fff);font-weight:650}
 .easy-studio{display:inline-flex;align-items:baseline;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:7px 14px;font-size:13px;font-weight:600;margin:0 0 18px}
 .easy-studio small{color:var(--muted);font-weight:400;font-size:12px}.easy-studio:hover{border-color:var(--accent)}
 .easy-title{font-size:21px;letter-spacing:-.5px;font-weight:700;color:var(--accent);margin:0 0 14px}
@@ -24,7 +25,7 @@
 .easy h1 .easy-word{display:block;font-size:52px;letter-spacing:-2px;line-height:1.05;color:var(--accent);font-weight:700}
 .easy h1 .easy-word i{font-style:normal;color:var(--text)}
 .easy-samples{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:8px}
-.easy-samples{grid-template-columns:repeat(auto-fill,minmax(64px,88px));justify-content:center}
+.easy-samples{display:flex;flex-wrap:wrap;justify-content:center}.easy-samples button{flex:0 0 88px}
 .easy-samples button{padding:0;border-radius:7px;overflow:hidden;outline:2px solid transparent;outline-offset:-2px;opacity:.7}
 .easy-samples button.on{outline-color:var(--accent);opacity:1}
 .easy-samples img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
@@ -67,6 +68,8 @@
 .easy-cards button{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:0;overflow:hidden;text-align:left}
 .easy-cards button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .easy-cards img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}
+.easy-thumb{display:block;position:relative;font-style:normal}
+.easy-cards span.easy-band{position:absolute;left:0;right:0;bottom:0;padding:4px 8px;background:rgba(40,40,40,.86);color:var(--accent);font-size:12px;font-weight:650;letter-spacing:.2px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .easy-cards span{display:block;padding:8px 10px 10px}
 .easy-cards b{display:block;font-size:14px}.easy-cards small{display:block;color:var(--muted);font-size:12px;line-height:1.45;margin-top:2px}
 .easy-cards em{display:block;font-style:normal;font-size:11px;color:var(--faint);margin-top:3px}.easy-cards b em{display:inline;font-size:11px;color:var(--accent)}
@@ -104,13 +107,14 @@
   .easy-home,.easy-look{grid-template-columns:1fr;gap:12px}
   .easy-side,.easy-stage{position:static}
   .easy-stage .easy-compare>img{max-height:56vh}
-  .easy-samples{display:flex;justify-content:flex-start;gap:6px;overflow-x:auto;scrollbar-width:none}.easy-samples::-webkit-scrollbar{display:none}.easy-samples button{flex:0 0 56px}
+  .easy-samples{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:6px;overflow-x:auto;scrollbar-width:none}.easy-samples::-webkit-scrollbar{display:none}.easy-samples button{flex:0 0 56px}.easy-samples button:first-child{margin-left:auto}.easy-samples button:last-child{margin-right:auto}
   .easy-pick{display:block;margin:2px 0 0;font-size:13px;color:var(--muted);line-height:1.45}.easy-pick b{color:var(--text,#fff);font-size:15px;margin-right:4px}.easy-pick em{font-style:normal;color:var(--faint);font-size:11px;margin-left:4px}
   .easy-cards{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -16px;padding:2px 16px 6px;overscroll-behavior-x:contain}
   .easy-cards::-webkit-scrollbar{display:none}
-  .easy-cards button{flex:0 0 78px;scroll-snap-align:center;border-radius:10px}
+  .easy-cards button{flex:0 0 84px;scroll-snap-align:center;border-radius:10px}
   .easy-cards img{aspect-ratio:1/1}
   .easy-cards span{padding:5px 4px 6px;text-align:center}
+  .easy-cards span.easy-band{padding:2px 3px;font-size:9px;text-align:center;letter-spacing:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
   .easy-cards b{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.easy-cards b em,.easy-cards small,.easy-cards span>em{display:none}.easy h1 .easy-word{font-size:40px}
   .easy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .easy-compare{position:relative;top:0}.easy-compare>img{max-height:46vh}

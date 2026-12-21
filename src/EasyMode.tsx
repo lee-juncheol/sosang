@@ -142,6 +142,7 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
       <div className="easy-side">
         <h1><span className="easy-word">sosang<i>.</i></span>{t('루믹스 유저를 위한 {0}가지 색상 LUT', [lookCount])}</h1>
         <p className="easy-lead">{t('사진을 보고 색을 고르면, 카메라에 넣는 방법까지 차례로 안내해요.')}</p>
+        <p className="easy-data"><b>{t('sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.')}</b> {t('LUMIX 기본 색감(표준)에 맞춰 원본에 가장 가까운 색을 냈어요.')}</p>
         <div className="easy-label">{cam ? t('내 카메라 · 기억해 둘게요') : t('내 카메라 (나중에 골라도 돼요)')}</div>
         <CamChips/>
         <button type="button" className="easy-app" onClick={openApp}>
@@ -173,8 +174,8 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
         </div>
         <p className="easy-pick"><b>{lookName(look)}</b> {t(look.desc)} <em>{sourceName(look.id)}</em></p>
         <div className="easy-cards">{group.looks.map((l, i) => <button key={l.id} type="button" aria-pressed={l.id === look.id} className={l.id === look.id ? 'on' : undefined} onClick={e => { setLookId(l.id); e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }) }}>
-          <img src={img(sample, l.id)} alt="" loading="lazy"/>
-          <span><b>{lookName(l)}{i === 0 && group.kind === 'situation' && <em> · {t('추천')}</em>}</b><small>{t(l.desc)}</small>{group.kind === 'situation' && <em>{sourceName(l.id)}</em>}</span>
+          <i className="easy-thumb"><img src={img(sample, l.id)} alt="" loading="lazy"/><span className="easy-band">{sourceName(l.id)}</span></i>
+          <span><b>{lookName(l)}{i === 0 && group.kind === 'situation' && <em> · {t('추천')}</em>}</b><small>{t(l.desc)}</small></span>
         </button>)}</div>
       </div>
       <div className="easy-foot"><button type="button" className="easy-btn" onClick={back}>← {t('이전')}</button><span>{sourceName(look.id)}</span><button type="button" className="easy-btn pri" onClick={() => go('get')}>{t('이 색으로 할게요')} →</button></div>
