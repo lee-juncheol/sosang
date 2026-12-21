@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-21-1.0.4', date: '2026-12-21', app: '1.0.4', items: {
+    ko: ['앱에서도 쉬운 모드를 쓸 수 있어요. 색을 고르면 USB로 연결한 카메라에 바로 넣고, 연결한 기종에 맞는 파일을 알아서 골라요. S9·L10은 SD 카드 설정 파일에 넣는 방법도 함께 안내해요.',
+      '스튜디오에서 [카메라로 바로 넣기]를 LUT 다운로드보다 위로 올렸어요.'],
+    en: ['Easy mode now works in the app too. Pick a look and load it straight into a camera connected over USB; the app picks the file for the connected model. On the S9 and L10 it also explains how to load through the SD card settings file.',
+      'In the studio, [Load into camera] now sits above the LUT download.'] } },
   { id: '2026-12-21-1.0.3', date: '2026-12-21', app: '1.0.3', items: {
     ko: ['쉬운 모드를 새로 만들었어요. 룩을 고르고, 카메라에 맞는 파일을 받고, 카메라에 넣는 방법까지 한 단계씩 따라가면 돼요. 뒤로 가기로 이전 단계로 돌아갈 수 있고, 자세히 만지고 싶으면 왼쪽 위 버튼으로 스튜디오를 열면 돼요.',
       '라이카 룩 13가지(Classic, Contemporary, Eternal, Chrome, Teal, Brass, Bleach, Silver, Natural, Vivid, Pure, Cine, Spectra)를 LUMIX Standard용 LUT로 추가했어요.'],

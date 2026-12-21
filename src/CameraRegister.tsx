@@ -13,6 +13,10 @@ type Props = {
   /** A file for the current selection exists and can be fetched. */
   ready: boolean
   getCube: () => Promise<string>
+  /** Called with the model of the camera (or card settings file) once its list is read. */
+  onCamera?: (model: string) => void
+  /** Easy mode's wording: the first button, and the card option's label and help (null hides the card option). */
+  labels?: { read: string; card: { button: string; help: string } | null }
 }
 
 type Phase = 'idle' | 'reading' | 'registering'
@@ -50,7 +54,7 @@ export function errorText(t: Translate, error: unknown): string {
   }
 }
 
-export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
+export function CameraRegister({ t, filename, format, ready, getCube, onCamera, labels }: Props) {
   const [library, setLibrary] = useState<CameraLibrary | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [step, setStep] = useState<CameraProgress | null>(null)
@@ -72,6 +76,7 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
 
   function adopt(next: CameraLibrary) {
     setLibrary(next)
+    onCamera?.(next.camera.model)
     setSlot(current => current !== null && next.entries[current] && (next.freeSlots.includes(current) || current >= FIRST_USER_ENTRY) ? current : next.freeSlots[0] ?? null)
   }
 
@@ -156,14 +161,14 @@ export function CameraRegister({ t, filename, format, ready, getCube }: Props) {
   return <section className="camera-register" aria-labelledby="camera-register-title" aria-busy={busy}>
     {phase === 'registering' && !card && <CameraBusyOverlay t={t} status={progress} step={step}/>}
     <div className="camera-register-heading">
-      <h3 id="camera-register-title">{t("카메라에 바로 등록")}</h3>
+      <h3 id="camera-register-title" className={labels ? 'sr-only' : undefined}>{t("카메라로 바로 넣기")}</h3>
       {library && <span>{card ? `${library.camera.model} · ${t("카드 설정 파일")}` : `${library.camera.model} · ${t("펌웨어 {0}", [library.camera.firmware])}`}</span>}
     </div>
     {!library ? <>
-      <p className="camera-register-help">{t("USB로 연결한 LUMIX의 LUT 라이브러리에 SD 카드 없이 바로 넣습니다. 먼저 카메라의 목록을 읽습니다.")}</p>
-      <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readLibrary()}>{t("카메라 LUT 목록 읽기")}</button>
-      {!isMobileApp() && <><p className="camera-register-help">{t("USB로 연결되지 않는 카메라는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
-      <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{t("설정 파일에 바로 등록")}</button></>}
+      {!labels && <p className="camera-register-help">{t("USB로 연결한 LUMIX의 LUT 라이브러리에 SD 카드 없이 바로 넣습니다. 먼저 카메라의 목록을 읽습니다.")}</p>}
+      <button type="button" className={labels ? 'camera-register-primary' : 'camera-register-secondary'} disabled={busy} onClick={() => void readLibrary()}>{labels ? labels.read : t("카메라로 바로 넣기")}</button>
+      {!isMobileApp() && (!labels || labels.card) && <><p className="camera-register-help">{labels?.card ? labels.card.help : t("USB로 연결되지 않는 카메라는 카메라가 카드에 저장한 설정 파일에 넣고, 카메라에서 [로드]로 불러옵니다.")}</p>
+      <button type="button" className="camera-register-secondary" disabled={busy} onClick={() => void readCard()}>{labels?.card ? labels.card.button : t("설정 파일에 바로 등록")}</button></>}
     </> : <>
       {card && card.files.length > 1 && <>
         <label className="output-label" htmlFor="camera-card-file">{t("카드의 설정 파일")}</label>

@@ -126,9 +126,18 @@ function castDirection(hue: number) {
 type View = 'easy' | 'studio' | 'recipes' | 'gallery' | 'gallery/recommended' | 'luts' | 'send'
 // First visits open the easy mode; anyone who opened the studio from the menu keeps getting it.
 const MODE_KEY = 'sosang-mode'
+/** Keys an app from before easy mode (1.0.3) leaves behind: those people already use the studio. */
+const EARLIER_APP_KEYS = [CAMERA_STORAGE_KEY, 'sosang.usage-sent', 'sosang-patch-notes-seen', 'film-lab-whats-new']
 function homeView(): View {
-  if (isApp()) return 'studio'
-  try { return window.localStorage.getItem(MODE_KEY) === 'pro' ? 'studio' : 'easy' } catch { return 'easy' }
+  try {
+    const mode = window.localStorage.getItem(MODE_KEY)
+    if (mode) return mode === 'pro' ? 'studio' : 'easy'
+    if (!isApp()) return 'easy'
+    // Decide once in the app, so picking a camera in easy mode does not later look like an earlier studio user.
+    const next = EARLIER_APP_KEYS.some(key => window.localStorage.getItem(key) !== null) ? 'pro' : 'easy'
+    window.localStorage.setItem(MODE_KEY, next)
+    return next === 'pro' ? 'studio' : 'easy'
+  } catch { return isApp() ? 'studio' : 'easy' }
 }
 function viewFromHash(): View {
   if (window.location.hash === '#easy') return 'easy'
@@ -350,7 +359,8 @@ function App() {
 
   // Easy mode: one verified STD (or V-Log) file of the curated look, film looks on the recommended
   // paper and the recommended development, saved under an 8-letter name.
-  async function easyDownload(lookId: string, cam: string, kind: 'std' | 'vlog') {
+  /** The verified file of an easy-mode look for the camera, and its download name. */
+  async function easyFile(lookId: string, cam: string, kind: 'std' | 'vlog') {
     const supplied = suppliedLooks.find(l => l.stock.id === lookId)
     let asset = supplied?.std
     const stock = supplied?.stock || catalog!.films.find(f => f.id === lookId)
@@ -369,10 +379,14 @@ function App() {
       asset = selectDownloadAsset(combo, kind, cam)
     }
     if (!asset) throw new Error(t("이 카메라용 파일이 아직 없어요."))
-    const filename = easyFilename(stock, kind)
-    if (await saveFile(filename, await fetchVerifiedAsset(asset), 'application/octet-stream')) reportDownload(`easy-${lookId.replace(/_/g, '-')}-${cam || 'any'}${kind === 'vlog' ? '-VLOG' : ''}.cube`, 'file')
+    return { filename: easyFilename(stock, kind), bytes: await fetchVerifiedAsset(asset) }
+  }
+  async function easyDownload(lookId: string, cam: string, kind: 'std' | 'vlog') {
+    const { filename, bytes } = await easyFile(lookId, cam, kind)
+    if (await saveFile(filename, bytes, 'application/octet-stream')) reportDownload(`easy-${lookId.replace(/_/g, '-')}-${cam || 'any'}${kind === 'vlog' ? '-VLOG' : ''}.cube`, 'file')
     return filename
   }
+  const easyCube = async (lookId: string, cam: string, kind: 'std' | 'vlog') => new TextDecoder().decode((await easyFile(lookId, cam, kind)).bytes)
   function openStudioLook(lookId?: string, cam?: string) {
     if (lookId) {
       const film = catalog?.films.find(f => f.id === lookId)
@@ -491,11 +505,11 @@ function App() {
   }
 
   return <>
-    <header className="topbar"><div className="topbar-left"><a className="brand-link" href="#" onClick={event => { event.preventDefault(); navigate(homeView()) }} aria-label={t("sosang 홈")}><span className="brand-word">sosang<span className="brand-period">.</span></span><span className="brand-descriptor">{t("컬러 스튜디오")}</span></a><nav className="site-nav" aria-label={t("주요 메뉴")}>{!isApp() && <a href="#easy" aria-current={view === 'easy' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('easy') }}>{t("쉬운 모드")}</a>}<a href="#studio" aria-current={view === 'studio' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('studio') }}>{t("스튜디오")}</a><a href="#recipes" aria-current={view === 'recipes' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('recipes') }}>{t("레시피")}</a><a href="#gallery" aria-current={view.startsWith('gallery') ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('gallery') }}>{t("갤러리")}</a>{isApp() && <a href="#luts" aria-current={view === 'luts' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('luts') }}>{t("LUT 관리")}</a>}{isApp() && !isMobileApp() && <a href="#send" aria-current={view === 'send' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('send') }}>{t("사진 보내기")}</a>}</nav></div><div className="topbar-right">{!isApp() && <AppPromoButton locale={locale} ready={localeReady} t={t}/>}<PatchNotesButton locale={locale} t={t}/><div ref={localeSwitch} className="locale-switch segmented" role="group" aria-label={t("언어 선택")}><button type="button" aria-label={t("한국어로 전환")} aria-pressed={locale === 'ko'} className={locale === 'ko' ? 'active' : ''} onClick={() => setLocale('ko')}>KO</button><button type="button" aria-label={t("영어로 전환")} aria-pressed={locale === 'en'} className={locale === 'en' ? 'active' : ''} onClick={() => setLocale('en')}>EN</button></div><div className="about-actions"><button className="about-button" aria-label={t("문의")} onClick={openContact}><Icon name="mail" size={17}/><span>{t("문의")}</span></button><button className="about-button" aria-label={t("제작 정보")} onClick={() => dialog.current?.showModal()}><Icon name="info" size={17}/><span>{t("제작 정보")}</span></button></div></div></header>
+    <header className="topbar"><div className="topbar-left"><a className="brand-link" href="#" onClick={event => { event.preventDefault(); navigate(homeView()) }} aria-label={t("sosang 홈")}><span className="brand-word">sosang<span className="brand-period">.</span></span><span className="brand-descriptor">{t("컬러 스튜디오")}</span></a><nav className="site-nav" aria-label={t("주요 메뉴")}>{!isMobileApp() && <a href="#easy" aria-current={view === 'easy' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('easy') }}>{t("쉬운 모드")}</a>}<a href="#studio" aria-current={view === 'studio' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('studio') }}>{t("스튜디오")}</a><a href="#recipes" aria-current={view === 'recipes' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('recipes') }}>{t("레시피")}</a><a href="#gallery" aria-current={view.startsWith('gallery') ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('gallery') }}>{t("갤러리")}</a>{isApp() && <a href="#luts" aria-current={view === 'luts' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('luts') }}>{t("LUT 관리")}</a>}{isApp() && !isMobileApp() && <a href="#send" aria-current={view === 'send' ? 'page' : undefined} onClick={event => { event.preventDefault(); navigate('send') }}>{t("사진 보내기")}</a>}</nav></div><div className="topbar-right">{!isApp() && <AppPromoButton locale={locale} ready={localeReady} t={t}/>}<PatchNotesButton locale={locale} t={t}/><div ref={localeSwitch} className="locale-switch segmented" role="group" aria-label={t("언어 선택")}><button type="button" aria-label={t("한국어로 전환")} aria-pressed={locale === 'ko'} className={locale === 'ko' ? 'active' : ''} onClick={() => setLocale('ko')}>KO</button><button type="button" aria-label={t("영어로 전환")} aria-pressed={locale === 'en'} className={locale === 'en' ? 'active' : ''} onClick={() => setLocale('en')}>EN</button></div><div className="about-actions"><button className="about-button" aria-label={t("문의")} onClick={openContact}><Icon name="mail" size={17}/><span>{t("문의")}</span></button><button className="about-button" aria-label={t("제작 정보")} onClick={() => dialog.current?.showModal()}><Icon name="info" size={17}/><span>{t("제작 정보")}</span></button></div></div></header>
     {isApp() && <UpdateBanner t={t}/>}
     {isApp() && <AppClosingNotice t={t}/>}
     <main className={view.startsWith('gallery') ? 'gallery-main' : view === 'send' ? 'courier-main' : undefined}>
-      {view === 'easy' ? <EasyMode catalog={catalog} locale={locale} t={t} download={easyDownload} openStudio={openStudioLook} openRecipes={() => navigate('recipes')}/> : view === 'luts' ? <LutManager locale={locale} t={t}/> : view === 'send' ? <PhotoCourier locale={locale} t={t}/> : view === 'recipes' ? <RecipeStudio catalog={catalog} locale={locale} t={t}/> : view !== 'studio' ? <FilmGallery catalog={catalog} t={t} collection={view === 'gallery/recommended' ? 'recommended' : 'examples'} onSelectCollection={next => navigate(next === 'recommended' ? 'gallery/recommended' : 'gallery', false)} onUseLook={useGalleryLook}/> : <>
+      {view === 'easy' ? <EasyMode catalog={catalog} locale={locale} t={t} download={easyDownload} cube={easyCube} openStudio={openStudioLook} openRecipes={() => navigate('recipes')}/> : view === 'luts' ? <LutManager locale={locale} t={t}/> : view === 'send' ? <PhotoCourier locale={locale} t={t}/> : view === 'recipes' ? <RecipeStudio catalog={catalog} locale={locale} t={t}/> : view !== 'studio' ? <FilmGallery catalog={catalog} t={t} collection={view === 'gallery/recommended' ? 'recommended' : 'examples'} onSelectCollection={next => navigate(next === 'recommended' ? 'gallery/recommended' : 'gallery', false)} onUseLook={useGalleryLook}/> : <>
       <div className="intro"><div className="studio-title"><h1>{t("스튜디오")}</h1><LutUsageGuide locale={locale} t={t}/></div><div className="catalog-stat"><b>{catalog.counts.ready + suppliedLooks.length}</b><span>{t("가지 컬러 조합")}</span></div></div>
       <div className="workspace">
         <aside id="film-library" className="film-library" ref={filmLibrary} tabIndex={-1} aria-label={t("필름 선택")}>
@@ -571,6 +585,8 @@ function App() {
             {!isSupplied && camera?.cameraUse === 'post-only' && format !== 'vlog' && <p className="reference-export-note">{t("이 모델의 STD LUT는 편집 프로그램용입니다. 카메라 내 LUT 적용 지원을 뜻하지 않습니다.")}</p>}
             <label className="output-label" htmlFor="output-format">{t("파일 형식")}</label><select id="output-format" value={format} onChange={e => { setFormat(e.target.value as typeof format); setNotice('') }}><option value="std">{`${stdLabel} (.cube)`}</option>{!isSupplied && <><option value="vlog">V-Log / V-Gamut (.cube)</option><option value="zip">{t("카메라별 STD + V-Log (ZIP)")}</option></>}</select>
             <p className="export-process">{shortName(film.name)} <span>· {isDigital ? t("인화지 없음") : paperLabel(paper, true)}</span><code className="export-filename">{selectedFilename}</code></p>
+            {/* Desktop app: writing to the camera comes first, the file download below it. */}
+            {!isMobileApp() && <CameraRegister t={t} filename={selectedFilename} format={format} ready={canDownload} getCube={cameraCube}/>}
             <button className={`download-button${downloading ? ' is-busy' : downloaded ? ' is-done' : ''}`} aria-label={t("{0} LUT 다운로드", [`${processLabel} · ${formatName}`])} title={selectedFilename} disabled={!canDownload || downloading} onClick={() => { if (timing.active) void downloadTiming(selectedFilename, { std: nameFor('std'), vlog: nameFor('vlog') }, timingReadme()); else if (selectedAsset) void download(selectedAsset, selectedFilename) }}><span className="download-icon" aria-hidden="true">{downloading ? <i className="download-spinner"/> : <Icon name={downloaded ? 'check' : 'download'} size={18}/>}</span><span>{downloading ? t("파일 검증 중…") : downloaded ? t("다운로드 완료") : combo.status === 'ready' ? t("LUT 다운로드") : t("다운로드 준비 전")}</span>{!downloading && !downloaded && <Icon name="arrow" size={17}/>}</button>
             <div className="download-meta">{selectedAsset ? <span>{sizeLabel(selectedAsset.bytes)}</span> : canDownload ? <span>{t("브라우저에서 만듦")}</span> : !detailsReady || timing.loading ? <span>{t("불러오는 중…")}</span> : <span>{combo.status === 'unsupported' ? t("이 조합은 지원하지 않습니다.") : t("생성된 파일이 없습니다.")}</span>}</div>
             <p className="download-notice" role="status" aria-live="polite">{message(notice)}</p>
@@ -581,7 +597,7 @@ function App() {
                 <button type="button" className="camera-sheet-close" aria-label={t("닫기")} onClick={() => cameraSheet.current?.close()}><Icon name="close" size={18}/></button>
                 <CameraRegister t={t} filename={selectedFilename} format={format} ready={canDownload} getCube={cameraCube}/>
               </dialog>
-            </> : <CameraRegister t={t} filename={selectedFilename} format={format} ready={canDownload} getCube={cameraCube}/>}
+            </> : null}
             <div className="camera-notice"><button onClick={() => dialog.current?.showModal()}><Icon name="info" size={16}/><span>{t("출처/라이선스")}</span></button></div>
           </div>
         </aside>
