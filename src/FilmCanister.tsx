@@ -16,8 +16,8 @@ export function FilmCanister({ stock }: { stock: Stock }) {
   // Maker colours (camera looks) get an SD card with the maker's colours and name: it is a file
   // that goes into the camera. Film emulations keep the film cartridge below.
   if (stock.type === 'official' || stock.type === 'supplied') {
-    const maker = stock.brand === 'Nikon' ? 'nikon' : stock.brand === 'Sony' ? 'sony' : stock.brand === 'Ricoh' ? 'ricoh' : 'fuji'
-    const word = maker === 'nikon' ? 'Nikon' : maker === 'sony' ? 'SONY' : maker === 'ricoh' ? 'RICOH' : 'FUJIFILM'
+    const maker = stock.brand === 'Nikon' ? 'nikon' : stock.brand === 'Sony' ? 'sony' : stock.brand === 'Ricoh' ? 'ricoh' : stock.brand === 'Leica' ? 'leica' : 'fuji'
+    const word = maker === 'nikon' ? 'Nikon' : maker === 'sony' ? 'SONY' : maker === 'ricoh' ? 'RICOH' : maker === 'leica' ? 'Leica' : 'FUJIFILM'
     return <span className={`maker-card maker-${maker}`} aria-hidden="true"><span className="maker-label">{word}</span><b>STD</b></span>
   }
 

@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-21-1.0.3', date: '2026-12-21', app: '1.0.3', items: {
+    ko: ['쉬운 모드를 새로 만들었어요. 룩을 고르고, 카메라에 맞는 파일을 받고, 카메라에 넣는 방법까지 한 단계씩 따라가면 돼요. 뒤로 가기로 이전 단계로 돌아갈 수 있고, 자세히 만지고 싶으면 왼쪽 위 버튼으로 스튜디오를 열면 돼요.',
+      '라이카 룩 13가지(Classic, Contemporary, Eternal, Chrome, Teal, Brass, Bleach, Silver, Natural, Vivid, Pure, Cine, Spectra)를 LUMIX Standard용 LUT로 추가했어요.'],
+    en: ['New easy mode: pick a look, get the file for your camera and follow the steps to load it, one screen at a time. Back takes you to the previous step, and the button at the top left opens the full studio.',
+      'Added 13 Leica looks (Classic, Contemporary, Eternal, Chrome, Teal, Brass, Bleach, Silver, Natural, Vivid, Pure, Cine, Spectra) as LUTs for LUMIX Standard.'] } },
   { id: '2026-12-18-1.0.2', date: '2026-12-18', app: '1.0.2', items: {
     ko: ['LUMIX S9 펌웨어 2.0·2.1에 LUT를 넣을 수 있어요. 그레인 같은 LUT별 설정은 건드리지 않고, 지우기와 순서 바꾸기는 아직 카메라 메뉴나 LUMIX Lab에서 해 주세요.'],
     en: ['You can now add LUTs to a LUMIX S9 on firmware 2.0 or 2.1. Per-LUT settings such as grain are left as they are; delete or reorder LUTs in the camera menu or LUMIX Lab for now.'] } },

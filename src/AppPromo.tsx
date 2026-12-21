@@ -14,6 +14,8 @@ const DOWNLOADS = {
 }
 type Guide = 'lut-manager' | 'photo-sending'
 export const APP_PROMO_STORAGE_KEY = 'sosang-app-promo-seen'
+/** Other screens (easy mode) open the app layer with window.dispatchEvent(new Event(OPEN_APP_PROMO)). */
+export const OPEN_APP_PROMO = 'sosang:open-app-promo'
 
 // Storage errors (privacy modes) count as seen, so the layer never opens on every visit.
 function promoSeen() { try { return window.localStorage.getItem(APP_PROMO_STORAGE_KEY) === '1' } catch { return true } }
@@ -48,6 +50,11 @@ export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: bo
     }, 800)
     return () => { window.clearTimeout(timer); waiting?.removeEventListener('close', show) }
   }, [ready])
+  useEffect(() => {
+    const onOpen = () => show()
+    window.addEventListener(OPEN_APP_PROMO, onOpen)
+    return () => window.removeEventListener(OPEN_APP_PROMO, onOpen)
+  }, [])
   useEffect(() => {
     if (!open) return
     const previous = document.body.style.overflow
