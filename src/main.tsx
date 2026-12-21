@@ -7,6 +7,8 @@ import { hasLookFiles, type FilmDetail } from './catalogSplit'
 import { buildLutZip, lutLicenseFiles } from './lutZip'
 import { paperLabel } from './lutNames'
 import { renameZipEntries } from './downloadZip'
+import { blendCube, strengthFilename } from './lutStrength'
+import { usePreviewZoom } from './usePreviewZoom'
 import { PHOTO_ACCEPT, usePhotoLook, usePhotoUpload, useSamplePhoto } from './usePhoto'
 import { CAMERA_STORAGE_KEY, DEFAULT_CAMERA, UNSUPPORTED_L10, cameraForSample, sampleForCamera, downloadFilename, findLook, findFilmCast, findLabAim, printVariant, processModeFor, selectStdAsset, selectPreviewStdAsset, selectDownloadAsset, selectStdQa, suppliedCombination, previewCameraFor } from './lookSelection'
 import { runtimeMessage, sampleText, useLocale, type Locale, type Translate } from './i18n'
@@ -24,7 +26,7 @@ import { EasyMode, easyFilename } from './EasyMode'
 import { RecipeStudio } from './recipe/RecipeStudio'
 import { PhotoCourier } from './PhotoCourier'
 import { CameraRegister } from './CameraRegister'
-import { UpdateBanner } from './UpdateBanner'
+import { UpdateBanner, UpdateCheck } from './UpdateBanner'
 import { AppClosingNotice } from './AppClosingNotice'
 import { ContactDialog } from './ContactDialog'
 import { PatchNotesButton } from './PatchNotesDialog'
@@ -57,7 +59,7 @@ const shortName = (name: string) => name.replace(/^(Kodak|Fujifilm|Konica|AgfaPh
 const compactPaperName = (name: string) => shortName(name).replace(/^Vision (Premier )?/, '').replace(/ Type II$/, '')
 const sizeLabel = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`
 
-function Preview({ sample, combo, mode, resultPath, processingError, retry, lookLabel, blockedReason, locale, t }: { blockedReason?: string; locale: Locale; t: Translate; sample: Sample; combo: Combination; mode: 'original' | 'compare' | 'look'; resultPath?: string; processingError?: string; retry?: () => void; lookLabel: string }) {
+function Preview({ sample, combo, mode, resultPath, processingError, retry, lookLabel, blockedReason, locale, t, strength }: { strength: number; blockedReason?: string; locale: Locale; t: Translate; sample: Sample; combo: Combination; mode: 'original' | 'compare' | 'look'; resultPath?: string; processingError?: string; retry?: () => void; lookLabel: string }) {
   const [split, setSplit] = useState(50)
   const [sourceLoaded, setSourceLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -84,17 +86,24 @@ function Preview({ sample, combo, mode, resultPath, processingError, retry, look
   const beforeLabel = sample.inputKind === 'review-jpeg' ? t("리뷰 JPG · LUT OFF") : sample.inputKind === 'camera-std' ? t("STD 원본 · LUT OFF") : sample.inputKind === 'uploaded-srgb' ? t("내 사진 · 원본") : t("기준 sRGB")
   const error = blockedReason || (failed ? t("이미지를 불러오지 못했습니다. 다시 시도해 주세요.") : runtimeMessage(locale, processingError))
   const sampleName = sampleText(sample, 'name', locale)
-  return <div className={`preview ${mode}`} aria-busy={(!ready || computing) && !error}>
+  const zoom = usePreviewZoom()
+  return <div ref={zoom.ref} className={`preview ${mode}${zoom.zoomed ? ' zoomed' : ''}`} style={zoom.style} aria-busy={(!ready || computing) && !error} {...zoom.handlers}>
     <img className="preview-image" src={serverUrl(sample.path)} alt={`${sampleName}: ${beforeLabel}`} onLoad={() => setSourceLoaded(true)} onError={() => setFailed(true)} />
     {/* Kept mounted while hidden: an older layer's object URL may already be revoked, so it must not reload. */}
-    {layers.length > 0 && <div className="result-image" style={{ clipPath: mode === 'compare' ? `inset(0 0 0 ${split}%)` : undefined, visibility: showResult ? undefined : 'hidden' }}>
+    {layers.length > 0 && <div className="result-image" style={{ clipPath: mode === 'compare' ? `inset(0 0 0 ${split}%)` : undefined, visibility: showResult ? undefined : 'hidden', opacity: strength / 100 }}>
       {layers.map(layer => <img key={layer.path} className={`preview-image result-layer${layer.loaded ? ' loaded' : ''}`} src={layer.path} alt={layer.path === resultPath ? t("{0}: {1} LUT 적용", [sampleName, lookLabel]) : ''} aria-hidden={layer.path !== resultPath || undefined} onLoad={() => layerLoaded(layer.path)} onError={() => { if (layer.path === resultPath) setFailed(true) }} />)}
     </div>}
     {ready && available && !failed && <>
       {mode !== 'look' && <span className="image-tag before">{beforeLabel}</span>}
       {mode === 'compare' && <><div className="divider" style={{ left: `${split}%` }} aria-hidden="true"><span className="divider-handle"><Icon name="splitArrows" size={20}/></span></div><input className="comparison-range" type="range" min="0" max="100" value={split} onChange={e => setSplit(+e.target.value)} aria-label={t("이미지 비교 경계")} aria-valuetext={t("기준 이미지 {0}%, 필름 적용 {1}%", [split, 100 - split])} /></>}
-      {showResult && <span className={`image-tag after${computing ? ' busy' : ''}`}><i/> {computing ? t("새 설정 계산 중") : t("LUT 적용 · 100%")}</span>}
+      {showResult && <span className={`image-tag after${computing ? ' busy' : ''}`}><i/> {computing ? t("새 설정 계산 중") : t("LUT 적용 · {0}%", [strength])}</span>}
     </>}
+    {ready && !failed && <div className="zoom-bar" onDoubleClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
+      <button type="button" aria-label={t("축소")} onClick={() => zoom.step(-1)}>−</button>
+      <input type="range" min={0} max={100} step={1} value={zoom.sliderValue} aria-label={t("확대")} aria-valuetext={`${zoom.percent}%`} onChange={e => zoom.setSlider(Number(e.target.value))}/>
+      <button type="button" aria-label={t("확대")} onClick={() => zoom.step(1)}>+</button>
+      <button type="button" className="zoom-reset" title={t("더블클릭: 100% ↔ 화면 맞춤")} onClick={() => zoom.zoomed ? zoom.reset() : zoom.toActual()}>{zoom.zoomed ? `${zoom.percent}%` : t("맞춤")}</button>
+    </div>}
     {(!ready || failed || (mode !== 'original' && (!available || error))) && <div className="preview-overlay"><Icon name={error ? 'info' : available ? 'image' : 'film'} size={28}/><strong>{blockedReason ? t("카메라 입력을 확인해 주세요") : error ? t("미리보기를 만들지 못했습니다") : available ? (sample.inputKind === 'uploaded-srgb' ? t("내 사진에 LUT를 적용하는 중") : t("샘플 사진에 LUT를 적용하는 중")) : combo.status === 'unsupported' ? t("이 조합은 아직 지원하지 않아요") : t("아직 준비되지 않은 조합입니다")}</strong><p>{error || (!available ? runtimeMessage(locale, combo.reason) : sample.inputKind === 'uploaded-srgb' ? t("사진은 내 기기 안에서만 처리합니다.") : t("STD LUT로 브라우저에서 계산합니다."))}</p>{error && !blockedReason && retry && <button className="retry-button" onClick={retry}>{t("다시 시도")}</button>}</div>}
   </div>
 }
@@ -117,6 +126,8 @@ function TimingNumber({ value, min, max, step, label, onCommit, signed, suffix }
 }
 
 const FADE_MS = 220
+/** How long the mouse rests on a look in the list before the preview switches to it. */
+const HOVER_PREVIEW_MS = 350
 
 /** Rough name for the hue a recommended development leaves in 18% gray (CIELAB h°). */
 function castDirection(hue: number) {
@@ -176,6 +187,8 @@ function App() {
   const [sampleId, setSampleId] = useState('')
   const [cameraId, setCameraId] = useState(() => { try { return window.localStorage.getItem(CAMERA_STORAGE_KEY) || DEFAULT_CAMERA } catch { return DEFAULT_CAMERA } })
   const [mode, setMode] = useState<'original' | 'compare' | 'look'>('compare')
+  const [strength, setStrength] = useState(100)
+  const hoverTimer = useRef(0)
   const viewSwitch = useSegmentPill<HTMLDivElement>(`${mode}|${locale}`)
   // The library has two kinds of looks: film emulation (stocks + paper) and the camera makers' own colours.
   const [libraryGroup, setLibraryGroup] = useState<'film' | 'maker'>('film')
@@ -403,7 +416,7 @@ function App() {
     try {
       const data = format === 'zip'
         ? await buildLutZip([{ name: cubes.std, text: await timing.bake('std', exportCameraId) }, { name: cubes.vlog, text: await timing.bake('vlog', exportCameraId) }], readme, await lutLicenseFiles(catalog?.lutLicenses))
-        : await timing.bake(format, exportCameraId)
+        : strengthOn ? blendCube(await timing.bake(format, exportCameraId), strength / 100) : await timing.bake(format, exportCameraId)
       if (await saveFile(filename, data, format === 'zip' ? 'application/zip' : 'application/octet-stream')) reportDownload(filename, 'made'), setDownloaded(true), setNotice(`${filename} · 브라우저에서 만든 파일을 다운로드했습니다.`)
     } catch (e) { setNotice(e instanceof Error ? e.message : '다운로드하지 못했습니다.') }
     finally { setDownloading(false) }
@@ -412,9 +425,9 @@ function App() {
   // Text of the selected STD or V-Log LUT, exactly what the download would save.
   async function cameraCube(): Promise<string> {
     if (format === 'zip') throw new Error('STD 또는 V-Log 형식을 골라 주세요.')
-    if (timing.active) return timing.bake(format, exportCameraId)
-    if (!selectedAsset) throw new Error('STD 또는 V-Log 형식을 골라 주세요.')
-    return new TextDecoder().decode(await fetchVerifiedAsset(selectedAsset))
+    const text = timing.active ? await timing.bake(format, exportCameraId) : selectedAsset ? new TextDecoder().decode(await fetchVerifiedAsset(selectedAsset)) : ''
+    if (!text) throw new Error('STD 또는 V-Log 형식을 골라 주세요.')
+    return strengthOn ? blendCube(text, strength / 100) : text
   }
 
   async function download(asset: Asset, filename: string) {
@@ -424,7 +437,7 @@ function App() {
       const buffer = format === 'zip' && combo.files ? renameZipEntries(verified, {
         [selectStdAsset(combo, exportCameraId)!.name]: downloadFilename(film, combo.paper ? paper : undefined, combo.processMode, 'std', exportCameraId, printVariant(combo)),
         [combo.files.vlog.name]: downloadFilename(film, combo.paper ? paper : undefined, combo.processMode, 'vlog', exportCameraId, printVariant(combo)),
-      }) : verified
+      }) : strengthOn ? new TextEncoder().encode(blendCube(new TextDecoder().decode(verified), strength / 100)).buffer as ArrayBuffer : verified
       if (await saveFile(filename, buffer, asset.name.endsWith('.zip') ? 'application/zip' : 'application/octet-stream')) reportDownload(filename, 'file'), setDownloaded(true), setNotice(`${filename} · 검증된 파일을 다운로드했습니다.`)
     } catch (e) { setNotice(e instanceof Error ? e.message : '다운로드하지 못했습니다.') }
     finally { setDownloading(false) }
@@ -467,7 +480,9 @@ function App() {
     const name = downloadFilename(film, combo.paper ? paper : undefined, combo.processMode, kind, camera?.name || exportCameraId, printVariant(combo))
     return !code ? name : kind === 'zip' ? name.replace(/-([A-Za-z0-9]+)\.zip$/, `${code}-$1.zip`) : name.replace(/(VLOG)?\.cube$/, `${code}$1.cube`)
   }
-  const selectedFilename = nameFor(format)
+  // Strength is baked into STD cubes only (lutStrength.ts); V-Log and ZIP files stay at 100%.
+  const strengthOn = strength < 100 && format === 'std'
+  const selectedFilename = strengthOn ? strengthFilename(nameFor(format), strength) : nameFor(format)
   const timingReadme = () => [`sosang / ${combo.id}${code ? ` / ${timingLabel}` : ''}`, `Camera: ${camera?.name || exportCameraId}`, '',
     `${nameFor('std')}: ${exportCameraId} Standard -> V-Log Alchemy adapter -> print look.`, `${nameFor('vlog')}: Panasonic V-Log / V-Gamut -> sRGB.`,
     'Both are 33 x 33 x 33, full range 0..1. Apply only one creative cube.', '',
@@ -524,7 +539,7 @@ function App() {
             const speeds = family.variants.length > 1
             const starred = favoriteFilms.ids.has(f.id)
             return <div key={family.key} className={`film-group${current ? ' selected' : ''}${speeds ? ' has-speeds' : ''}${starred ? ' starred' : ''}`}>
-              <button className={`film-option ${current ? 'selected' : ''}`} aria-pressed={!!current} onClick={() => selectFilm(f.id)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}</small><strong>{shortName(f.name)}</strong><span>{f.use === 'sony_creative_look' ? t("소니 크리에이티브 룩") : f.use === 'ricoh_image_control' ? t("리코 이미지 컨트롤") : f.use === 'leica_look' ? t("라이카 룩") : f.use === 'nikon_picture_control' ? t("니콘 픽처 컨트롤") : f.brand === 'Nikon' ? (f.creator === 'Nikon' ? t("니콘 컬러 그레이딩") : f.creator) : f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{speeds && !current && <span className="speed-count" title={t("ISO {0}종", [family.variants.length])}><i aria-hidden="true"/>{family.variants.length}</span>}</button>
+              <button className={`film-option ${current ? 'selected' : ''}`} aria-pressed={!!current} onClick={() => selectFilm(f.id)} onPointerEnter={e => { if (e.pointerType !== 'mouse' || current) return; window.clearTimeout(hoverTimer.current); hoverTimer.current = window.setTimeout(() => selectFilm(f.id), HOVER_PREVIEW_MS) }} onPointerLeave={() => window.clearTimeout(hoverTimer.current)}><FilmCanister stock={f}/><span className="film-copy"><small>{f.brand.toUpperCase()}</small><strong>{shortName(f.name)}</strong><span>{f.use === 'sony_creative_look' ? t("소니 크리에이티브 룩") : f.use === 'ricoh_image_control' ? t("리코 이미지 컨트롤") : f.use === 'leica_look' ? t("라이카 룩") : f.use === 'nikon_picture_control' ? t("니콘 픽처 컨트롤") : f.brand === 'Nikon' ? (f.creator === 'Nikon' ? t("니콘 컬러 그레이딩") : f.creator) : f.type === 'supplied' ? t("필름 시뮬레이션 · STD") : f.type === 'positive' ? t("슬라이드 · 직접 스캔") : f.use === 'movie' ? t("컬러 네거티브 · 시네마") : t("컬러 네거티브")}{f.experimental && <em className="new-badge" title={t("데이터시트로 만든 Film Lab 초안 프로파일입니다. 실제 필름과 비교하지 않았습니다.")}>NEW</em>}</span></span>{speeds && !current && <span className="speed-count" title={t("ISO {0}종", [family.variants.length])}><i aria-hidden="true"/>{family.variants.length}</span>}</button>
               <button type="button" className="fav-toggle" aria-pressed={starred} aria-label={starLabel(starred, shortName(f.name))} title={starLabel(starred, shortName(f.name))} onClick={() => favoriteFilms.toggle(f.id)}><Icon name="star" size={14} filled={starred}/></button>
               {speeds && <div className="film-speeds" role="group" aria-label={t("{0} 감도 선택", [family.name])}><div>{family.variants.map(v => <button key={v.stock.id} type="button" aria-pressed={v.stock.id === film.id} className={v.stock.id === film.id ? 'active' : ''} title={shortName(v.stock.name)} aria-label={shortName(v.stock.name)} onClick={() => { setFamilyPick(pick => ({ ...pick, [family.key]: v.stock.id })); selectFilm(v.stock.id) }}>{v.iso}{v.shift && <sup>{v.shift}</sup>}{v.stock.experimental && <i className="speed-new"/>}</button>)}</div></div>}
             </div>
@@ -536,21 +551,23 @@ function App() {
           <div className="library-foot"><Icon name="film" size={16}/><span className="library-credits"><a href="https://github.com/andreavolpato/spektrafilm" target="_blank" rel="noreferrer">spektrafilm ↗</a>{catalog.nikonRecipes?.repository && <a href={catalog.nikonRecipes.repository} target="_blank" rel="noreferrer">Nikon Recipes · shouryan01 ↗</a>}</span></div>
         </aside>
 
-        <section className="preview-panel" ref={previewPanel} tabIndex={-1} aria-label={t("룩 미리보기")}>
+        <section className={`preview-panel${dragging ? ' dragging' : ''}`} ref={previewPanel} tabIndex={-1} aria-label={t("룩 미리보기")} onDragOver={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) void upload.upload(file) }}>
+          {dragging && <div className="panel-drop" aria-hidden="true"><Icon name="upload" size={28}/><strong>{t("놓으면 바로 미리보기에 적용돼요")}</strong></div>}
           <div className="preview-heading"><div><span className="eyebrow">{isSony ? t("SONY 크리에이티브 룩") : isRicoh ? t("RICOH 이미지 컨트롤") : isLeica ? t("LEICA 룩") : isNikonPC ? t("NIKON 픽처 컨트롤") : isNikon ? t("NIKON 이미징 레시피") + (film.creator && film.creator !== 'Nikon' ? ` · ${film.creator}` : '') : isSupplied ? t("FUJIFILM 시뮬레이션") : film.brand.toUpperCase()}</span><div className="film-title-row"><h2>{shortName(film.name)}</h2><WhiteBalanceGuide locale={locale} t={t}/></div><p className="selected-paper">{isDigital ? (isSupplied ? t("STD LUT · 인화지 없음") : isSlide ? t("슬라이드 직접 스캔") : t("디지털 스캔 · 실험")) : `+ ${paperLabel(paper, true)}`}</p>{timing.available ? <p className="film-cast-badge look-status" title={lookStatus || undefined}>{lookStatus || '\u00a0'}</p> : presetLabel && <p className="film-cast-badge">{presetLabel}</p>}</div><button className="upload-button" disabled={upload.loading} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16}/><span>{upload.loading ? t("읽는 중…") : upload.photo ? t("사진 바꾸기") : t("사진 업로드")}</span></button></div>
                     <div className="preview-toolbar"><button className="film-jump" aria-controls="film-library" aria-label={t("필름 선택")} onClick={() => { filmLibrary.current?.focus({ preventScroll: true }); filmLibrary.current?.scrollIntoView({ block: 'start' }) }}>{t("필름 고르기")}<Icon name="chevron" size={13}/></button>{(combo.status !== 'ready' || blockedReason) && <span className="preview-status"><i className="muted-dot"/>{t("미지원 / 미생성")}</span>}<div ref={viewSwitch} className="view-switch segmented"><button title={t("원본 보기")} aria-label={t("원본 보기")} aria-pressed={mode === 'original'} className={mode === 'original' ? 'active' : ''} onClick={() => setMode('original')}>{t("원본")}</button><button title={t("비교 보기")} aria-label={t("비교 보기")} aria-pressed={mode === 'compare'} className={mode === 'compare' ? 'active' : ''} onClick={() => setMode('compare')}><Icon name="compare" size={16}/>{t("비교")}</button><button title={t("적용 결과만 보기")} aria-label={t("적용 결과만 보기")} aria-pressed={mode === 'look'} className={mode === 'look' ? 'active' : ''} onClick={() => setMode('look')}>{t("적용")}</button></div></div>
-          <Preview locale={locale} t={t} key={sample.id} sample={sample} combo={combo} blockedReason={blockedReason} mode={mode} resultPath={resultPath} processingError={processingError} retry={retryPreview} lookLabel={`${film.name} · ${processLabel} · ${previewStdLabel}`}/>
+          <Preview locale={locale} t={t} strength={strength} key={sample.id} sample={sample} combo={combo} blockedReason={blockedReason} mode={mode} resultPath={resultPath} processingError={processingError} retry={retryPreview} lookLabel={`${film.name} · ${processLabel} · ${previewStdLabel}`}/>
+          <div className="strength-row"><label htmlFor="lut-strength">{t("LUT 강도")}</label><input id="lut-strength" type="range" min={0} max={100} step={5} value={strength} onChange={e => { setStrength(Number(e.target.value)); setNotice('') }}/><output htmlFor="lut-strength">{strength}%</output><button type="button" disabled={strength === 100} onClick={() => { setStrength(100); setNotice('') }}>{t("100%로")}</button></div>
           {(blockedReason || combo.status !== 'ready') && <div className="preview-caption"><span>{blockedReason ? t("LUT 미적용 · 원본만 표시") : t("선택한 룩의 준비 상태를 확인해 주세요")}</span></div>}
-          <div className={`photo-upload ${dragging ? 'dragging' : ''}`} onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={e => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) void upload.upload(file) }}>
+          <div className={`photo-upload ${dragging ? 'dragging' : ''}`} onClick={e => { if (!(e.target as HTMLElement).closest('button, input, a')) fileInput.current?.click() }}>
             <input ref={fileInput} className="file-input" type="file" accept={PHOTO_ACCEPT} aria-label={t("사진 파일 선택")} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload.upload(file) }}/>
-            <p className="upload-hint"><Icon name="upload" size={15}/><span>{dragging ? t("놓으면 바로 미리보기에 적용돼요") : t("여기에 사진을 놓아보세요")} <small>{t("JPG · PNG · WebP / 최대 30 MB · 기기 안에서 처리")}</small></span></p>
+            <p className="upload-hint"><Icon name="upload" size={15}/><span>{dragging ? t("놓으면 바로 미리보기에 적용돼요") : t("사진을 미리보기 어디에나 놓거나, 여기를 눌러 고르세요")} <small>{t("JPG · PNG · WebP / 최대 30 MB · 기기 안에서 처리")}</small></span></p>
             {upload.photo && <div className="uploaded-photo"><button className={`uploaded-choice ${activePhoto ? 'selected' : ''}`} aria-pressed={!!activePhoto} onClick={() => { setSampleId('@upload') }}><img src={upload.photo.sample.path} alt=""/><span><strong>{upload.photo.sample.name}</strong><small>{upload.photo.originalWidth} × {upload.photo.originalHeight} {t("· 미리보기")} {upload.photo.sample.width} × {upload.photo.sample.height}</small></span>{activePhoto && <Icon name="check" size={15}/>}</button><button className="remove-photo" aria-label={t("업로드한 사진 제거")} onClick={() => { upload.clear(); if (activePhoto) chooseSample(catalog.samples[0].id) }}><Icon name="close" size={16}/></button></div>}
             <p className="upload-error" role="alert">{message(upload.error)}</p>
             <span className="sr-only" role="status">{upload.loading ? t("사진을 읽고 있습니다.") : upload.photo ? t("{0} 사진을 불러왔습니다.", [upload.photo.sample.name]) : ''}</span>
           </div>
           <div className="samples-heading"><span className="section-label">{t("샘플로 둘러보기")}</span></div>
           <div className="sample-grid">{catalog.samples.map(s => <button key={s.id} className={`sample-option ${sample.id === s.id ? 'selected' : ''}`} aria-pressed={sample.id === s.id} onClick={() => chooseSample(s.id)}><div><img src={serverUrl(s.thumbnailPath || s.path)} alt="" loading="lazy"/>{sample.id === s.id && <span><Icon name="check" size={12}/></span>}</div><strong>{sampleText(s, 'name', locale)}</strong></button>)}</div>
-          <div className="preview-note"><Icon name="info" size={15}/><p>{blockedReason ? t("카메라 입력을 확인하기 전에는 LUT를 적용하지 않습니다. 현재 사진은 원본입니다.") : activePhoto ? t("선택한 카메라의 STD LUT를 100% 적용합니다. 미리보기는 최대 2,048px입니다.") : sample.inputKind === 'synthetic-srgb' ? t("sRGB 테스트 패턴 · S1II STD 기준") : sample.inputKind === 'review-jpeg' ? t("리뷰 JPG에 선택한 다운로드용 STD LUT를 100% 적용합니다.") : t("Standard 샘플에는 S1II STD LUT를 100% 적용합니다.")} <button onClick={() => dialog.current?.showModal()}>{t("생성 방식")}</button></p></div>
+          <div className="preview-note"><Icon name="info" size={15}/><p>{blockedReason ? t("카메라 입력을 확인하기 전에는 LUT를 적용하지 않습니다. 현재 사진은 원본입니다.") : activePhoto ? t("선택한 카메라의 STD LUT를 {0}% 적용합니다. 미리보기는 최대 2,048px입니다.", [strength]) : sample.inputKind === 'synthetic-srgb' ? t("sRGB 테스트 패턴 · S1II STD 기준") : sample.inputKind === 'review-jpeg' ? t("리뷰 JPG에 선택한 다운로드용 STD LUT를 {0}% 적용합니다.", [strength]) : t("Standard 샘플에는 S1II STD LUT를 {0}% 적용합니다.", [strength])} <button onClick={() => dialog.current?.showModal()}>{t("생성 방식")}</button></p></div>
           {sample.inputKind !== 'review-jpeg' && sample.source && <div className="sample-credit">{sampleText(sample, 'credit', locale)}{sample.source && <a href={sample.source} target="_blank" rel="noreferrer">{t("출처")} <Icon name="external" size={10}/></a>}</div>}
         </section>
 
@@ -585,12 +602,13 @@ function App() {
             {!isSupplied && camera?.cameraUse === 'post-only' && format !== 'vlog' && <p className="reference-export-note">{t("이 모델의 STD LUT는 편집 프로그램용입니다. 카메라 내 LUT 적용 지원을 뜻하지 않습니다.")}</p>}
             <label className="output-label" htmlFor="output-format">{t("파일 형식")}</label><select id="output-format" value={format} onChange={e => { setFormat(e.target.value as typeof format); setNotice('') }}><option value="std">{`${stdLabel} (.cube)`}</option>{!isSupplied && <><option value="vlog">V-Log / V-Gamut (.cube)</option><option value="zip">{t("카메라별 STD + V-Log (ZIP)")}</option></>}</select>
             <p className="export-process">{shortName(film.name)} <span>· {isDigital ? t("인화지 없음") : paperLabel(paper, true)}</span><code className="export-filename">{selectedFilename}</code></p>
+            {strength < 100 && <p className="reference-export-note">{format === 'std' ? t("LUT 강도 {0}%가 파일에 들어가요. 카메라에서는 이 파일을 100%로 쓰면 미리보기와 같아요.", [strength]) : t("LUT 강도는 STD 파일에만 들어가요. V-Log·ZIP 파일은 100%로 받아요.")}</p>}
             {/* Desktop app: writing to the camera comes first, the file download below it. */}
             {!isMobileApp() && <CameraRegister t={t} filename={selectedFilename} format={format} ready={canDownload} getCube={cameraCube}/>}
             <button className={`download-button${downloading ? ' is-busy' : downloaded ? ' is-done' : ''}`} aria-label={t("{0} LUT 다운로드", [`${processLabel} · ${formatName}`])} title={selectedFilename} disabled={!canDownload || downloading} onClick={() => { if (timing.active) void downloadTiming(selectedFilename, { std: nameFor('std'), vlog: nameFor('vlog') }, timingReadme()); else if (selectedAsset) void download(selectedAsset, selectedFilename) }}><span className="download-icon" aria-hidden="true">{downloading ? <i className="download-spinner"/> : <Icon name={downloaded ? 'check' : 'download'} size={18}/>}</span><span>{downloading ? t("파일 검증 중…") : downloaded ? t("다운로드 완료") : combo.status === 'ready' ? t("LUT 다운로드") : t("다운로드 준비 전")}</span>{!downloading && !downloaded && <Icon name="arrow" size={17}/>}</button>
             <div className="download-meta">{selectedAsset ? <span>{sizeLabel(selectedAsset.bytes)}</span> : canDownload ? <span>{t("브라우저에서 만듦")}</span> : !detailsReady || timing.loading ? <span>{t("불러오는 중…")}</span> : <span>{combo.status === 'unsupported' ? t("이 조합은 지원하지 않습니다.") : t("생성된 파일이 없습니다.")}</span>}</div>
             <p className="download-notice" role="status" aria-live="polite">{message(notice)}</p>
-            <p className="download-tip">{t("32GB 이하 SD 카드(FAT32)는 파일 이름을 영문·숫자 8자 이내로 줄여야 카메라 목록에 보입니다. LUMIX Lab 앱에는 ZIP을 풀어 .cube 파일을 넣으세요.")}</p>
+            <p className="download-tip">{t("파일 이름은 영문·숫자로만 두세요. LUMIX Lab 앱에는 ZIP을 풀어 .cube 파일을 넣으세요.")}</p>
             {isMobileApp() ? <>
               <button type="button" className="camera-sheet-open" disabled={!canDownload} onClick={() => cameraSheet.current?.showModal()}><Icon name="camera" size={17}/><span>{t("카메라에 넣기")}</span></button>
               <dialog ref={cameraSheet} className="camera-sheet" aria-label={t("카메라에 넣기")} onClick={e => { if (e.target === e.currentTarget) cameraSheet.current?.close() }}>
@@ -610,6 +628,7 @@ function App() {
     <ContactDialog open={contactOpen} onClose={() => setContactOpen(false)} locale={locale} t={t}/>
     <dialog ref={dialog} className="details-dialog" onClick={e => { if (e.target === dialog.current) dialog.current?.close() }}>
       <div className="dialog-inner"><div className="dialog-heading"><div><span className="eyebrow">sosang</span><h2>{t("출처/라이선스")}</h2></div><button className="icon-button" onClick={() => dialog.current?.close()} aria-label={t("상세 정보 닫기")}><Icon name="close"/></button></div>
+      {isApp() && !isMobileApp() && <UpdateCheck t={t}/>}
       <p className="detail-intro">{film.name} · {processLabel}</p>
       {isSony ? <>
         <h3>{t("소니 크리에이티브 룩 · sosang 변환")}</h3><p>{t("소니 알파 카메라에 들어 있는 크리에이티브 룩을 sosang이 LUMIX Standard용 LUT로 만들었습니다. 같은 RAW 사진을 Imaging Edge에서 ST와 이 룩으로 각각 렌더링해 둘의 차이를 맞춘 근사치이며, 소니 공식 배포본이 아닙니다.")}</p>

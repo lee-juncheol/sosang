@@ -240,6 +240,8 @@ export function cameraRestoreBackup(id: string, onProgress?: (step: CameraProgre
 export type AppUpdate = { version: string; currentVersion: string; notes: string | null }
 export type AppUpdateProgress = { downloaded: number; total: number | null }
 /** Newer version announced by the update server, or null when up to date. */
+/** Version of the installed desktop app (Tauri). */
+export const installedAppVersion = (): Promise<string> => import('@tauri-apps/api/app').then(m => m.getVersion())
 export const appCheckUpdate = () => cameraCall<AppUpdate | null>('app_check_update')
 /** Download, verify and install the update, then restart the app (does not return on success). */
 export async function appInstallUpdate(onProgress?: (p: AppUpdateProgress) => void): Promise<void> {

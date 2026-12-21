@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
-import { appCheckUpdate, appInstallUpdate, CameraError, isApp, type AppUpdate, type AppUpdateProgress } from './platform.ts'
+import { appCheckUpdate, appInstallUpdate, installedAppVersion, CameraError, isApp, type AppUpdate, type AppUpdateProgress } from './platform.ts'
 import './updateBanner.css'
 
 const CHECK_DELAY_MS = 3000
+/** Fired by UpdateCheck when a manual check finds a newer version, so the banner shows again. */
+const FOUND_EVENT = 'sosang:update-found'
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
 
 /** Desktop app only: checks once after start-up and offers a newer version. Nothing is shown
@@ -18,7 +20,9 @@ export function UpdateBanner({ t }: { t: Translate }) {
   useEffect(() => {
     if (!isApp()) return
     const timer = window.setTimeout(() => { appCheckUpdate().then(setUpdate).catch(() => {}) }, CHECK_DELAY_MS)
-    return () => window.clearTimeout(timer)
+    const found = (e: Event) => { setUpdate((e as CustomEvent<AppUpdate>).detail); setDismissed(false) }
+    window.addEventListener(FOUND_EVENT, found)
+    return () => { window.clearTimeout(timer); window.removeEventListener(FOUND_EVENT, found) }
   }, [])
 
   if (!update || dismissed) return null
@@ -49,5 +53,27 @@ export function UpdateBanner({ t }: { t: Translate }) {
       <button type="button" className="primary" disabled={installing} onClick={() => void install()}>{installing ? t("설치 중…") : t("업데이트하고 다시 시작")}</button>
       <button type="button" disabled={installing} onClick={() => setDismissed(true)}>{t("나중에")}</button>
     </span>
+  </div>
+}
+
+/** "Check for updates" button for the about dialog (desktop app only). A newer version
+ *  reopens the banner at the top, where it is installed. */
+export function UpdateCheck({ t }: { t: Translate }) {
+  const [state, setState] = useState<'idle' | 'checking' | 'latest' | 'found' | 'error'>('idle')
+  const [version, setVersion] = useState('')
+  async function check() {
+    setState('checking')
+    try {
+      const update = await appCheckUpdate()
+      if (update) { setVersion(update.version); setState('found'); window.dispatchEvent(new CustomEvent(FOUND_EVENT, { detail: update })) }
+      else { setVersion(await installedAppVersion()); setState('latest') }
+    } catch { setState('error') }
+  }
+  const status = state === 'latest' ? t("최신 버전이에요 ({0}).", [version])
+    : state === 'found' ? t("새 버전 {0}이 있어요. 화면 위 알림에서 설치하세요.", [version])
+    : state === 'error' ? t("업데이트 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.") : ''
+  return <div className="update-check">
+    <button type="button" disabled={state === 'checking'} onClick={() => void check()}>{state === 'checking' ? t("확인 중…") : t("업데이트 확인")}</button>
+    <span role="status" aria-live="polite">{status}</span>
   </div>
 }
