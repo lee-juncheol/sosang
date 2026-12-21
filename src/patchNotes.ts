@@ -11,6 +11,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-21-1.0.5', date: '2026-12-21', app: '1.0.5', items: {
+    ko: ['LUT 파일 이름을 전체 이름으로 바꿨어요(예: Portra400.cube, LeicaVivid.cube). 소니·리코·라이카 색은 앞에 제조사 이름이 붙어요.'],
+    en: ['LUT files now use the full look name (for example Portra400.cube, LeicaVivid.cube). Sony, Ricoh and Leica looks start with the maker name.'] } },
   { id: '2026-12-21-1.0.4', date: '2026-12-21', app: '1.0.4', items: {
     ko: ['앱에서도 쉬운 모드를 쓸 수 있어요. 색을 고르면 USB로 연결한 카메라에 바로 넣고, 연결한 기종에 맞는 파일을 알아서 골라요. S9·L10은 SD 카드 설정 파일에 넣는 방법도 함께 안내해요.',
       '스튜디오에서 [카메라로 바로 넣기]를 LUT 다운로드보다 위로 올렸어요.'],
