@@ -46,7 +46,8 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
   useEffect(() => { if (!zoom) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setZoom('') }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [zoom])
   const [cam, setCam] = useState<string>(() => { try { return window.localStorage.getItem(EASY_CAMERA_KEY) || '' } catch { return '' } })
   const [video, setVideo] = useState(false)
-  const [how, setHow] = useState<How>('app')
+  // On a phone the phone method (LUMIX Lab) comes first; on a computer the app.
+  const [how, setHow] = useState<How>(() => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 820px), (pointer: coarse)').matches ? 'phone' : 'app')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
@@ -170,7 +171,8 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
           <Compare before={img(sample, 'orig')} after={img(sample, look.id)} left={t('원래')} right={lookName(look)} alt={look.name}/>
           {group.samples.length > 1 && <div className="easy-samples" role="group" aria-label={t('다른 사진으로 보기')}>{group.samples.map((s, i) => <button key={s} type="button" aria-pressed={i === sampleIdx} className={i === sampleIdx ? 'on' : undefined} onClick={() => setSampleIdx(i)}><img src={img(s, look.id)} alt="" loading="lazy"/></button>)}</div>}
         </div>
-        <div className="easy-cards">{group.looks.map((l, i) => <button key={l.id} type="button" aria-pressed={l.id === look.id} className={l.id === look.id ? 'on' : undefined} onClick={() => setLookId(l.id)}>
+        <p className="easy-pick"><b>{lookName(look)}</b> {t(look.desc)} <em>{sourceName(look.id)}</em></p>
+        <div className="easy-cards">{group.looks.map((l, i) => <button key={l.id} type="button" aria-pressed={l.id === look.id} className={l.id === look.id ? 'on' : undefined} onClick={e => { setLookId(l.id); e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }) }}>
           <img src={img(sample, l.id)} alt="" loading="lazy"/>
           <span><b>{lookName(l)}{i === 0 && group.kind === 'situation' && <em> · {t('추천')}</em>}</b><small>{t(l.desc)}</small>{group.kind === 'situation' && <em>{sourceName(l.id)}</em>}</span>
         </button>)}</div>
