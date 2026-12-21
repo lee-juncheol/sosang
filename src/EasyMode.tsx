@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Catalog, Stock } from './types'
 import type { Locale, Translate } from './i18n'
-import { serverUrl } from './platform.ts'
+import { isApp, serverUrl } from './platform.ts'
+import { CameraRegister } from './CameraRegister'
 import { CAMERA_STORAGE_KEY } from './lookSelection'
 import { EASY_GROUPS, RECIPE_COVER, type EasyGroup } from './easyCuration'
-import { easyFilename } from './easyNames.ts'
+import { easyCameraId, easyFilename } from './easyNames.ts'
 import { OPEN_APP_PROMO } from './AppPromo'
 export { easyFilename }
 import './easyMode.css'
@@ -31,10 +32,12 @@ function Compare({ before, after, left, right, alt }: { before: string; after: s
   </div>
 }
 
-export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes }: {
+export function EasyMode({ catalog, locale, t, download, cube, openStudio, openRecipes }: {
   catalog: Catalog; locale: Locale; t: Translate
   /** Saves the look's file for the camera ('' when the look has one file for every body); resolves with the saved file name. */
   download: (lookId: string, cameraId: string, kind: 'std' | 'vlog') => Promise<string>
+  /** The same file as text, for writing it straight to a camera from the desktop app. */
+  cube: (lookId: string, cameraId: string, kind: 'std' | 'vlog') => Promise<string>
   openStudio: (lookId?: string, cameraId?: string) => void
   openRecipes: () => void
 }) {
@@ -47,7 +50,9 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
   const [cam, setCam] = useState<string>(() => { try { return window.localStorage.getItem(EASY_CAMERA_KEY) || '' } catch { return '' } })
   const [video, setVideo] = useState(false)
   // On a phone the phone method (LUMIX Lab) comes first; on a computer the app.
-  const [how, setHow] = useState<How>(() => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 820px), (pointer: coarse)').matches ? 'phone' : 'app')
+  // In the desktop app the camera is written directly on the get screen; the put screen only lists the other ways.
+  const app = isApp()
+  const [how, setHow] = useState<How>(() => app ? 'sd' : typeof window !== 'undefined' && window.matchMedia?.('(max-width: 820px), (pointer: coarse)').matches ? 'phone' : 'app')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
@@ -92,7 +97,7 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
     finally { setBusy(false) }
   }
 
-  const Steps = ({ n }: { n: number }) => <ol className="easy-steps">{[t('고르기'), t('색'), t('받기'), t('넣기')].map((label, i) => <li key={label} className={i + 1 === n ? 'on' : i + 1 < n ? 'done' : undefined}><i>{i + 1 < n ? '✓' : i + 1}</i>{label}</li>)}</ol>
+  const Steps = ({ n }: { n: number }) => <ol className="easy-steps">{(app ? [t('고르기'), t('색'), t('넣기')] : [t('고르기'), t('색'), t('받기'), t('넣기')]).map((label, i) => <li key={label} className={i + 1 === n ? 'on' : i + 1 < n ? 'done' : undefined}><i>{i + 1 < n ? '✓' : i + 1}</i>{label}</li>)}</ol>
   const CamChips = () => <div className="easy-cams" role="radiogroup" aria-label={t('내 카메라')}>{models.map(m => <button key={m.id} type="button" role="radio" aria-checked={cam === m.id} className={cam === m.id ? 'on' : undefined} onClick={() => chooseCam(m.id)}>{shortCam(m.name)}</button>)}</div>
   const Tile = ({ g }: { g: EasyGroup }) => <button type="button" className="easy-tile" onClick={() => chooseGroup(g.id)}><img src={img(g.cover || g.samples[0], g.looks[0].id)} alt="" loading="lazy"/><span><b>{t(g.label)}</b><small>{g.kind === 'brand' ? `${t(g.hint)} · ${t('{0}가지', [g.looks.length])}` : t(g.hint)}</small></span></button>
   const situations = groups.filter(g => g.kind === 'situation'), brands = groups.filter(g => g.kind === 'brand')
@@ -186,12 +191,27 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
     </>}
 
     {screen === 'get' && <>
-      <Top n={3} next={saved ? <button type="button" className="easy-btn pri" onClick={() => go('put')}>{t('넣는 방법 보기')} →</button> : undefined}/>
-      <h2>{perCamera ? t('내 카메라에 맞는 파일 받기') : t('파일 받기')}</h2>
-      <p className="easy-lead">{perCamera ? t('필름 색은 카메라 기종마다 파일이 조금씩 달라요. 내 카메라를 골라 주세요.') : t('이 색은 모든 루믹스에 같은 파일을 써요. 카메라를 고르지 않아도 돼요.')}</p>
+      <Top n={3} next={saved && !app ? <button type="button" className="easy-btn pri" onClick={() => go('put')}>{t('넣는 방법 보기')} →</button> : undefined}/>
+      <h2>{app ? t('카메라에 넣기') : perCamera ? t('내 카메라에 맞는 파일 받기') : t('파일 받기')}</h2>
+      <p className="easy-lead">{app ? (perCamera ? t('카메라를 USB로 연결하고 목록을 읽으면, 기종에 맞는 파일을 골라 바로 넣어요. SD 카드는 필요 없어요.') : t('카메라를 USB로 연결하고 목록을 읽은 뒤 바로 넣어요. 이 색은 모든 루믹스에 같은 파일을 써요.'))
+        : perCamera ? t('필름 색은 카메라 기종마다 파일이 조금씩 달라요. 내 카메라를 골라 주세요.') : t('이 색은 모든 루믹스에 같은 파일을 써요. 카메라를 고르지 않아도 돼요.')}</p>
       <div className="easy-getgrid">
       <figure className="easy-final"><img src={img(sample, look.id)} alt={lookName(look)}/><figcaption><span>{t(group.label)}</span><b>{lookName(look)}</b><small>{sourceName(look.id)}</small></figcaption></figure>
       <div>
+      {app ? <div className="easy-box easy-app-put">
+        {perCamera && <p className="easy-note first">{camera ? t('{0}용 파일로 넣어요.', [shortCam(camera.name)]) : t('목록을 읽으면 연결한 카메라에 맞는 파일을 골라요.')}</p>}
+        <CameraRegister t={t} filename={filename} format={kind} ready getCube={() => cube(look.id, perCamera ? cam : '', kind)}
+          onCamera={model => { if (perCamera) chooseCam(easyCameraId(model, models.map(m => m.id))) }}/>
+        {perCamera && camera?.cameraUse === 'post-only' && <p className="easy-note">{t('GH6은 카메라 안에서 바로 색을 입히지 못해요. 이 파일은 컴퓨터 편집 프로그램에서 쓰는 용도예요.')}</p>}
+        <p className="easy-note">{kind === 'vlog' ? t('V-Log 동영상용 파일이에요. 카메라를 V-Log로 두고 쓰세요.') : <>{t('사진용 파일이에요. 카메라의 사진 스타일을')} <b>{t('표준')}</b>{t('으로 두고 쓰세요.')}</>}
+          {vlogOk && <> <button type="button" className="easy-link inline" onClick={() => setVideo(v => !v)}>{video ? t('사진용으로 돌아가기') : t('동영상을 V-Log로 찍으세요?')}</button></>}</p>
+        <div className="easy-use"><button type="button" className="shot" onClick={() => setZoom(realtime)} aria-label={t('크게 보기')}><img className="manual" src={realtime} alt="" loading="lazy"/></button>
+          <p><b>{t('넣은 뒤 카메라에서 골라 쓰기')}</b>{t('사진 스타일 → 실시간 LUT에서 방금 넣은 색을 고르세요.')}</p></div>
+        {error && <p className="easy-error" role="alert">{error}</p>}
+        <p className="easy-alt"><button type="button" className="easy-link inline" disabled={busy || (perCamera && !cam)} onClick={() => void save()}>{busy ? t('받는 중…') : t('파일로 저장')}</button>
+          <button type="button" className="easy-link inline" onClick={() => go('put')}>{t('SD 카드나 휴대폰으로 넣기')}</button></p>
+        {perCamera && <details className="easy-help"><summary>{t('카메라를 직접 고르기')}</summary><CamChips/></details>}
+      </div> : <>
       {perCamera && <><div className="easy-label first">{t('내 카메라')}</div><CamChips/></>}
       <div className="easy-box">
         <div className="easy-file"><b>{lookName(look)} <span>· {sourceName(look.id)}</span></b><code>{filename}</code></div>
@@ -200,27 +220,27 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
         {perCamera && camera?.cameraUse === 'post-only' && <p className="easy-note">{t('GH6은 카메라 안에서 바로 색을 입히지 못해요. 이 파일은 컴퓨터 편집 프로그램에서 쓰는 용도예요.')}</p>}
         <p className="easy-note">{kind === 'vlog' ? t('V-Log 동영상용 파일이에요. 카메라를 V-Log로 두고 쓰세요.') : <>{t('사진용 파일이에요. 카메라의 사진 스타일을')} <b>{t('표준')}</b>{t('으로 두고 쓰세요.')}</>}
           {vlogOk && <> <button type="button" className="easy-link inline" onClick={() => setVideo(v => !v)}>{video ? t('사진용으로 돌아가기') : t('동영상을 V-Log로 찍으세요?')}</button></>}</p>
+      </div></>}
       </div>
       </div>
-      </div>
-      <div className="easy-foot"><button type="button" className="easy-btn" onClick={back}>← {t('이전')}</button><span>{perCamera ? (camera ? camera.name : t('카메라를 골라 주세요')) : t('모든 루믹스 공통')}</span>{saved ? <button type="button" className="easy-btn pri" onClick={() => go('put')}>{t('넣는 방법 보기')} →</button> : <span/>}</div>
+      <div className="easy-foot"><button type="button" className="easy-btn" onClick={back}>← {t('이전')}</button><span>{perCamera ? (camera ? camera.name : t('카메라를 골라 주세요')) : t('모든 루믹스 공통')}</span>{saved && !app ? <button type="button" className="easy-btn pri" onClick={() => go('put')}>{t('넣는 방법 보기')} →</button> : app ? <button type="button" className="easy-btn pri" onClick={() => { setLookId(''); go('home') }}>{t('다른 색도 넣기')}</button> : <span/>}</div>
     </>}
 
     {screen === 'put' && <>
-      <Top n={4} next={<button type="button" className="easy-btn pri" onClick={() => { setLookId(''); go('home') }}>{t('다른 색도 넣기')}</button>}/>
+      <Top n={app ? 3 : 4} next={<button type="button" className="easy-btn pri" onClick={() => { setLookId(''); go('home') }}>{t('다른 색도 넣기')}</button>}/>
       <h2>{t('카메라에 넣기')} {perCamera && camera && <span className="easy-chip">{shortCam(camera.name)}</span>}</h2>
       {saved && <p className="easy-saved">✓ {t('{0} 를 받았어요.', [saved])}</p>}
       {perCamera && camera?.cameraUse === 'post-only' && <p className="easy-note">{t('GH6은 카메라 안에서 바로 색을 입히지 못해요. 이 파일은 컴퓨터 편집 프로그램에서 쓰는 용도예요.')}</p>}
       <p className="easy-lead">{t('편한 방법 하나만 고르세요.')}</p>
-      <div className="easy-seg" role="tablist">{([['app', t('sosang 앱으로'), t('USB 연결 · SD 카드 필요 없음')], ['phone', t('휴대폰으로'), t('LUMIX Lab · 컴퓨터 필요 없음')], ['sd', t('SD 카드로'), t('카드 리더기 필요')]] as const).map(([id, label, sub]) => <button key={id} type="button" role="tab" aria-selected={how === id} className={how === id ? 'on' : undefined} onClick={() => setHow(id)}><b>{label}</b><small>{sub}</small></button>)}</div>
+      <div className="easy-seg" role="tablist">{([['app', t('sosang 앱으로'), t('USB 연결 · SD 카드 필요 없음')], ['phone', t('휴대폰으로'), t('LUMIX Lab · 컴퓨터 필요 없음')], ['sd', t('SD 카드로'), t('카드 리더기 필요')]] as const).filter(([id]) => !app || id !== 'app').map(([id, label, sub]) => <button key={id} type="button" role="tab" aria-selected={how === id} className={how === id ? 'on' : undefined} onClick={() => setHow(id)}><b>{label}</b><small>{sub}</small></button>)}</div>
       <ol className="easy-howto">{steps[how].map(([src, title, body, shape], i) => <li key={i} className={shape === 'wide' ? 'wide' : undefined}><b><span className="n">{i + 1}</span>{title}</b><p>{body}</p>
         {how === 'app' && i === 0 && <button type="button" className="easy-btn pri" onClick={openApp}>{t('앱 받기')}</button>}
         {src && <button type="button" className="shot" onClick={() => setZoom(src)} aria-label={t('크게 보기')}><img className={shape} src={src} alt="" loading="lazy"/><span className="zoom-hint">{t('크게 보기')}</span></button>}</li>)}</ol>
       <p className="easy-caption">{captions[how]}</p>
       <details className="easy-help"><summary>{t('파일이 안 보여요')}</summary><p>{t('① 압축 파일(.zip)이 아니라 .cube 파일인지 ② 카드 맨 처음 화면에 있는지 ③ 이름이 영문·숫자 8자 이내인지 확인해 보세요. LUMIX Lab은 파일 이름에 한글이 있으면 못 읽어요.')}</p></details>
       <details className="easy-help"><summary>{t('찍었는데 색이 안 바뀌어요')}</summary><p>{t('JPG로 찍어야 색이 남아요(RAW만 찍으면 안 남아요). 사진 스타일이 표준인지, LUT 강도가 100%인지 확인해 보세요.')}</p></details>
-      {zoom && <div className="easy-zoom" role="dialog" aria-modal="true" onClick={() => setZoom('')}><img src={zoom} alt=""/><button type="button" className="easy-zoom-close" aria-label={t('닫기')}>×</button></div>}
       <div className="easy-foot"><button type="button" className="easy-btn" onClick={back}>← {t('이전')}</button><span>{t('다 넣었나요?')}</span><button type="button" className="easy-btn pri" onClick={() => { setLookId(''); go('home') }}>{t('다른 색도 넣기')}</button></div>
     </>}
+    {zoom && <div className="easy-zoom" role="dialog" aria-modal="true" onClick={() => setZoom('')}><img src={zoom} alt=""/><button type="button" className="easy-zoom-close" aria-label={t('닫기')}>×</button></div>}
   </div>
 }
