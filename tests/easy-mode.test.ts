@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { EASY_GROUPS, RECIPE_COVER } from '../src/easyCuration.ts'
-import { easyFilename } from '../src/easyNames.ts'
+import { easyCameraId, easyFilename } from '../src/easyNames.ts'
 import type { Catalog } from '../src/types.ts'
 
 const catalog = JSON.parse(readFileSync(new URL('../public/catalog.json', import.meta.url), 'utf8')) as Catalog
@@ -23,16 +23,29 @@ test('every easy-mode look exists in the catalog and has a preview', () => {
   assert.ok(existsSync(new URL(`../public/easy/img/${RECIPE_COVER.join('__')}.jpg`, import.meta.url)), 'recipe cover')
 })
 
-test('easy-mode file names are 8 ASCII letters or digits and never clash', () => {
+test('easy-mode file names are ASCII letters or digits and never clash', () => {
   for (const kind of ['std', 'vlog'] as const) {
     const seen = new Map<string, string>()
     for (const id of new Set(EASY_GROUPS.flatMap(g => g.looks.map(l => l.id)))) {
       const name = easyFilename(stocks.get(id)!, kind)
-      assert.match(name, /^[A-Z0-9]{1,8}\.cube$/, `${id} → ${name}`)
+      assert.match(name, /^[A-Za-z0-9]{1,90}\.cube$/, `${id} → ${name}`)
       assert.ok(!seen.has(name) || seen.get(name) === id, `${id} and ${seen.get(name)} → ${name}`)
       seen.set(name, id)
     }
   }
-  assert.equal(easyFilename({ name: 'Classic Chrome', type: 'supplied', brand: 'Fujifilm' }, 'std'), 'FCCHROME.cube')
-  assert.equal(easyFilename({ name: 'Kodak Portra 400', type: 'negative', brand: 'Kodak' }, 'vlog'), 'PORT400V.cube')
+  assert.equal(easyFilename({ name: 'Classic Chrome', type: 'supplied', brand: 'Fujifilm' }, 'std'), 'ClassicChrome.cube')
+  assert.equal(easyFilename({ name: 'Vivid', type: 'supplied', brand: 'Leica' }, 'std'), 'LeicaVivid.cube')
+  assert.equal(easyFilename({ name: 'Kodak Portra 400', type: 'negative', brand: 'Kodak' }, 'vlog'), 'Portra400VLOG.cube')
+})
+
+test('easy mode maps the model a camera reports to its catalog camera', () => {
+  const ids = ['S1II', 'DC-L10', 'G9II', 'GH6', 'GH7', 'S1IIE', 'S1RII', 'S5II', 'S5IIX', 'S9']
+  assert.equal(easyCameraId('DC-S5M2X', ids), 'S5IIX')
+  assert.equal(easyCameraId('DC-S5M2', ids), 'S5II')
+  assert.equal(easyCameraId('DC-S1RM2', ids), 'S1RII')
+  assert.equal(easyCameraId('DC-S1M2E', ids), 'S1IIE')
+  assert.equal(easyCameraId('DC-G9M2', ids), 'G9II')
+  assert.equal(easyCameraId('DC-L10', ids), 'DC-L10')
+  assert.equal(easyCameraId('DC-S9', ids), 'S9')
+  assert.equal(easyCameraId('DC-S5', ids), '')
 })

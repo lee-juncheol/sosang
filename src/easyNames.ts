@@ -1,15 +1,17 @@
 import type { Stock } from './types'
 
-// Words whose first letters clash with another stock once shortened (Ektachrome vs Ektar → EKTA100V).
-const SHORT: Record<string, string> = { EKTACHROME: 'ECHRO' }
+const MAKER_PREFIX = new Set(['Sony', 'Ricoh', 'Leica'])
 
-/** 8 letters + .cube: FAT32 cards (32 GB and under) only list short names, and LUMIX Lab needs ASCII.
- *  A long name keeps its last word whole and shortens the words before it (Classic Chrome → CCHROME). */
+/** Same rule as the studio: the full look name in ASCII letters and digits (Portra400.cube, LeicaVivid.cube).
+ *  Generic maker colours start with the maker; Nikon and Fujifilm names already say whose they are. */
 export function easyFilename(stock: Pick<Stock, 'name' | 'type' | 'brand'>, kind: 'std' | 'vlog') {
-  const prefix = stock.type === 'supplied' ? ({ Fujifilm: 'F', Nikon: 'N', Sony: 'S', Ricoh: 'R', Leica: 'L' } as Record<string, string>)[stock.brand] || '' : ''
-  const words = stock.name.replace(/^(FUJIFILM|Fujifilm|Kodak)\s+/i, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map(w => SHORT[w] || w)
-  const room = 8 - prefix.length - (kind === 'vlog' ? 1 : 0)
-  const last = words.pop() || 'SOSANG', rest = words.join('')
-  const core = (rest + last).length <= room ? rest + last : !rest ? last.slice(0, room) : last.length >= room ? rest[0] + last.slice(0, room - 1) : rest.slice(0, room - last.length) + last
-  return prefix + core + (kind === 'vlog' ? 'V' : '') + '.cube'
+  const maker = stock.type === 'supplied' && MAKER_PREFIX.has(stock.brand) && !stock.name.toLowerCase().startsWith(stock.brand.toLowerCase()) ? stock.brand : ''
+  const core = maker + stock.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
+  return (core || 'sosang') + (kind === 'vlog' ? 'VLOG' : '') + '.cube'
+}
+
+/** Catalog camera id for a model name the camera reports (DC-S5M2X → S5IIX, DC-L10 → DC-L10). */
+export function easyCameraId(model: string, ids: readonly string[]): string {
+  const short = model.replace(/^DC-/, '').replace('M2', 'II')
+  return ids.find(id => id === short || id === `DC-${short}`) || ''
 }

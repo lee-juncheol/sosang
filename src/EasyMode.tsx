@@ -149,11 +149,11 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
         <p className="easy-data"><b>{t('sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.')}</b> {t('LUMIX 기본 색감(표준)에 맞춰 원본에 가장 가까운 색을 냈어요.')}</p>
         <div className="easy-label">{cam ? t('내 카메라 · 기억해 둘게요') : t('내 카메라 (나중에 골라도 돼요)')}</div>
         <CamChips/>
-        <button type="button" className="easy-app" onClick={openApp}>
+        {!app && <button type="button" className="easy-app" onClick={openApp}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>
           <span><b>{t('sosang 앱 · Mac·Windows 무료')}</b><small>{t('USB로 연결한 카메라에 SD 카드 없이 LUT를 넣어요.')}</small></span>
           <em>{t('앱 받기')}</em>
-        </button>
+        </button>}
       </div>
       <div className="easy-main">
         <h3 className="easy-title">{t('무엇을 주로 찍으세요?')}</h3>
@@ -200,13 +200,19 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
       <div>
       {app ? <div className="easy-box easy-app-put">
         {perCamera && <p className="easy-note first">{camera ? t('{0}용 파일로 넣어요.', [shortCam(camera.name)]) : t('목록을 읽으면 연결한 카메라에 맞는 파일을 골라요.')}</p>}
+        <ol className="easy-appsteps">
+          <li><b>{t('카메라를 USB로 연결')}</b><p>{t('카메라의 USB 모드를 PC(Tether)로 두고 연결해요. L10·S9은 LUMIX Lab으로 두세요.')}</p></li>
+          <li><b>{t('아래 [카메라로 바로 넣기]')}</b><p>{t('카메라의 LUT 목록을 읽어 기종에 맞는 파일과 빈 칸을 골라요. [카메라에 등록]을 누르고 25초쯤 기다리면 끝이에요.')}</p></li>
+          <li className="with-shot"><button type="button" className="shot" onClick={() => setZoom(realtime)} aria-label={t('크게 보기')}><img src={realtime} alt="" loading="lazy"/></button>
+            <b>{t('카메라에서 골라 쓰기')}</b><p>{t('사진 스타일 → 실시간 LUT에서 방금 넣은 색을 고르세요.')}</p></li>
+        </ol>
         <CameraRegister t={t} filename={filename} format={kind} ready getCube={() => cube(look.id, perCamera ? cam : '', kind)}
-          onCamera={model => { if (perCamera) chooseCam(easyCameraId(model, models.map(m => m.id))) }}/>
+          onCamera={model => { if (perCamera) chooseCam(easyCameraId(model, models.map(m => m.id))) }}
+          labels={{ read: t('카메라로 바로 넣기'), card: cam === 'S9' || cam === 'DC-L10' ? { button: t('SD 카드 설정 파일에 바로 등록'),
+            help: t('USB로 연결이 안 되면 SD 카드로도 넣을 수 있어요. 카메라 메뉴의 [카메라 설정을 저장/복원] → [저장]으로 설정을 카드에 저장하고, 카드를 컴퓨터에 꽂은 뒤 아래 버튼을 눌러요. 다 넣으면 카드를 카메라에 다시 넣고 [로드]로 불러오세요.') } : null }}/>
         {perCamera && camera?.cameraUse === 'post-only' && <p className="easy-note">{t('GH6은 카메라 안에서 바로 색을 입히지 못해요. 이 파일은 컴퓨터 편집 프로그램에서 쓰는 용도예요.')}</p>}
         <p className="easy-note">{kind === 'vlog' ? t('V-Log 동영상용 파일이에요. 카메라를 V-Log로 두고 쓰세요.') : <>{t('사진용 파일이에요. 카메라의 사진 스타일을')} <b>{t('표준')}</b>{t('으로 두고 쓰세요.')}</>}
           {vlogOk && <> <button type="button" className="easy-link inline" onClick={() => setVideo(v => !v)}>{video ? t('사진용으로 돌아가기') : t('동영상을 V-Log로 찍으세요?')}</button></>}</p>
-        <div className="easy-use"><button type="button" className="shot" onClick={() => setZoom(realtime)} aria-label={t('크게 보기')}><img className="manual" src={realtime} alt="" loading="lazy"/></button>
-          <p><b>{t('넣은 뒤 카메라에서 골라 쓰기')}</b>{t('사진 스타일 → 실시간 LUT에서 방금 넣은 색을 고르세요.')}</p></div>
         {error && <p className="easy-error" role="alert">{error}</p>}
         <p className="easy-alt"><button type="button" className="easy-link inline" disabled={busy || (perCamera && !cam)} onClick={() => void save()}>{busy ? t('받는 중…') : t('파일로 저장')}</button>
           <button type="button" className="easy-link inline" onClick={() => go('put')}>{t('SD 카드나 휴대폰으로 넣기')}</button></p>
@@ -237,7 +243,7 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
         {how === 'app' && i === 0 && <button type="button" className="easy-btn pri" onClick={openApp}>{t('앱 받기')}</button>}
         {src && <button type="button" className="shot" onClick={() => setZoom(src)} aria-label={t('크게 보기')}><img className={shape} src={src} alt="" loading="lazy"/><span className="zoom-hint">{t('크게 보기')}</span></button>}</li>)}</ol>
       <p className="easy-caption">{captions[how]}</p>
-      <details className="easy-help"><summary>{t('파일이 안 보여요')}</summary><p>{t('① 압축 파일(.zip)이 아니라 .cube 파일인지 ② 카드 맨 처음 화면에 있는지 ③ 이름이 영문·숫자 8자 이내인지 확인해 보세요. LUMIX Lab은 파일 이름에 한글이 있으면 못 읽어요.')}</p></details>
+      <details className="easy-help"><summary>{t('파일이 안 보여요')}</summary><p>{t('① 압축 파일(.zip)이 아니라 .cube 파일인지 ② 카드 맨 처음 화면에 있는지 ③ 이름이 영문·숫자로만 되어 있는지 확인해 보세요. LUMIX Lab은 파일 이름에 한글이 있으면 못 읽어요.')}</p></details>
       <details className="easy-help"><summary>{t('찍었는데 색이 안 바뀌어요')}</summary><p>{t('JPG로 찍어야 색이 남아요(RAW만 찍으면 안 남아요). 사진 스타일이 표준인지, LUT 강도가 100%인지 확인해 보세요.')}</p></details>
       <div className="easy-foot"><button type="button" className="easy-btn" onClick={back}>← {t('이전')}</button><span>{t('다 넣었나요?')}</span><button type="button" className="easy-btn pri" onClick={() => { setLookId(''); go('home') }}>{t('다른 색도 넣기')}</button></div>
     </>}

@@ -1,6 +1,9 @@
 import type { ProcessMode, Stock } from './types'
 
-type NamedStock = Pick<Stock, 'id' | 'name'>
+type NamedStock = Pick<Stock, 'id' | 'name'> & Partial<Pick<Stock, 'brand' | 'type'>>
+
+/** Maker colours whose own names are generic (Vivid, Classic) start with the maker; Nikon and Fujifilm names already say whose they are. */
+const MAKER_PREFIX = new Set(['Sony', 'Ricoh', 'Leica'])
 
 export const PAPER_CODES: Record<string, string> = {
   fujifilm_crystal_archive_typeii: 'CA', kodak_2383: '83', kodak_2393: '93',
@@ -20,7 +23,8 @@ export function paperLabel(paper: NamedStock, short = false) {
 /** Keep the complete film name; append the same print code shown in the UI. */
 /** Film-cast variants add FC after the print code (Gold200CAFC.cube); lab-aim variants add LA (Vision3250D83LA.cube). */
 export function downloadFilename(film: NamedStock, paper: NamedStock | undefined, processMode: ProcessMode, format: 'std' | 'vlog' | 'zip', cameraName: string, variant: PrintVariant = false) {
-  const filmName = film.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
+  const maker = film.type === 'supplied' && film.brand && MAKER_PREFIX.has(film.brand) && !film.name.toLowerCase().startsWith(film.brand.toLowerCase()) ? film.brand : ''
+  const filmName = maker + film.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
   const output = processMode === 'negative_print' || processMode === 'official_print'
     ? paper && PAPER_CODES[paper.id]
     : processMode === 'negative_digital' ? 'DS'

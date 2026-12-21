@@ -141,6 +141,11 @@ test('download filenames preserve full film names, append print codes and distin
   assert.equal(downloadFilename(film, undefined, 'negative_digital', 'std', 'S1II'), 'C200DS.cube')
   assert.equal(downloadFilename({ id: 'fujifilm_velvia_100', name: 'Fujifilm Velvia 100' }, undefined, 'positive_direct', 'vlog', 'S1II'), 'Velvia100SLVLOG.cube')
   assert.equal(downloadFilename({ id: 'kodak_portra_400', name: 'Kodak Portra 400' }, { id: 'kodak_endura_premier', name: 'Kodak Professional Endura Premier' }, 'negative_print', 'std', 'S1II'), 'Portra400EP.cube')
+  assert.equal(downloadFilename({ id: 'leica_vivid', name: 'Vivid', brand: 'Leica', type: 'supplied' }, undefined, 'supplied_direct', 'std', 'S1II'), 'LeicaVivid.cube')
+  assert.equal(downloadFilename({ id: 'sony_cl_pt', name: 'PT · Portrait', brand: 'Sony', type: 'supplied' }, undefined, 'supplied_direct', 'std', 'S1II'), 'SonyPTPortrait.cube')
+  assert.equal(downloadFilename({ id: 'ricoh_gr_positive', name: 'Positive Film', brand: 'Ricoh', type: 'supplied' }, undefined, 'supplied_direct', 'std', 'S1II'), 'RicohPositiveFilm.cube')
+  assert.equal(downloadFilename({ id: 'nikon_recipe_air_green', name: 'Air Green', brand: 'Nikon', type: 'supplied' }, undefined, 'supplied_direct', 'std', 'S1II'), 'AirGreen.cube')
+  assert.equal(downloadFilename({ id: 'fujifilm_classic_chrome', name: 'Classic Chrome', brand: 'Fujifilm', type: 'supplied' }, undefined, 'supplied_direct', 'std', 'S1II'), 'ClassicChrome.cube')
   assert.equal(downloadFilename({ id: 'kodak_vision3_200t', name: 'Kodak Vision3 200T' }, paper, 'negative_print', 'std', 'S1II'), 'Vision3200TCA.cube')
 })
 
