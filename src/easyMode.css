@@ -8,6 +8,9 @@
 .easy-side{position:sticky;top:12px}
 .easy-main{padding-top:34px}
 .easy-data{margin:-4px 0 40px;padding:0 0 0 14px;border-left:3px solid var(--accent);font-size:14px;line-height:1.6;color:var(--muted)}.easy-data b{color:var(--text,#fff);font-weight:650}
+.easy-more{display:flex;align-items:center;gap:18px;width:100%;margin-top:34px;padding:20px 22px;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left;cursor:pointer}
+.easy-more:hover{border-color:var(--accent)}.easy-more span{flex:1}.easy-more b{display:block;font-size:17px;color:var(--accent)}.easy-more small{display:block;margin-top:5px;font-size:13px;line-height:1.55;color:var(--muted)}
+.easy-more em{font-style:normal;font-weight:650;font-size:14px;white-space:nowrap;padding:9px 16px;border-radius:99px;background:var(--accent);color:#111}
 .easy-studio{display:inline-flex;align-items:baseline;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:7px 14px;font-size:13px;font-weight:600;margin:0 0 18px}
 .easy-studio small{color:var(--muted);font-weight:400;font-size:12px}.easy-studio:hover{border-color:var(--accent)}
 .easy-title{font-size:21px;letter-spacing:-.5px;font-weight:700;color:var(--accent);margin:0 0 14px}
@@ -87,16 +90,19 @@
 .easy-seg button{flex:1;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:11px;text-align:center}
 .easy-seg button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .easy-seg b{display:block}.easy-seg small{display:block;font-size:12px;color:var(--muted)}
-.easy-howto{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));list-style:none;padding:0;margin:14px 0 0}
-.easy-howto li{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:13px;display:flex;flex-direction:column}
-.easy-howto .shot{margin-top:auto;padding:12px 0 0;border:0;background:none;position:relative;cursor:zoom-in;display:block;width:100%}
+.easy-howto{display:grid;gap:10px;grid-template-columns:1fr;list-style:none;padding:0;margin:14px 0 0}
+.easy-howto li{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-auto-rows:min-content;column-gap:24px;align-items:start}
+.easy-howto .shot img.phone{height:340px}
+.easy-howto li>*{grid-column:1}.easy-howto li>.easy-btn{justify-self:start}
+
+.easy-howto li>.shot{grid-column:2;grid-row:1 / span 6;margin:0;padding:0;border:0;background:none;position:relative;cursor:zoom-in;display:block;width:100%}
 .easy-howto .shot .zoom-hint{position:absolute;right:6px;bottom:6px;font-size:11px;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.65);color:#fff;opacity:.85}
 .easy-howto .shot:hover .zoom-hint{opacity:1;background:var(--accent);color:#000}
 .easy-zoom{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
 .easy-zoom img{max-width:100%;max-height:100%;object-fit:contain;border-radius:10px}
 .easy-zoom-close{position:absolute;top:14px;right:16px;width:40px;height:40px;border-radius:99px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;font-size:24px;line-height:1}.easy-howto .shot img{display:block;width:100%;height:190px;object-fit:contain;margin:0;border:0;border-radius:6px;max-height:none;background:var(--well)}
-.easy-howto b{display:flex;align-items:center;gap:7px}.easy-howto .n{display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--accent);color:#111;font-size:12px}
-.easy-howto p{font-size:13px;color:var(--muted);margin:5px 0 0;line-height:1.55}
+.easy-howto b{display:flex;align-items:center;gap:8px;font-size:16px}.easy-howto .n{display:inline-grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--accent);color:#111;font-size:12px}
+.easy-howto p{font-size:14px;color:var(--muted);margin:6px 0 0;line-height:1.6}
 .easy-howto li>.easy-btn{margin-top:10px}
 .easy-caption{font-size:12px;color:var(--faint);margin:10px 0 0}
 .easy-help{border:1px solid var(--line);border-radius:10px;padding:10px 13px;margin-top:12px}
@@ -118,7 +124,8 @@
   .easy-cards b{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.easy-cards b em,.easy-cards small,.easy-cards span>em{display:none}.easy h1 .easy-word{font-size:40px}
   .easy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .easy-compare{position:relative;top:0}.easy-compare>img{max-height:46vh}
-  .easy-howto{grid-template-columns:repeat(2,minmax(0,1fr))}.easy-howto .shot img{height:150px}
+  .easy-more{flex-direction:column;align-items:flex-start;gap:12px}
+  .easy-howto li{grid-template-columns:1fr;padding:14px}.easy-howto li>.shot{grid-column:1;grid-row:auto;padding-top:12px}.easy-howto .shot img{height:200px}.easy-howto .shot img.phone{height:320px}
   .easy-top>.easy-btn,.easy-btn-space{display:none}.easy-getgrid{grid-template-columns:1fr}
   .easy-seg{flex-direction:column}.easy-seg button{text-align:left;display:flex;gap:8px;align-items:baseline}
   .easy-foot{flex-wrap:wrap}.easy-foot>span{order:-1;flex-basis:100%}

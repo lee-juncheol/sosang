@@ -639,6 +639,8 @@ export const english: Readonly<Record<string, string>> = {
   "크게 보기": "Enlarge",
   "sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.": "Every sosang colour is designed from measured data, not matched by eye.",
   "LUMIX 기본 색감(표준)에 맞춰 원본에 가장 가까운 색을 냈어요.": "Each one is built on LUMIX's standard colour to land as close to the original as possible.",
+  "더 자세히 고르고 싶다면 스튜디오에서": "Want more choice? Open the studio",
+  "필름마다 감도별 버전, 인화지 조합, 제조사별 전체 색을 모두 볼 수 있어요. 내 사진을 올려서 비교해 볼 수도 있어요.": "See every film speed, paper pairing and the full maker colour lists, and try them on your own photo.",
   "리코 이미지 컨트롤 · 인화지 없음": "Ricoh Image Control · no print",
   "리코 이미지 컨트롤": "Ricoh Image Control",
   "RICOH 이미지 컨트롤": "RICOH IMAGE CONTROL",

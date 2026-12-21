@@ -113,7 +113,6 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
     ],
     phone: [
       [lab(1), t('LUMIX Lab 앱에서 카메라 연결'), bt ? t('앱 아래 [카메라] 탭에서 내 카메라를 연결해 두세요. S9·L10은 블루투스나 USB로 연결해요.') : t('앱 아래 [카메라] 탭에서 내 카메라를 연결해 두세요.'), 'phone'],
-      [lab(2), t('휴대폰으로 sosang에서 파일 받기'), t('“파일 받기”를 누르고 [다운로드]를 눌러요. {0} 가 휴대폰에 저장돼요.', [filename]), 'phone'],
       [lab(3), t('LUT 탭 → 오른쪽 위 가져오기'), t('방금 받은 .cube를 고르고, 사진 스타일은 “표준” 그대로 둔 채 [설정]을 눌러요.'), 'phone'],
       [lab(4), t('목록에서 ≡ → [카메라로 전송]'), t('방금 들어온 LUT 오른쪽 ≡를 누르고 [카메라로 전송]. 와이파이로 카메라에 자동 연결돼요.'), 'phone'],
       [lab(5), t('넣을 자리 고르고 [설정]'), t('카메라 LUT 목록의 번호와 칸을 고르고 [설정]. “LUT이 카메라로 전송되었습니다”가 뜨면 끝이에요.'), 'phone'],
@@ -159,6 +158,10 @@ export function EasyMode({ catalog, locale, t, download, openStudio, openRecipes
           {brands.map(g => <Tile key={g.id} g={g}/>)}
           <button type="button" className="easy-tile" onClick={openRecipes}><img src={img(...RECIPE_COVER)} alt="" loading="lazy"/><span><b>{t('후지 레시피 링크')}</b><small>{t('링크를 붙여 넣어 만들기')}</small></span></button>
         </div>
+        <button type="button" className="easy-more" onClick={() => openStudio()}>
+          <span><b>{t('더 자세히 고르고 싶다면 스튜디오에서')}</b><small>{t('필름마다 감도별 버전, 인화지 조합, 제조사별 전체 색을 모두 볼 수 있어요. 내 사진을 올려서 비교해 볼 수도 있어요.')}</small></span>
+          <em>{t('스튜디오 열기')} →</em>
+        </button>
       </div>
     </section>
     </>}
