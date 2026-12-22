@@ -11,6 +11,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-22-1.0.8', date: '2026-12-22', app: '1.0.8', items: {
+    ko: ['PC 첫 화면에서 [스튜디오 열기]를 왼쪽 아래로 옮겼어요. 스크롤하지 않아도 바로 보여요.'],
+    en: ['On a computer, [Open the studio] on the first screen now sits at the bottom left, so you see it without scrolling.'] } },
   { id: '2026-12-22-1.0.7', date: '2026-12-22', app: '1.0.7', items: {
     ko: ['LUT이 훨씬 빨리 적용돼요. 필름을 고르거나 마우스를 올리면 색이 거의 바로 바뀌어요.',
       '레시피에서도 카드에 마우스를 올리면 고르기 전에 색감을 미리 볼 수 있어요.',
