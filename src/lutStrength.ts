@@ -29,7 +29,8 @@ export function blendCube(text: string, strength: number): string {
   return out.join('\n')
 }
 
-/** File name with the strength in it, so a 70% file never passes for the full look (Portra400CA-70.cube). */
+/** File name with the strength in it, so a 70% file never passes for the full look (Portra400CA70pct.cube).
+ *  Letters and digits only: cameras may not list a card file with other characters in its name. */
 export function strengthFilename(name: string, percent: number): string {
-  return percent >= 100 ? name : name.replace(/\.(cube|zip)$/, `-${percent}.$1`)
+  return percent >= 100 ? name : name.replace(/\.(cube|zip)$/, `${percent}pct.$1`)
 }

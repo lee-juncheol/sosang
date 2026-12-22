@@ -57,15 +57,16 @@ export function UpdateBanner({ t }: { t: Translate }) {
 }
 
 /** "Check for updates" button for the about dialog (desktop app only). A newer version
- *  reopens the banner at the top, where it is installed. */
-export function UpdateCheck({ t }: { t: Translate }) {
+ *  reopens the banner at the top, where it is installed; onFound closes the dialog, which
+ *  would otherwise cover the banner. */
+export function UpdateCheck({ t, onFound }: { t: Translate; onFound: () => void }) {
   const [state, setState] = useState<'idle' | 'checking' | 'latest' | 'found' | 'error'>('idle')
   const [version, setVersion] = useState('')
   async function check() {
     setState('checking')
     try {
       const update = await appCheckUpdate()
-      if (update) { setVersion(update.version); setState('found'); window.dispatchEvent(new CustomEvent(FOUND_EVENT, { detail: update })) }
+      if (update) { setVersion(update.version); setState('found'); window.dispatchEvent(new CustomEvent(FOUND_EVENT, { detail: update })); onFound() }
       else { setVersion(await installedAppVersion()); setState('latest') }
     } catch { setState('error') }
   }

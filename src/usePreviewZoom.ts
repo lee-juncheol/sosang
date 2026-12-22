@@ -67,10 +67,25 @@ export function usePreviewZoom() {
       const [px, py] = point(g.clientX, g.clientY)
       apply(gestureStart * g.scale, px, py)
     }
+    // Two-finger pinch where the browser has no gesture events (Android).
+    let pinch: { distance: number; k: number } | null = null
+    const spread = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+    const touch = (e: TouchEvent) => {
+      if ('ongesturestart' in window) return
+      if (e.touches.length !== 2) { pinch = null; return }
+      if (e.cancelable) e.preventDefault()
+      const distance = spread(e.touches)
+      if (!pinch) { pinch = { distance: distance || 1, k: live.current.k }; return }
+      const [px, py] = point((e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2)
+      apply(pinch.k * distance / pinch.distance, px, py)
+    }
+    const touchEvents = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const
+    for (const name of touchEvents) box.addEventListener(name, touch, { passive: false })
     box.addEventListener('wheel', wheel, { passive: false })
     box.addEventListener('gesturestart', gestureStartHandler)
     box.addEventListener('gesturechange', gestureChange)
     return () => {
+      for (const name of touchEvents) box.removeEventListener(name, touch)
       box.removeEventListener('wheel', wheel)
       box.removeEventListener('gesturestart', gestureStartHandler)
       box.removeEventListener('gesturechange', gestureChange)
@@ -85,7 +100,8 @@ export function usePreviewZoom() {
       else apply(limits().actual, px, py)
     },
     onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      if (live.current.k <= 1 || e.button !== 0) return
+      // Capturing the pointer would swallow clicks on the overlay's buttons.
+      if (live.current.k <= 1 || e.button !== 0 || (e.target as Element).closest('button')) return
       drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
       e.currentTarget.setPointerCapture(e.pointerId)
     },

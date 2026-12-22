@@ -29,5 +29,5 @@ test('a blended 33-point STD cube still parses for the preview', () => {
 
 test('strength goes into the file name only below 100%', () => {
   assert.equal(strengthFilename('Portra400CA.cube', 100), 'Portra400CA.cube')
-  assert.equal(strengthFilename('Portra400CA.cube', 70), 'Portra400CA-70.cube')
+  assert.equal(strengthFilename('Portra400CA.cube', 70), 'Portra400CA70pct.cube')
 })

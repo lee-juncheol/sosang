@@ -131,9 +131,10 @@ export function usePhotoLook(photo: Photo | null, asset: LookSource | undefined)
     const fail = (message: string) => { if (active) setState({ request, error: message }) }
     try {
       worker = new Worker(new URL('./lut.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = async (event: MessageEvent<{ pixels?: Uint8ClampedArray<ArrayBuffer>; error?: string }>) => {
+      worker.onmessage = async (event: MessageEvent<{ blob?: Blob; pixels?: Uint8ClampedArray<ArrayBuffer>; error?: string }>) => {
         if (!active) return
         if (event.data.error) { fail(event.data.error); return }
+        if (event.data.blob) { resultUrl = URL.createObjectURL(event.data.blob); setState({ request, path: resultUrl }); return }
         try {
           if (!event.data.pixels) throw new Error('LUT 처리 결과를 읽지 못했습니다.')
           const canvas = document.createElement('canvas'); canvas.width = photo.sample.width; canvas.height = photo.sample.height
@@ -146,7 +147,8 @@ export function usePhotoLook(photo: Photo | null, asset: LookSource | undefined)
       }
       worker.onerror = () => fail('LUT 처리 중 문제가 생겼습니다. 다시 시도해 주세요.')
       const pixels = photo.pixels.slice()
-      worker.postMessage('cube' in asset ? { pixels, cube: asset.cube } : { pixels, asset }, [pixels.buffer])
+      const { width, height } = photo.sample
+      worker.postMessage('cube' in asset ? { pixels, width, height, cube: asset.cube } : { pixels, width, height, asset }, [pixels.buffer])
     } catch { fail('이 브라우저에서 LUT 처리를 시작하지 못했습니다.') }
     return () => { active = false; worker?.terminate(); URL.revokeObjectURL(resultUrl) }
   }, [photo, asset, request])

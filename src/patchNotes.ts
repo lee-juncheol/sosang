@@ -11,6 +11,19 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-22', date: '2026-12-22', items: {
+    ko: ['휴대폰 스튜디오를 새로 배치했어요. 사진이 화면 위에 붙어 있어서, 바로 아래에서 필름과 인화지를 고르며 결과를 볼 수 있어요.',
+      'LUT 강도를 0~100%로 조절할 수 있어요. 조절한 강도는 STD 파일에 그대로 들어가고, V-Log와 ZIP은 100%로 받아요.',
+      '미리보기를 확대할 수 있어요. 더블클릭하거나 두 손가락으로 벌리고, 확대한 사진은 끌어서 옮기면 돼요.',
+      'PC에서 필름이나 인화지에 마우스를 올려두면 고르기 전에 미리 볼 수 있어요. 마우스를 떼면 원래 고른 것으로 돌아와요.',
+      '사진을 미리보기 어디에나 끌어 놓을 수 있고, 미리보기가 더 빨리 떠요.',
+      '사파리에서 카메라 선택 칸이 얇게 보이던 문제를 고쳤어요.'],
+    en: ['The studio has a new layout on phones. The picture stays at the top while you pick films and papers right below it.',
+      'You can set the LUT strength from 0 to 100%. It is baked into STD files; V-Log and ZIP files stay at 100%.',
+      'You can zoom the preview: double-click or pinch, then drag the picture to move it.',
+      'On a computer, rest the mouse on a film or paper to preview it before choosing. Move away and your own choice comes back.',
+      'Drop a photo anywhere on the preview. Previews also appear faster.',
+      'Fixed the camera menu looking too thin in Safari.'] } },
   { id: '2026-12-21-1.0.5', date: '2026-12-21', app: '1.0.5', items: {
     ko: ['LUT 파일 이름을 전체 이름으로 바꿨어요(예: Portra400.cube, LeicaVivid.cube). 소니·리코·라이카 색은 앞에 제조사 이름이 붙어요.'],
     en: ['LUT files now use the full look name (for example Portra400.cube, LeicaVivid.cube). Sony, Ricoh and Leica looks start with the maker name.'] } },

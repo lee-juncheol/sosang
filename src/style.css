@@ -247,9 +247,9 @@ fieldset:disabled .paper-fav{display:none}
 
 /* Preview zoom: every image layer shares one transform (usePreviewZoom). */
 .preview .preview-image{transform:var(--zt,none);transform-origin:0 0}
-.preview.zoomed{cursor:grab}.preview.zoomed:active{cursor:grabbing}.preview.zoomed .comparison-range{pointer-events:none}
+.preview.zoomed{cursor:grab;touch-action:none}.preview.zoomed:active{cursor:grabbing}.preview.zoomed .comparison-range{pointer-events:none}
 .zoom-bar{position:absolute;left:12px;bottom:12px;z-index:6;display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:7px;background:#151518d9;border:1px solid #ffffff1c;opacity:.35;transition:opacity .15s}
-.preview:hover .zoom-bar,.zoom-bar:focus-within{opacity:1}
+.preview:hover .zoom-bar,.zoom-bar:focus-within{opacity:1}@media(hover:none){.zoom-bar{opacity:.9}}
 .zoom-bar button{min-width:26px;height:26px;border-radius:5px;color:#e6e6ea;font-size:15px;line-height:1}.zoom-bar button:hover{background:#ffffff1a}
 .zoom-bar .zoom-reset{font-size:12px;padding:0 6px;font-variant-numeric:tabular-nums;min-width:46px}
 .zoom-bar input{width:96px;accent-color:var(--mint)}
@@ -265,3 +265,109 @@ fieldset:disabled .paper-fav{display:none}
 /* Update check in the about dialog (desktop app). */
 .update-check{display:flex;align-items:center;gap:12px;margin:4px 0 16px;font-size:13px;color:var(--muted)}
 .update-check button{border:1px solid var(--line);border-radius:6px;padding:7px 12px;font-size:13px;color:var(--text)}.update-check button:hover{border-color:var(--accent)}
+/* Safari and the Mac app ignore min-height on a select, so heights are set outright. */
+.export-section select{height:44px}
+
+/* Phone studio, laid out like a filter app. Order: title, picture, photos, strength, films, papers.
+   The picture sticks to the top so every choice below it is made while looking at the result. */
+@media(max-width:650px){
+.intro{padding:14px 0 0}.intro h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Two fixed lines (film, then paper and development), so the picture never moves when a look is tapped. */
+.preview-heading{min-height:0;margin-bottom:12px;gap:12px}
+.preview-heading .eyebrow{display:none}
+.preview-heading>div:first-child{flex:1;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);column-gap:8px;align-items:baseline}
+.preview-heading .film-title-row{grid-column:1/-1;flex-wrap:nowrap;min-width:0;margin:0}
+.preview-heading h2{margin:0;min-width:0;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.preview-heading .selected-paper,.preview-heading .film-cast-badge{margin:2px 0 0;min-width:0;font-size:12.5px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.preview-controls{position:absolute;left:16px;bottom:10px;z-index:6}
+.preview-controls .view-switch{background:#151518d9;border-color:#ffffff1c}
+.view-switch button{min-height:32px;padding:0 13px;font-size:13px;color:#dcdce2}.view-switch button svg{display:none}
+
+.preview{position:sticky;top:env(safe-area-inset-top);z-index:12;touch-action:pan-y;width:auto;margin:0 -16px;border-radius:0;box-shadow:0 8px 14px -4px var(--canvas)}
+/* With the keyboard up there is no room for a fixed picture. */
+.preview-panel:has(.search-field input:focus) .preview{position:relative;top:0}
+.image-tag.before{left:16px}.image-tag.after{right:16px}
+.zoom-bar{left:auto;right:16px;bottom:10px;padding:2px}.zoom-bar input,.zoom-bar button:not(.zoom-reset){display:none}.zoom-bar .zoom-reset{min-height:34px;min-width:52px}
+
+.preview-panel>.sample-grid{gap:7px;margin:14px -16px 0;padding:0 16px;scroll-snap-type:none;scrollbar-width:none}
+.preview-panel>.sample-grid::-webkit-scrollbar{display:none}
+.preview-panel>.sample-grid .sample-option{position:relative;flex:0 0 60px;width:60px}
+.preview-panel>.sample-grid .sample-option>div{aspect-ratio:auto;height:44px;padding:2px;border-width:1.5px;border-radius:7px}
+.preview-panel>.sample-grid .sample-option img{border-radius:4px}
+.preview-panel>.sample-grid .sample-option>div>span{display:none}
+.preview-panel>.sample-grid .sample-option>strong{position:absolute;top:0;left:0;margin:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sample-add{flex:0 0 60px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1px dashed #5a5b63;border-radius:7px;font-size:11px;color:var(--text);white-space:nowrap}
+
+.strength-row{margin:18px 0;min-height:32px;gap:14px;font-size:14px}
+.strength-row label{white-space:nowrap}.strength-row input{min-width:0;max-width:none;height:32px}
+.strength-row output{min-width:42px;text-align:right}.strength-row button{display:none}
+
+.film-library.strip{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 8px;width:auto;margin:0 -16px;background:none;border:0;border-radius:0;overflow:visible}
+.strip>.library-groups{margin:0 0 0 16px}
+.strip>.library-groups button{min-height:36px;padding:0 8px;font-size:14px;flex-wrap:nowrap}
+.strip>.strip-search{display:grid;place-items:center;width:44px;height:44px;margin-right:16px;border:1px solid var(--line);border-radius:9px;color:var(--muted)}
+.strip>.strip-search[aria-expanded=true]{color:var(--accent);border-color:#9aff0055}
+.strip>.search-field{grid-column:1/-1;margin:0 16px;min-height:44px}
+/* 16px: iPhones zoom the page into smaller inputs. */
+.strip>.search-field input{font-size:16px}
+.strip>.brand-filters,.strip>.film-list,.strip>.paper-quick{grid-column:1/-1;min-width:0}
+.strip>.brand-filters{flex-wrap:nowrap;gap:6px;margin:0;padding:0 16px;overflow-x:auto}
+.strip>.brand-filters button,.strip>.brand-filters .brand-fav{flex:0 0 auto;min-height:34px;padding:0 13px;font-size:13px}
+.strip>.film-list{gap:8px;padding:0 16px;scroll-snap-type:none;scroll-padding:0}
+.strip>.film-list,.strip>.brand-filters,.strip .paper-quick-row{scrollbar-width:none}
+.strip>.film-list::-webkit-scrollbar,.strip>.brand-filters::-webkit-scrollbar,.strip .paper-quick-row::-webkit-scrollbar{display:none}
+.strip .film-group,.strip .film-group.has-speeds{flex:0 0 auto;width:auto;flex-direction:row;background:var(--surface);border-color:transparent;border-radius:9px}
+.strip .film-group.selected{background:var(--accent-soft);border-color:var(--accent)}
+.strip .film-group>.film-option{flex:0 0 78px;width:78px;height:96px;flex-direction:column;justify-content:flex-start;gap:7px;padding:10px 5px 6px;text-align:center}
+.strip .film-canister,.strip .maker-card{zoom:.86}
+.strip .film-copy{width:100%;min-width:0;font-size:0;line-height:0}
+.strip .film-group>.film-option .film-copy>small{display:none}
+.strip .film-group>.film-option .film-copy>strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding:0;font-size:12px;line-height:1.25;font-weight:500;color:var(--muted);overflow-wrap:anywhere}
+.strip .film-group.selected .film-copy>strong{color:var(--text)}
+.strip .film-group>.film-option .film-copy>span{display:contents;font-size:0}
+.strip .film-group .new-badge{position:absolute;top:6px;left:6px;width:6px;height:6px;margin:0;padding:0;border:0;border-radius:50%;background:var(--accent);font-size:0}
+.strip .film-option .speed-count{top:6px;right:6px;font-size:10px;gap:3px}
+.strip .film-option .speed-count>i{width:7px;height:5px}
+/* Star: always a mark on favourites, a button only on the chosen look (small tiles are easy to mis-tap). */
+.strip .film-group>.fav-toggle{top:0;left:48px;right:auto;width:30px;height:30px;opacity:0;pointer-events:none}
+.strip .film-group.selected>.fav-toggle{opacity:1;pointer-events:auto}
+.strip .film-group.starred>.fav-toggle{opacity:1}
+.strip .film-group.starred .speed-count{display:none}
+/* ISO choices open beside the chosen film, so the rows below never move. */
+.strip .film-speeds{display:none}
+.strip .film-group.selected .film-speeds{display:block;align-self:stretch;padding:7px 7px 7px 2px}
+.strip .film-group.selected .film-speeds>div{height:100%;margin:0;padding:3px;gap:3px;grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(2,minmax(44px,auto));grid-auto-rows:1fr;opacity:1}
+.strip .film-group.selected .film-speeds>div:has(button:nth-child(5)){grid-template-columns:repeat(3,minmax(44px,auto))}
+.strip .film-speeds button{min-height:0;padding:0 6px;font-size:12.5px}
+.strip .no-results{padding:14px 0;white-space:nowrap}
+.strip>.paper-quick{padding:0}
+.strip .paper-quick-row{gap:7px;padding:0 16px;scroll-snap-type:none}
+.strip .paper-chip{border-radius:8px}
+.strip .paper-chip>button:first-child{min-height:38px;padding:0 13px;font-size:13px}
+.strip .paper-chip-info{display:none;width:34px;min-height:38px;margin-left:-8px}
+.strip .paper-chip.selected .paper-chip-info{display:flex}
+.strip .paper-quick-info{margin:10px 16px 0}
+.strip>.library-foot{display:none}
+
+/* These rows move sideways only; a finger moving up or down scrolls the page. */
+.preview-panel>.sample-grid,.strip>.brand-filters,.strip>.film-list,.strip .paper-quick-row{overflow-y:hidden}
+
+.phone-help{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:16px}
+.phone-help>button{min-height:36px;padding:0;font-size:13px}
+/* The first tile of the photo row opens the picker; this box only lists the chosen photo and errors. */
+.photo-upload,.photo-upload.dragging{margin:0;padding:0;border:0;background:none;cursor:auto}.photo-upload .upload-hint{display:none}
+.uploaded-photo{margin-top:14px}
+
+/* One-line dock: camera, format, download. The title above already names the look. */
+.export-section{grid-template-columns:minmax(0,1fr) 86px auto;gap:8px;padding-top:12px}
+.export-section .export-process,.export-section .export-camera-control .output-label{display:none}
+.export-section .export-camera-control{display:block;grid-column:1;grid-row:1}
+.export-section:has(.export-camera-control)>#output-format{grid-column:2;grid-row:1}
+.export-section:has(.export-camera-control)>.download-button{grid-column:3;grid-row:1;padding:0 14px;white-space:nowrap}
+.export-section select,.export-section .export-camera-control select,.export-section>.download-button{min-height:46px}
+.export-section select,.export-section .export-camera-control select{height:46px}
+.export-section select,.export-section .export-camera-control select{padding:0 4px 0 10px;text-overflow:ellipsis}
+.export-section:has(.export-camera-control)>.reference-export-note{grid-column:1/-1;grid-row:auto}
+main{padding-bottom:130px}
+}
+@media(max-width:374px){.export-section:has(.export-camera-control)>.download-button{padding:0 10px;gap:6px;font-size:13px}}
