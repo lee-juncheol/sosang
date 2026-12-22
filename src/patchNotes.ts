@@ -11,6 +11,17 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-22-1.0.7', date: '2026-12-22', app: '1.0.7', items: {
+    ko: ['LUT이 훨씬 빨리 적용돼요. 필름을 고르거나 마우스를 올리면 색이 거의 바로 바뀌어요.',
+      '레시피에서도 카드에 마우스를 올리면 고르기 전에 색감을 미리 볼 수 있어요.',
+      '미리보기를 확대한 뒤 끌어도 사진이 옮겨지지 않던 문제를 고쳤어요.',
+      '제조사 컬러를 둘러보다 마우스를 떼면 필름 변환 탭으로 넘어가던 문제를 고쳤어요.',
+      '필름을 바꿀 때 미리보기가 위아래로 움직이던 문제를 고쳤어요.'],
+    en: ['LUTs apply much faster. Colours change almost at once when you pick a film or rest the mouse on it.',
+      'Recipe cards also preview their colours when you rest the mouse on them.',
+      'Fixed dragging a zoomed preview not moving the picture.',
+      'Fixed the library jumping back to the film tab after previewing a maker look.',
+      'The preview no longer moves up and down when you switch films.'] } },
   { id: '2026-12-22', date: '2026-12-22', app: '1.0.6', items: {
     ko: ['휴대폰 스튜디오를 새로 배치했어요. 사진이 화면 위에 붙어 있어서, 바로 아래에서 필름과 인화지를 고르며 결과를 볼 수 있어요.',
       'LUT 강도를 0~100%로 조절할 수 있어요. 조절한 강도는 STD 파일에 그대로 들어가고, V-Log와 ZIP은 100%로 받아요.',
