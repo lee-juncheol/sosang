@@ -539,15 +539,16 @@ function App() {
   const neutralChecked = !labSelected && !castLocked && controlsAtZero && onNeutral
   const castLabel = t("추천 현상 방법")
   const labLabel = t("제조사 기준 인화")
-  const presetLabel = onLabPreset ? labLabel : onCastPreset && controlsAtZero ? castLabel : ''
+  // The recommended development is the normal case and is not named.
+  const presetLabel = onLabPreset ? labLabel : ''
   // Browser-made neutral / lab-aim looks sitting on their preset read as presets, not adjustments.
   const adjusted = timing.active && !(onLabPreset || (onNeutral && !onCastPreset && controlsAtZero))
   const controlsLabel = [Math.abs(timing.controls.exposure) >= 0.05 ? t("노출 {0}스톱", [formatShift(timing.controls.exposure)]) : '', timing.controls.fade >= 1 ? t("페이드 {0}%", [timing.controls.fade]) : ''].filter(Boolean).join(' · ')
   const timingLabel = adjusted ? [`M ${formatShift(timing.total.m)} · Y ${formatShift(timing.total.y)} CC`, controlsLabel].filter(Boolean).join(' · ') : ''
   const processLabel0 = isSony ? t("소니 크리에이티브 룩 · 인화지 없음") : isRicoh ? t("리코 이미지 컨트롤 · 인화지 없음") : isLeica ? t("라이카 룩 · 인화지 없음") : isNikonPC ? t("니콘 픽처 컨트롤 · 인화지 없음") : isNikon ? t("니콘 이미징 레시피 · 인화지 없음") : isSupplied ? t("후지 필름 시뮬레이션 · 인화지 없음") : isSlide ? t("인화지 없음 · 슬라이드 직접 스캔") : isNegativeDigital ? t("sosang 디지털 변환 · 실험") : presetLabel ? `${paperLabel(paper)} · ${presetLabel}` : paperLabel(paper)
   const processLabel = timingLabel ? `${processLabel0} · ${timingLabel}` : processLabel0
-  // Print looks keep one fixed status line (cast preset and/or adjustment) so the preview does not move.
-  const lookStatus = [presetLabel || (labSelected ? labLabel : onCastPreset ? castLabel : ''), adjusted ? t("인화 조정 · {0}", [timingLabel]) : ''].filter(Boolean).join(' · ')
+  // Shown on the paper's own line: the heading keeps its height, so the preview does not move between looks.
+  const lookStatus = [labSelected ? labLabel : '', adjusted ? t("인화 조정 · {0}", [timingLabel]) : ''].filter(Boolean).join(' · ')
   const referenceLabel = isNegativeDigital ? t("디지털 변환 기준") : t("직접 엔진")
   const sample = activePhoto?.sample || builtinSample!
   const resultPath = photoLook.path
@@ -659,7 +660,7 @@ function App() {
 
         <section className={`preview-panel${dragging ? ' dragging' : ''}`} ref={previewPanel} tabIndex={-1} aria-label={t("룩 미리보기")} onDragOver={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) void upload.upload(file) }}>
           {dragging && <div className="panel-drop" aria-hidden="true"><Icon name="upload" size={28}/><strong>{t("놓으면 바로 미리보기에 적용돼요")}</strong></div>}
-          <div className="preview-heading"><div><span className="eyebrow">{isSony ? t("SONY 크리에이티브 룩") : isRicoh ? t("RICOH 이미지 컨트롤") : isLeica ? t("LEICA 룩") : isNikonPC ? t("NIKON 픽처 컨트롤") : isNikon ? t("NIKON 이미징 레시피") + (film.creator && film.creator !== 'Nikon' ? ` · ${film.creator}` : '') : isSupplied ? t("FUJIFILM 시뮬레이션") : film.brand.toUpperCase()}</span><div className="film-title-row"><h2>{shortName(film.name)}</h2>{!phone && <WhiteBalanceGuide locale={locale} t={t}/>}</div><p className="selected-paper">{isDigital ? (isSupplied ? t("STD LUT · 인화지 없음") : isSlide ? t("슬라이드 직접 스캔") : t("디지털 스캔 · 실험")) : `+ ${paperLabel(paper, true)}`}</p>{timing.available ? <p className="film-cast-badge look-status" title={lookStatus || undefined}>{lookStatus || '\u00a0'}</p> : presetLabel && <p className="film-cast-badge">{presetLabel}</p>}</div>{!phone && uploadButton}</div>
+          <div className="preview-heading"><div><span className="eyebrow">{isSony ? t("SONY 크리에이티브 룩") : isRicoh ? t("RICOH 이미지 컨트롤") : isLeica ? t("LEICA 룩") : isNikonPC ? t("NIKON 픽처 컨트롤") : isNikon ? t("NIKON 이미징 레시피") + (film.creator && film.creator !== 'Nikon' ? ` · ${film.creator}` : '') : isSupplied ? t("FUJIFILM 시뮬레이션") : film.brand.toUpperCase()}</span><div className={`film-title-row${shortName(film.name).length > 17 ? ' long' : ''}`}><h2 title={film.name}>{shortName(film.name)}</h2>{!phone && <WhiteBalanceGuide locale={locale} t={t}/>}</div><p className="selected-paper">{isDigital ? (isSupplied ? t("STD LUT · 인화지 없음") : isSlide ? t("슬라이드 직접 스캔") : t("디지털 스캔 · 실험")) : `+ ${paperLabel(paper, true)}`}{lookStatus && <span className="look-status" title={lookStatus}>{lookStatus}</span>}</p></div>{!phone && uploadButton}</div>
                     {!phone && <div className="preview-toolbar"><button className="film-jump" aria-controls="film-library" aria-label={t("필름 선택")} onClick={() => { filmLibrary.current?.focus({ preventScroll: true }); filmLibrary.current?.scrollIntoView({ block: 'start' }) }}>{t("필름 고르기")}<Icon name="chevron" size={13}/></button>{(combo.status !== 'ready' || blockedReason) && <span className="preview-status"><i className="muted-dot"/>{t("미지원 / 미생성")}</span>}{viewButtons}</div>}
           <Preview locale={locale} t={t} strength={strength} controls={phone ? viewButtons : undefined} key={sample.id} sample={sample} combo={combo} blockedReason={blockedReason} mode={mode} resultPath={resultPath} processingError={processingError} retry={retryPreview} lookLabel={`${film.name} · ${processLabel} · ${previewStdLabel}`}/>
           {phone && sampleGrid}
