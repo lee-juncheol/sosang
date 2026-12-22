@@ -139,6 +139,11 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
     sd: t('카메라 메뉴 그림은 파나소닉 S1II 공식 설명서 화면이에요. 실시간 LUT가 있는 루믹스면 모두 같아요.'),
   }
 
+  const studioMore = (where: 'side' | 'main') => <button type="button" className={`easy-more in-${where}`} onClick={() => openStudio()}>
+    <span><b>{t('더 자세히 고르고 싶다면 스튜디오에서')}</b><small>{t('필름마다 감도별 버전, 인화지 조합, 제조사별 전체 색을 모두 볼 수 있어요. 내 사진을 올려서 비교해 볼 수도 있어요.')}</small></span>
+    <em>{t('스튜디오 열기')} →</em>
+  </button>
+
   return <div className="easy" ref={top}>
     {screen === 'home' && <>
     <button type="button" className="easy-studio" onClick={() => openStudio()}>← {t('스튜디오 열기')} <small>{t('이전 화면')}</small></button>
@@ -154,6 +159,7 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
           <span><b>{t('sosang 앱 · Mac·Windows 무료')}</b><small>{t('USB로 연결한 카메라에 SD 카드 없이 LUT를 넣어요.')}</small></span>
           <em>{t('앱 받기')}</em>
         </button>}
+        {studioMore('side')}
       </div>
       <div className="easy-main">
         <h3 className="easy-title">{t('무엇을 주로 찍으세요?')}</h3>
@@ -163,10 +169,7 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
           {brands.map(g => <Tile key={g.id} g={g}/>)}
           <button type="button" className="easy-tile" onClick={openRecipes}><img src={img(...RECIPE_COVER)} alt="" loading="lazy"/><span><b>{t('후지 레시피 링크')}</b><small>{t('링크를 붙여 넣어 만들기')}</small></span></button>
         </div>
-        <button type="button" className="easy-more" onClick={() => openStudio()}>
-          <span><b>{t('더 자세히 고르고 싶다면 스튜디오에서')}</b><small>{t('필름마다 감도별 버전, 인화지 조합, 제조사별 전체 색을 모두 볼 수 있어요. 내 사진을 올려서 비교해 볼 수도 있어요.')}</small></span>
-          <em>{t('스튜디오 열기')} →</em>
-        </button>
+        {studioMore('main')}
       </div>
     </section>
     </>}
