@@ -4,6 +4,7 @@ import { fetchVerifiedAsset } from '../assets'
 import { parseStdCube, applyStdLut, type Cube } from '../lut'
 import { serializeCube } from '../printTiming'
 import { PHOTO_ACCEPT, usePhotoLook, usePhotoUpload, useSamplePhoto, type LookSource } from '../usePhoto'
+import { useHoverIntent } from '../useHoverIntent'
 import { sampleText, type Locale, type Translate } from '../i18n'
 import { reportDownload, saveFile, serverUrl } from '../platform.ts'
 import { CameraRegister } from '../CameraRegister'
@@ -121,6 +122,14 @@ function Segments<T extends number>({ label, value, options, onChange }: { label
     <button type="button" key={v} role="radio" aria-checked={value === v} className={value === v ? 'active' : ''} onClick={() => onChange(v)}>{text}</button>)}</div></div>
 }
 
+/** The picture with the recipe on it. The last one stays until the next is ready, so the
+ *  original does not flash through between two looks. */
+function ResultPicture({ path, alt }: { path?: string; alt: string }) {
+  const [shown, setShown] = useState<string>()
+  const layers = [...new Set([shown, path])].filter((x): x is string => !!x)
+  return <>{layers.map(layer => <img key={layer} src={layer} alt={layer === layers.at(-1) ? alt : ''} onLoad={() => setShown(layer)}/>)}</>
+}
+
 export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale: Locale; t: Translate }) {
   const samples = catalog.samples
   const loadSim = useSimCubes(catalog)
@@ -147,12 +156,17 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
   const thumbs = useRecipeThumbs(samples[0], loadSim, thumbItems)
   const backupInput = useRef<HTMLInputElement>(null)
   const s = draft.settings
-  const settingsKey = JSON.stringify(s)
+  // Resting the mouse on a card shows its colours only; the recipe being edited stays as it is.
+  const hoverIntent = useHoverIntent()
+  const [hover, setHover] = useState<{ name: string; settings: RecipeSettings }>()
+  const endHover = () => { hoverIntent.stop(); setHover(undefined) }
+  const seen = hover?.settings ?? s
+  const settingsKey = JSON.stringify(seen)
 
-  // Bake on every change (about 20 ms); a short delay keeps slider drags smooth.
+  // Bake on every change (about 20 ms); a short delay keeps slider drags smooth, choices need none.
   useEffect(() => {
     let active = true
-    const timer = setTimeout(() => { loadSim(s.base).then(sim => { if (active) setLook({ key: settingsKey, cube: bakeRecipeCube(sim, s) }) }, () => { if (active) setNotice(t("시뮬레이션 LUT를 불러오지 못했습니다.")) }) }, 90)
+    const timer = setTimeout(() => { loadSim(seen.base).then(sim => { if (active) setLook({ key: settingsKey, cube: bakeRecipeCube(sim, seen) }) }, () => { if (active) setNotice(t("시뮬레이션 LUT를 불러오지 못했습니다.")) }) }, dirty && !hover ? 40 : 0)
     return () => { active = false; clearTimeout(timer) }
   }, [settingsKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -201,8 +215,8 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
   }
 
   const list = tab === 'examples'
-    ? EXAMPLE_RECIPES.map(e => ({ key: e.id, name: e.name, sub: `${simNames[e.settings.base]}`, thumb: thumbs[e.id], active: draft.example === e.id, open: () => open(fromExample(e)) }))
-    : sims.map(base => ({ key: base, name: simNames[base] || base, sub: t("레시피 없이 시작"), thumb: thumbs['sim:' + base], active: draft.start === base, open: () => open(fromSim(base, `${simNames[base] || base} ${t("레시피")}`)) }))
+    ? EXAMPLE_RECIPES.map(e => ({ key: e.id, name: e.name, sub: `${simNames[e.settings.base]}`, thumb: thumbs[e.id], active: draft.example === e.id, settings: e.settings, open: () => open(fromExample(e)) }))
+    : sims.map(base => ({ key: base, name: simNames[base] || base, sub: t("레시피 없이 시작"), thumb: thumbs['sim:' + base], active: draft.start === base, settings: { base, ...NEUTRAL_SETTINGS } as RecipeSettings, open: () => open(fromSim(base, `${simNames[base] || base} ${t("레시피")}`)) }))
 
   return <div className="rcp">
     <div className="rcp-intro"><div><h1>{t("필름 레시피")}</h1><p>{t("후지 시뮬레이션 위에 레시피 설정을 얹어 LUMIX Standard용 LUT로 만듭니다. 레시피는 이 브라우저에만 저장됩니다.")}</p></div>
@@ -218,7 +232,8 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
           <button role="tab" aria-selected={tab === 'examples'} className={tab === 'examples' ? 'active' : ''} onClick={() => setTab('examples')}>{t("예제")} <small>{EXAMPLE_RECIPES.length}</small></button>
           <button role="tab" aria-selected={tab === 'sims'} className={tab === 'sims' ? 'active' : ''} onClick={() => setTab('sims')}>{t("새로 만들기")} <small>{sims.length}</small></button>
         </div>
-        <div className="rcp-cards examples">{list.map(item => <button type="button" key={item.key} className={`rcp-card ${item.active ? 'active' : ''}`} aria-pressed={item.active} onClick={item.open}>
+        <div className="rcp-cards examples" onPointerLeave={endHover}>{list.map(item => <button type="button" key={item.key} className={`rcp-card ${item.active ? 'active' : ''}`} aria-pressed={item.active} onClick={() => { endHover(); item.open() }}
+            onPointerMove={e => hoverIntent.over(e, item.key, () => setHover(item.active && !dirty ? undefined : { name: item.name, settings: item.settings }))} onPointerLeave={hoverIntent.stop}>
             <span className="rcp-thumb">{item.thumb ? <img src={item.thumb} alt=""/> : <i/>}</span>
             <span className="rcp-card-text"><strong>{item.name}</strong><small>{item.sub}</small></span></button>)}</div>
         <p className="rcp-list-note">{tab === 'examples' ? t("예제는 공개된 레시피의 설정값을 옮긴 근사치입니다. 고친 뒤 저장하면 내 레시피가 됩니다.") : t("레시피를 얹지 않은 필름 시뮬레이션입니다. 하나를 골라 설정을 바꾼 뒤 저장하세요.")}</p>
@@ -228,12 +243,12 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
         <div className="rcp-stage">
           {photo ? <div className="rcp-compare" style={{ aspectRatio: `${photo.sample.width} / ${photo.sample.height}`, '--rcp-ar': photo.sample.width / photo.sample.height } as CSSProperties}>
             <img src={photo.sample.path.startsWith('blob:') ? photo.sample.path : serverUrl(photo.sample.path)} alt={t("원본")}/>
-            {result.path && !showOriginal && <img src={result.path} alt={draft.name}/>}
+            {!showOriginal && <ResultPicture key={photo.sample.id} path={result.path} alt={hover?.name ?? draft.name}/>}
             <div className="rcp-view segmented" role="group" aria-label={t("보기")}>
               <button type="button" aria-pressed={showOriginal} className={showOriginal ? 'active' : ''} onClick={() => setShowOriginal(true)}>{t("원본")}</button>
               <button type="button" aria-pressed={!showOriginal} className={!showOriginal ? 'active' : ''} onClick={() => setShowOriginal(false)}>{t("적용")}</button>
             </div>
-            <span className="rcp-tag right">{showOriginal ? t("원본 STD") : draft.name}</span>
+            <span className="rcp-tag right">{showOriginal ? t("원본 STD") : hover?.name ?? draft.name}</span>
           </div> : <div className="rcp-loading">{samplePhoto.error || t("사진을 불러오는 중…")}</div>}
           {result.error && <p className="rcp-error">{result.error}</p>}
         </div>

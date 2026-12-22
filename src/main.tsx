@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Asset, Catalog, Combination, NegativeProcessMode, Sample } from './types'
+import type { Asset, Catalog, Combination, NegativeProcessMode, Sample, Stock } from './types'
 import { fetchVerifiedAsset } from './assets'
 import { loadCatalogIndex, loadFilmDetail, withFilmDetail } from './catalogLoader'
 import { hasLookFiles, type FilmDetail } from './catalogSplit'
@@ -11,6 +11,8 @@ import { blendCube, strengthFilename } from './lutStrength'
 import { usePreviewZoom } from './usePreviewZoom'
 import { usePhoneLayout } from './usePhoneLayout'
 import { PHOTO_ACCEPT, usePhotoLook, usePhotoUpload, useSamplePhoto } from './usePhoto'
+import { prefetchLook } from './lutEngine'
+import { useHoverIntent } from './useHoverIntent'
 import { CAMERA_STORAGE_KEY, DEFAULT_CAMERA, UNSUPPORTED_L10, cameraForSample, sampleForCamera, downloadFilename, findLook, findFilmCast, findLabAim, printVariant, processModeFor, selectStdAsset, selectPreviewStdAsset, selectDownloadAsset, selectStdQa, suppliedCombination, previewCameraFor } from './lookSelection'
 import { runtimeMessage, sampleText, useLocale, type Locale, type Translate } from './i18n'
 import { FilmGallery, type GalleryPhoto } from './FilmGallery'
@@ -127,9 +129,7 @@ function TimingNumber({ value, min, max, step, label, onCommit, signed, suffix }
   return <span className="timing-number"><input type="text" inputMode="decimal" aria-label={label} value={draft ?? shown} onFocus={e => { setDraft(shown.replace(suffix || '\u0000', '')); e.target.select() }} onChange={e => setDraft(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDraft(null); window.setTimeout(() => (e.target as HTMLInputElement).blur()) } }}/></span>
 }
 
-const FADE_MS = 220
-/** How long the mouse rests on a look in the list before the preview switches to it. */
-const HOVER_PREVIEW_MS = 350
+const FADE_MS = 110
 
 /** Rough name for the hue a recommended development leaves in 18% gray (CIELAB h°). */
 function castDirection(hue: number) {
@@ -193,8 +193,7 @@ function App() {
   // Resting the mouse on a look or paper previews it; only a click changes the choice (filmId, paperId).
   const [hoverFilm, setHoverFilm] = useState('')
   const [hoverPaper, setHoverPaper] = useState('')
-  const hoverTimer = useRef(0)
-  const hoverPoint = useRef('')
+  const hoverIntent = useHoverIntent()
   const chosenFilename = useRef('')
   const viewSwitch = useSegmentPill<HTMLDivElement>(`${mode}|${locale}`)
   // The library has two kinds of looks: film emulation (stocks + paper) and the camera makers' own colours.
@@ -233,7 +232,8 @@ function App() {
   const selectedPaper = catalog?.papers.find(p => p.id === hoverPaper) || chosenPaper
   const suppliedLook = suppliedLooks.find(look => look.stock.id === selectedFilm?.id)
   // A look chosen elsewhere (gallery, recipes) opens the library on its own kind.
-  useEffect(() => { if (selectedFilm) setLibraryGroup(selectedFilm.type === 'supplied' ? 'maker' : 'film') }, [selectedFilm?.id])
+  // Only a real choice counts: a hover preview must not switch the tab.
+  useEffect(() => { if (chosenFilm) setLibraryGroup(chosenFilm.type === 'supplied' ? 'maker' : 'film') }, [chosenFilm?.id])
   // The strip keeps the chosen look and paper in the middle, like a filter app.
   useEffect(() => {
     if (!phone) return
@@ -329,7 +329,7 @@ function App() {
       const combinations = data.combinations.filter(c => c.processMode !== 'reference_interpretation')
       const counts = Object.fromEntries(Object.keys(data.counts).map(status => [status, combinations.filter(c => c.status === status).length]))
       if (controller.signal.aborted) return
-      localDetails.current = local
+      localDetails.current = local; detailRequests.current.clear()
       setLoadedFilms(new Set()); setDetailError('')
       const initialCamera = data.cameraAdapters!.models.some(model => model.id === cameraId) ? cameraId : data.cameraAdapters!.defaultCamera
       setCameraId(initialCamera)
@@ -340,18 +340,61 @@ function App() {
     return () => controller.abort()
   }, [attempt])
 
+  // One request per film, shared by the hover prefetch and the choice itself.
+  const detailRequests = useRef(new Map<string, Promise<FilmDetail>>())
+  function fetchDetail(film: string) {
+    let request = detailRequests.current.get(film)
+    if (!request) {
+      request = loadFilmDetail(film, localDetails.current)
+      request.catch(() => detailRequests.current.delete(film))
+      detailRequests.current.set(film, request)
+    }
+    return request
+  }
+  /** Get a look's LUT ready while the mouse is still on its way to the click. */
+  async function prefetch(film: Stock | undefined, paper: string | undefined) {
+    if (!catalog || !film || !paper) return
+    try {
+      const supplied = suppliedLooks.find(look => look.stock.id === film.id)
+      if (supplied) {
+        const asset = selectPreviewStdAsset(suppliedCombination(supplied, catalog.suppliedFuji!.cameraId), previewCameraId)
+        if (asset) prefetchLook(asset)
+        return
+      }
+      let own: Catalog = { ...catalog, combinations: catalog.combinations.filter(combo => combo.film === film.id) }
+      if (catalog.layout === 'split-v1' && !loadedFilms.has(film.id)) own = withFilmDetail(own, await fetchDetail(film.id))
+      const base = findLook(own.combinations, film, paper, preference)
+      const cast = printMethod === 'film-cast' && film.id !== catalog.filmCast?.referenceFilm ? findFilmCast(own.combinations, base) : undefined
+      const asset = selectPreviewStdAsset(cast ?? base, previewCameraId)
+      if (asset) prefetchLook(asset)
+    } catch { /* Only a head start: choosing the look reports any problem. */ }
+  }
+
+  // Once the picture is done, get the films on either side ready: they are the likeliest next
+  // choice, above all on phones, where nothing announces a tap. About 1 MB each, so not on
+  // slow or metered connections.
+  const neighbours = useRef<Stock[]>([])
+  useEffect(() => {
+    if (!photoLook.path || hoverFilm || hoverPaper) return
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (network?.saveData || /2g|3g/.test(network?.effectiveType ?? '')) return
+    let active = true
+    const timer = window.setTimeout(async () => { for (const film of neighbours.current) if (active) await prefetch(film, chosenPaper?.id) }, 300)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [photoLook.path])
+
   // Load the chosen film's details once (files, print recipes and packs).
   const detailFilm = catalog && selectedFilm && !detailsReady ? selectedFilm.id : ''
   useEffect(() => {
     if (!detailFilm) return
-    const controller = new AbortController()
+    let active = true
     setDetailError('')
-    loadFilmDetail(detailFilm, localDetails.current, controller.signal).then(detail => {
-      if (controller.signal.aborted) return
+    fetchDetail(detailFilm).then(detail => {
+      if (!active) return
       setCatalog(previous => previous && withFilmDetail(previous, detail))
       setLoadedFilms(previous => new Set(previous).add(detailFilm))
-    }).catch(e => { if (e.name !== 'AbortError') setDetailError(e instanceof SyntaxError ? '카탈로그 형식을 읽지 못했습니다. 다시 불러와 주세요.' : e.message) })
-    return () => controller.abort()
+    }).catch(e => { if (active) setDetailError(e instanceof SyntaxError ? '카탈로그 형식을 읽지 못했습니다. 다시 불러와 주세요.' : e.message) })
+    return () => { active = false }
   }, [detailFilm, detailAttempt])
 
   // A photo dropped beside a drop zone would make the browser open it and leave the page.
@@ -554,17 +597,13 @@ function App() {
     try { window.localStorage.setItem(CAMERA_STORAGE_KEY, id) } catch { /* Keep selection without storage. */ }
   }
   function chooseSample(id: string) { setSampleId(id); setNotice('') }
-  function hoverPreview(e: React.PointerEvent, next: string, shown: string, show: (id: string) => void) {
-    // Scrolling the list moves rows under a still mouse: only real movement counts.
-    const at = `${e.screenX},${e.screenY}`
-    if (e.pointerType !== 'mouse' || e.buttons || at === hoverPoint.current) return
-    hoverPoint.current = at
-    window.clearTimeout(hoverTimer.current)
-    if (next !== shown) hoverTimer.current = window.setTimeout(() => show(next), HOVER_PREVIEW_MS)
+  function hoverPreview(e: React.PointerEvent, next: string, chosen: string | undefined, shown: string, show: (id: string) => void, fetchFiles: () => void) {
+    const hover = next === chosen ? '' : next
+    hoverIntent.over(e, next, () => { if (hover !== shown) show(hover) }, hover ? fetchFiles : undefined)
   }
-  const previewFilm = (e: React.PointerEvent, id: string) => hoverPreview(e, id === chosenFilm?.id ? '' : id, hoverFilm, setHoverFilm)
-  const previewPaper = (e: React.PointerEvent, id: string) => { if (!isDigital) hoverPreview(e, id === chosenPaper?.id ? '' : id, hoverPaper, setHoverPaper) }
-  const stopHoverTimer = () => window.clearTimeout(hoverTimer.current)
+  const previewFilm = (e: React.PointerEvent, id: string) => hoverPreview(e, id, chosenFilm?.id, hoverFilm, setHoverFilm, () => void prefetch(libraryFilms.find(f => f.id === id), chosenPaper?.id))
+  const previewPaper = (e: React.PointerEvent, id: string) => { if (!isDigital) hoverPreview(e, id, chosenPaper?.id, hoverPaper, setHoverPaper, () => void prefetch(chosenFilm, id)) }
+  const stopHoverTimer = hoverIntent.stop
   function endHoverPreview() { stopHoverTimer(); setHoverFilm(''); setHoverPaper('') }
   function selectPaper(id: string) { endHoverPreview(); setPaperId(id); setNotice('') }
   function selectFilm(id: string) {
@@ -577,6 +616,13 @@ function App() {
   const viewButtons = <div ref={viewSwitch} className="view-switch segmented"><button title={t("원본 보기")} aria-label={t("원본 보기")} aria-pressed={mode === 'original'} className={mode === 'original' ? 'active' : ''} onClick={() => setMode('original')}>{t("원본")}</button><button title={t("비교 보기")} aria-label={t("비교 보기")} aria-pressed={mode === 'compare'} className={mode === 'compare' ? 'active' : ''} onClick={() => setMode('compare')}><Icon name="compare" size={16}/>{t("비교")}</button><button title={t("적용 결과만 보기")} aria-label={t("적용 결과만 보기")} aria-pressed={mode === 'look'} className={mode === 'look' ? 'active' : ''} onClick={() => setMode('look')}>{t("적용")}</button></div>
   const strengthRow = <div className="strength-row"><label htmlFor="lut-strength">{t("LUT 강도")}</label><input id="lut-strength" type="range" min={0} max={100} step={5} value={strength} onChange={e => { setStrength(Number(e.target.value)); setNotice('') }}/><output htmlFor="lut-strength">{strength}%</output><button type="button" disabled={strength === 100} onClick={() => { setStrength(100); setNotice('') }}>{t("100%로")}</button></div>
   const sampleGrid = <div className="sample-grid" role="group" aria-label={t("샘플로 둘러보기")}>{phone && <button type="button" className="sample-add" disabled={upload.loading} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16}/><span>{upload.loading ? t("읽는 중…") : t("내 사진")}</span></button>}{phone && upload.photo && <button className={`sample-option ${activePhoto ? 'selected' : ''}`} aria-pressed={!!activePhoto} onClick={() => setSampleId('@upload')}><div><img src={upload.photo.sample.path} alt={t("내 사진 · 원본")}/></div></button>}{catalog.samples.map(s => <button key={s.id} className={`sample-option ${sample.id === s.id ? 'selected' : ''}`} aria-pressed={sample.id === s.id} onClick={() => chooseSample(s.id)}><div><img src={serverUrl(s.thumbnailPath || s.path)} alt="" loading="lazy"/>{sample.id === s.id && <span><Icon name="check" size={12}/></span>}</div><strong>{sampleText(s, 'name', locale)}</strong></button>)}</div>
+  const filmRow = filmFamilies(filtered).map(family => {
+    const current = family.variants.find(v => v.stock.id === chosenFilm?.id)
+    const shown = current ?? family.variants.find(v => v.stock.id === familyPick[family.key]) ?? family.variants.find(v => favoriteFilms.ids.has(v.stock.id)) ?? family.variants[0]
+    return { family, current, shown }
+  })
+  const rowIndex = filmRow.findIndex(item => item.current)
+  neighbours.current = rowIndex < 0 ? [] : [filmRow[rowIndex + 1], filmRow[rowIndex - 1]].flatMap(item => item ? [item.shown.stock] : [])
   const uploadButton = <button className="upload-button" disabled={upload.loading} onClick={() => fileInput.current?.click()}><Icon name="upload" size={16}/><span>{upload.loading ? t("읽는 중…") : upload.photo ? t("사진 바꾸기") : t("사진 업로드")}</span></button>
   const library = <aside id="film-library" className={`film-library${phone ? ' strip' : ''}`} ref={filmLibrary} tabIndex={-1} aria-label={t("필름 선택")}>
           <div className="section-label"><span>{t("필름 & 인화지")}</span><small>{libraryFilms.length}</small></div>
@@ -584,9 +630,7 @@ function App() {
           {phone && <button type="button" className="strip-search" aria-expanded={searchOpen} aria-label={t("필름 검색")} onClick={() => { if (searchOpen) setSearch(''); setSearchOpen(!searchOpen) }}><Icon name={searchOpen ? 'close' : 'search'} size={17}/></button>}
           {(!phone || searchOpen) && <label className="search-field"><Icon name="search" size={16}/><input autoFocus={phone} placeholder={t("필름 검색")} aria-label={t("필름 검색")} value={search} onChange={e => setSearch(e.target.value)}/>{search && <button aria-label={t("검색 지우기")} onClick={() => setSearch('')}><Icon name="close" size={14}/></button>}</label>}
           <div ref={brandFilters} className="brand-filters segmented" aria-label={t("필름 브랜드")}>{groupBrands.map(b => <button key={b} aria-pressed={brand === b} title={b === '즐겨찾기' ? t("즐겨찾기") : undefined} aria-label={b === '즐겨찾기' ? t("즐겨찾기") : undefined} className={`${brand === b ? 'active' : ''}${b === '즐겨찾기' ? ' brand-fav' : ''}`.trim() || undefined} onClick={() => setBrand(b)}>{b === '즐겨찾기' ? <Icon name="star" size={14} filled={brand === b}/> : b === 'Fujifilm' ? <><span className="brand-long">Fujifilm</span><span className="brand-short">Fuji</span></> : t(b)}</button>)}</div>
-          <div className="film-list" onPointerLeave={endHoverPreview}>{filtered.length ? filmFamilies(filtered).map(family => {
-            const current = family.variants.find(v => v.stock.id === chosenFilm?.id)
-            const shown = current ?? family.variants.find(v => v.stock.id === familyPick[family.key]) ?? family.variants.find(v => favoriteFilms.ids.has(v.stock.id)) ?? family.variants[0]
+          <div className="film-list" onPointerLeave={endHoverPreview}>{filmRow.length ? filmRow.map(({ family, current, shown }) => {
             const f = shown.stock
             const speeds = family.variants.length > 1
             const starred = favoriteFilms.ids.has(f.id)

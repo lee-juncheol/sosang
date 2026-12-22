@@ -70,7 +70,7 @@ export function usePrintTiming(catalog: Catalog | null, base: Combination | unde
       Promise.all([loadPack(base!.id, entry.asset), loadAdapter(adapterAsset)])
         .then(([pack, adapter]) => { if (live) setState({ key, preview: { key, cube: bakeTimingCube(pack, total.m, total.y, adapter, controls) } }) })
         .catch(e => { if (live) setState({ key, error: e instanceof Error ? e.message : '인화 필터 데이터를 불러오지 못했습니다.' }) })
-    }, 120)
+    }, 40)
     return () => { live = false; window.clearTimeout(timer) }
   }, [key])
 

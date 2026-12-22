@@ -27,12 +27,17 @@ export function applyStdLut(pixels: Uint8ClampedArray, cube: Cube): Uint8Clamped
   if (pixels.length % 4) throw new Error('잘못된 이미지 데이터입니다.')
   const { size: n, table: t } = cube
   const output = new Uint8ClampedArray(pixels.length)
-  const sr = 3, sg = n * 3, sb = n * n * 3
+  const sr = 3, sg = n * 3, sb = n * n * 3, sw = sr + sg + sb
+  // A channel has 256 possible values: look up its cell and position in it.
+  const cell = new Int32Array(256), part = new Float64Array(256)
+  for (let v = 0; v < 256; v++) {
+    const at = v / 255 * (n - 1)
+    cell[v] = Math.min(Math.floor(at), n - 2); part[v] = at - cell[v]
+  }
   for (let i = 0; i < pixels.length; i += 4) {
-    const r = pixels[i] / 255 * (n - 1), g = pixels[i + 1] / 255 * (n - 1), b = pixels[i + 2] / 255 * (n - 1)
-    const r0 = Math.min(Math.floor(r), n - 2), g0 = Math.min(Math.floor(g), n - 2), b0 = Math.min(Math.floor(b), n - 2)
-    const fr = r - r0, fg = g - g0, fb = b - b0
-    const base = r0 * sr + g0 * sg + b0 * sb
+    const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
+    const fr = part[r], fg = part[g], fb = part[b]
+    const base = cell[r] * sr + cell[g] * sg + cell[b] * sb
     let first: number, second: number, high: number, middle: number, low: number
     if (fr >= fg) {
       if (fg >= fb) { first = sr; second = sr + sg; high = fr; middle = fg; low = fb }
@@ -43,9 +48,12 @@ export function applyStdLut(pixels: Uint8ClampedArray, cube: Cube): Uint8Clamped
       else if (fg >= fb) { first = sg; second = sg + sb; high = fg; middle = fb; low = fr }
       else { first = sb; second = sb + sg; high = fb; middle = fg; low = fr }
     }
-    for (let c = 0; c < 3; c++) {
-      output[i + c] = Math.round(255 * (t[base + c] * (1 - high) + t[base + first + c] * (high - middle) + t[base + second + c] * (middle - low) + t[base + sr + sg + sb + c] * low))
-    }
+    const w0 = 1 - high, w1 = high - middle, w2 = middle - low
+    const p1 = base + first, p2 = base + second, p3 = base + sw
+    // Values are 0…1, so adding a half and cutting the fraction rounds like Math.round.
+    output[i] = (255 * (t[base] * w0 + t[p1] * w1 + t[p2] * w2 + t[p3] * low) + 0.5) | 0
+    output[i + 1] = (255 * (t[base + 1] * w0 + t[p1 + 1] * w1 + t[p2 + 1] * w2 + t[p3 + 1] * low) + 0.5) | 0
+    output[i + 2] = (255 * (t[base + 2] * w0 + t[p1 + 2] * w1 + t[p2 + 2] * w2 + t[p3 + 2] * low) + 0.5) | 0
     output[i + 3] = pixels[i + 3]
   }
   return output

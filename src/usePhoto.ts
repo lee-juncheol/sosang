@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Asset, Sample } from './types'
 import type { Cube } from './lut'
 import { serverUrl } from './platform.ts'
+import { bitmapFile } from './bitmapFile.ts'
+import { applyLook } from './lutEngine.ts'
 
 /** A catalog asset, or a cube baked in the page with a stable identity key. */
 export type LookSource = Asset | { key: string; cube: Cube }
@@ -62,7 +64,7 @@ export function usePhotoUpload(onSelected: () => void) {
       if (!context) throw new Error('이 브라우저에서 사진 미리보기를 지원하지 않습니다.')
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
-      const blob = await canvasBlob(canvas)
+      const blob = bitmapFile(pixels, canvas.width, canvas.height) ?? await canvasBlob(canvas)
       if (request !== sequence.current) return
       const path = URL.createObjectURL(blob)
       URL.revokeObjectURL(liveUrl.current); liveUrl.current = path
@@ -127,30 +129,27 @@ export function usePhotoLook(photo: Photo | null, asset: LookSource | undefined)
   useEffect(() => {
     if (!photo || !asset) return
     let active = true, resultUrl = ''
-    let worker: Worker | undefined
+    let drop: (() => void) | undefined
     const fail = (message: string) => { if (active) setState({ request, error: message }) }
+    const show = (blob: Blob) => { resultUrl = URL.createObjectURL(blob); setState({ request, path: resultUrl }) }
     try {
-      worker = new Worker(new URL('./lut.worker.ts', import.meta.url), { type: 'module' })
-      worker.onmessage = async (event: MessageEvent<{ blob?: Blob; pixels?: Uint8ClampedArray<ArrayBuffer>; error?: string }>) => {
+      drop = applyLook(photo, 'cube' in asset ? { cube: asset.cube } : { asset }, async reply => {
         if (!active) return
-        if (event.data.error) { fail(event.data.error); return }
-        if (event.data.blob) { resultUrl = URL.createObjectURL(event.data.blob); setState({ request, path: resultUrl }); return }
+        if (reply.error) { fail(reply.error); return }
+        if (reply.blob) { show(reply.blob); return }
+        // A photo with transparency: encoded here as PNG.
         try {
-          if (!event.data.pixels) throw new Error('LUT 처리 결과를 읽지 못했습니다.')
+          if (!reply.pixels) throw new Error('LUT 처리 결과를 읽지 못했습니다.')
           const canvas = document.createElement('canvas'); canvas.width = photo.sample.width; canvas.height = photo.sample.height
           const context = canvas.getContext('2d', { colorSpace: 'srgb' })
           if (!context) throw new Error('미리보기를 만들지 못했습니다.')
-          context.putImageData(new ImageData(event.data.pixels, canvas.width, canvas.height), 0, 0)
+          context.putImageData(new ImageData(reply.pixels, canvas.width, canvas.height), 0, 0)
           const blob = await canvasBlob(canvas)
-          if (active) { resultUrl = URL.createObjectURL(blob); setState({ request, path: resultUrl }) }
+          if (active) show(blob)
         } catch (e) { fail(e instanceof Error ? e.message : '미리보기를 만들지 못했습니다.') }
-      }
-      worker.onerror = () => fail('LUT 처리 중 문제가 생겼습니다. 다시 시도해 주세요.')
-      const pixels = photo.pixels.slice()
-      const { width, height } = photo.sample
-      worker.postMessage('cube' in asset ? { pixels, width, height, cube: asset.cube } : { pixels, width, height, asset }, [pixels.buffer])
+      }, () => fail('LUT 처리 중 문제가 생겼습니다. 다시 시도해 주세요.'))
     } catch { fail('이 브라우저에서 LUT 처리를 시작하지 못했습니다.') }
-    return () => { active = false; worker?.terminate(); URL.revokeObjectURL(resultUrl) }
+    return () => { active = false; drop?.(); URL.revokeObjectURL(resultUrl) }
   }, [photo, asset, request])
   return { path: key && state.request === request ? state.path : undefined, error: key && state.request === request ? state.error : undefined, retry: () => setAttempt(n => n + 1) }
 }
