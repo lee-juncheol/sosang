@@ -361,8 +361,13 @@ function App() {
       e.preventDefault()
       e.dataTransfer.dropEffect = 'none'
     }
-    window.addEventListener('dragover', guard); window.addEventListener('drop', guard)
-    return () => { window.removeEventListener('dragover', guard); window.removeEventListener('drop', guard) }
+    // Dragging a picture of ours carries it as a file: it would stop a zoomed preview from
+    // panning and land back on the preview as "my photo".
+    const keepImage = (e: DragEvent) => {
+      if (e.target instanceof HTMLImageElement && !e.target.closest('[draggable="true"]')) e.preventDefault()
+    }
+    window.addEventListener('dragover', guard); window.addEventListener('drop', guard); window.addEventListener('dragstart', keepImage)
+    return () => { window.removeEventListener('dragover', guard); window.removeEventListener('drop', guard); window.removeEventListener('dragstart', keepImage) }
   }, [])
 
   useEffect(() => {
