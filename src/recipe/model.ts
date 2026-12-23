@@ -3,8 +3,9 @@ import type { Cube } from '../lut.ts'
 /** Approximate Fuji JPEG recipe on top of a supplied Fuji simulation STD cube.
  *  Port of artifacts/fuji-recipe-2026-12-15/make_recipe_lut.py (model v3):
  *  new(x) = post(SIM(wb(x))). v4: Color Chrome Effect measured from same-scene camera JPEG pairs.
- *  v5: shadow ×1.4 (157 RAFs), Kelvin gains from RAF WB levels (Daylight preset ≈ 5000K). Grain, clarity, sharpness and NR are spatial and not in a LUT. */
-export const RECIPE_MODEL = 'fuji-recipe-v5'
+ *  v5: shadow ×1.4 (157 RAFs), Kelvin gains from RAF WB levels (Daylight preset ≈ 5000K). Grain, clarity, sharpness and NR are spatial and not in a LUT.
+ *  v6: Color Chrome FX Blue, from the same kind of camera JPEG pairs; everything else is unchanged. */
+export const RECIPE_MODEL = 'fuji-recipe-v6'
 
 export type Chrome = 0 | 1 | 2
 export type DynamicRange = 100 | 200 | 400
@@ -16,6 +17,8 @@ export interface RecipeSettings {
   color: number
   dr: DynamicRange
   chrome: Chrome
+  /** Color Chrome FX Blue; missing = off (recipes saved before v6). */
+  fxBlue?: Chrome
   wbR: number
   wbB: number
   /** Fixed WB in kelvin; null = auto / daylight-like scene. */
@@ -33,6 +36,16 @@ const HIGH_STEP = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 // Color Chrome Effect Strong: L drop per unit OKLab chroma by OKLab hue (deg); Weak = half. Blue is untouched (that is FX Blue).
 const CHROME_HUE = [-35, 25, 80, 145, 235, 325, 385], CHROME_SLOPE = [0.114, 0.254, 0.179, 0.138, 0, 0.114, 0.254]
 const chromeSlope = (h: number) => { let i = 0; while (i < CHROME_HUE.length - 2 && h > CHROME_HUE[i + 1]) i++; const f = (h - CHROME_HUE[i]) / (CHROME_HUE[i + 1] - CHROME_HUE[i]); return CHROME_SLOPE[i] * (1 - f) + CHROME_SLOPE[i + 1] * f }
+// Color Chrome FX Blue Strong: L drop = chroma table x hue table x light(L), fitted to 757 patches of same-scene Off/Strong camera
+// JPEGs (Velvia, Astia, Eterna Bleach Bypass, Classic Chrome, X100V). Weak = half (Astia pair: 0.5 fits best).
+// Chroma steps of 0.02 (above 0.22 is sparse, held from 0.26). Hue steps of 5 degrees from 155 to 370: the camera is already at
+// about half in teal (175 to 180), peaks in blue (245) and fades to about a quarter in magenta; greens below 155 stay put.
+const FX_BLUE = [0, 0.0179, 0.0362, 0.055, 0.0737, 0.092, 0.1093, 0.1249, 0.1391, 0.1512, 0.1616, 0.17, 0.1771, 0.1826]
+const FX_BLUE_HUE = [0, 0.127, 0.249, 0.363, 0.47, 0.568, 0.661, 0.753, 0.842, 0.925, 0.997, 1.057, 1.1, 1.133, 1.165, 1.192, 1.214, 1.228, 1.233, 1.219, 1.18, 1.124, 1.057, 0.986, 0.919, 0.847, 0.761, 0.669, 0.581, 0.504, 0.448, 0.409, 0.377, 0.35, 0.324, 0.298, 0.267, 0.233, 0.197, 0.16, 0.122, 0.082, 0.042, 0]
+const smooth = (x: number) => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x) }
+const fxBlueHue = (h: number) => { if (h < 10) h += 360; return h <= 155 || h >= 370 ? 0 : interp(FX_BLUE_HUE, (h - 155) / 215) }
+// Pale, nearly white blues (hazy horizon) change less.
+const fxBlueLight = (L: number) => 1 - 0.62 * smooth((L - 0.84) / 0.12)
 const DR_STEPS: Record<DynamicRange, number> = { 100: 0, 200: -0.75, 400: -1 }
 const SHADOW_GAIN = 1.4
 // Fixed Kelvin WB: sRGB-linear ln gain vs the Daylight preset, measured from RAF WB levels. [K, ln R, ln B], K ascending.
@@ -97,7 +110,11 @@ export function bakeRecipeCube(sim: Cube, s: RecipeSettings): Cube {
     let Bb = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.808675766 * s_
     const C = Math.hypot(A, Bb)
     let dL = interp(SHADOW_M2, L) * sAmount + interp(HIGH_STEP, L) * hSteps
-    if (s.chrome) { let h = Math.atan2(Bb, A) * 180 / Math.PI; if (h < 0) h += 360; dL -= s.chrome / 2 * chromeSlope(h) * Math.min(C, 0.25) }
+    if (s.chrome || s.fxBlue) {
+      let h = Math.atan2(Bb, A) * 180 / Math.PI; if (h < 0) h += 360
+      if (s.chrome) dL -= s.chrome / 2 * chromeSlope(h) * Math.min(C, 0.25)
+      if (s.fxBlue) dL -= s.fxBlue / 2 * fxBlueHue(h) * fxBlueLight(L) * interp(FX_BLUE, C / 0.26)
+    }
     const L2 = clamp01(L + dL); A *= k; Bb *= k
     const l3 = (0.9999999984505196 * L2 + 0.3963377921737678 * A + 0.21580375806075877 * Bb) ** 3
     const m3 = (1.0000000088817607 * L2 - 0.10556134232365633 * A - 0.0638541747717059 * Bb) ** 3
@@ -113,5 +130,5 @@ const signed = (v: number) => (v > 0 ? '+' : '') + v
 const CHROME = ['Off', 'Weak', 'Strong']
 /** One-line settings summary for .cube comments and exports. */
 export function describeSettings(s: RecipeSettings): string {
-  return `${s.base} | Highlight ${signed(s.highlight)} Shadow ${signed(s.shadow)} Color ${signed(s.color)} DR${s.dr} ColorChrome ${CHROME[s.chrome]} WB ${s.kelvin ? s.kelvin + 'K' : 'Auto'} shift R${signed(s.wbR)} B${signed(s.wbB)}${s.green && s.green !== 1 ? ` G×${s.green}` : ''} | ${RECIPE_MODEL}`
+  return `${s.base} | Highlight ${signed(s.highlight)} Shadow ${signed(s.shadow)} Color ${signed(s.color)} DR${s.dr} ColorChrome ${CHROME[s.chrome]} FXBlue ${CHROME[s.fxBlue ?? 0]} WB ${s.kelvin ? s.kelvin + 'K' : 'Auto'} shift R${signed(s.wbR)} B${signed(s.wbB)}${s.green && s.green !== 1 ? ` G×${s.green}` : ''} | ${RECIPE_MODEL}`
 }

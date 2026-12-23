@@ -35,9 +35,11 @@ const WB_PRESETS: [RegExp, number | null, number?][] = [
   [/daylight|fine|sunny/i, null],
   [/underwater/i, null],
 ]
-const NOT_IN_LUT = /grain|sharp|noise|clarity|fx\s*blue|tone\s*curve|smooth\s*skin|monochromatic|^iso|sensitivity/i
+const NOT_IN_LUT = /grain|sharp|noise|clarity|tone\s*curve|smooth\s*skin|monochromatic|^iso|sensitivity/i
 
 const num = (text: string) => { const m = /[+\-−]?\s*\d+(?:\.\d+)?/.exec(text); return m ? Number(m[0].replace('−', '-').replace(/\s/g, '')) : NaN }
+
+const strength = (value: string): Chrome => /strong/i.test(value) ? 2 : /weak/i.test(value) ? 1 : 0
 
 /** Lines like "Highlight: -1" or "White Balance: 5200K, +1 Red & -6 Blue" (Fuji X Weekly and app share text). */
 export function fieldsFromText(text: string): RecipeField[] {
@@ -62,8 +64,8 @@ export function parseRecipeFields(fields: RecipeField[]): ParsedRecipe {
       if (/acros|monochrome|sepia|b\s*&\s*w|nostalgic/i.test(value)) s.base = undefined
     } else if (key.startsWith('dynamic range') || key === 'dr') {
       const v = num(value.replace(/auto/i, '100')); s.dr = (v >= 400 ? 400 : v >= 200 ? 200 : 100) as DynamicRange
-    } else if (key.includes('color chrome') && key.includes('blue')) result.notInLut.push({ label, value })
-    else if (key.includes('color chrome')) s.chrome = (/strong/i.test(value) ? 2 : /weak/i.test(value) ? 1 : 0) as Chrome
+    } else if (key.includes('color chrome') && key.includes('blue')) s.fxBlue = strength(value)
+    else if (key.includes('color chrome')) s.chrome = strength(value)
     else if (key === 'highlight' || key === 'highlights' || key === 'highlight tone') { const v = num(value); if (Number.isFinite(v)) s.highlight = v }
     else if (key === 'shadow' || key === 'shadows' || key === 'shadow tone') { const v = num(value); if (Number.isFinite(v)) s.shadow = v }
     else if (key === 'color' || key === 'colour' || key === 'saturation') { const v = num(value); if (Number.isFinite(v)) s.color = v }

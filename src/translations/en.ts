@@ -1456,6 +1456,8 @@ export const english: Readonly<Record<string, string>> = {
   "저장하지 않은 변경이 있습니다. 버리고 이동할까요?": "You have unsaved changes. Discard them and continue?",
   "컬러": "Color",
   "컬러 크롬": "Color Chrome",
+  "컬러 크롬 FX 블루": "Color Chrome FX Blue",
+  "크롬 FX 블루": "Chrome FX Blue",
   "켈빈 고정": "Fixed kelvin",
   "편집기로 가져오기": "Open in the editor",
   "필름 레시피": "Film recipes",

@@ -123,3 +123,7 @@
 .rcp-view{position:absolute;top:8px;left:8px;display:flex;gap:2px;padding:3px;border-radius:7px;background:#000b;z-index:1}
 .rcp-view button{min-height:30px;min-width:52px;padding:0 10px;border-radius:5px;font-size:12.5px;color:#ddd}
 .rcp-view button.active{background:#fff;color:#111;font-weight:600}
+/* Safari ignores min-height on selects, and its number arrows need room beside four digits. */
+.rcp-field select{height:38px}
+.rcp-segment-row>span{word-break:keep-all}
+@media(max-width:650px){.rcp-field select{height:44px}.rcp-gauge{grid-template-columns:80px minmax(0,1fr) 72px}.rcp-segment-row{grid-template-columns:80px minmax(0,1fr)}}

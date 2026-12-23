@@ -268,6 +268,7 @@ export function RecipeStudio({ catalog, locale, t }: { catalog: Catalog; locale:
           <Gauge label={t("섀도우")} value={s.shadow} min={-2} max={4} step={0.5} onChange={shadow => update({ shadow })}/>
           <Gauge label={t("컬러")} value={s.color} min={-4} max={4} step={1} onChange={color => update({ color })}/>
           <Segments label={t("컬러 크롬")} value={s.chrome} options={[[0, t("끔")], [1, t("약")], [2, t("강")]] as [Chrome, string][]} onChange={chrome => update({ chrome })}/>
+          <Segments label={t("크롬 FX 블루")} value={s.fxBlue ?? 0} options={[[0, t("끔")], [1, t("약")], [2, t("강")]] as [Chrome, string][]} onChange={fxBlue => { update({ fxBlue }); setDraft(d => ({ ...d, notInLut: d.notInLut?.filter(f => !/fx\s*blue|chrome.*blue/i.test(f.label)) })) }}/>
           <div className="rcp-wb"><label className="rcp-check"><input type="checkbox" checked={s.kelvin !== null} onChange={e => update({ kelvin: e.target.checked ? 5500 : null })}/>{t("켈빈 고정")}</label>
             {s.kelvin !== null ? <Gauge label="K" value={s.kelvin} min={2500} max={10000} step={100} format={v => `${v}K`} onChange={kelvin => update({ kelvin })}/> : <small>{t("오토 WB (찍은 장면의 WB 그대로)")}</small>}</div>
           <Gauge label={t("WB 시프트 R")} value={s.wbR} min={-9} max={9} step={1} onChange={wbR => update({ wbR })}/>
@@ -351,6 +352,7 @@ function ImportDialog({ t, onClose, onAdopt }: { t: Translate; onClose: () => vo
         <tr><th>{t("하이라이트")} / {t("섀도우")}</th><td>{signed(s.highlight)} / {signed(s.shadow)}</td></tr>
         <tr><th>{t("컬러")}</th><td>{signed(s.color)}</td></tr>
         <tr><th>{t("컬러 크롬")}</th><td>{[t("끔"), t("약"), t("강")][s.chrome]}</td></tr>
+        <tr><th>{t("컬러 크롬 FX 블루")}</th><td>{[t("끔"), t("약"), t("강")][s.fxBlue ?? 0]}</td></tr>
         <tr><th>WB</th><td>{s.kelvin ? `${s.kelvin}K` : t("오토")} · R{signed(s.wbR)} B{signed(s.wbB)}</td></tr>
         {p.exposure && <tr><th>{t("노출 보정")}</th><td>{p.exposure}</td></tr>}
         {!!p.notInLut.length && <tr><th>{t("LUT에 없음")}</th><td>{p.notInLut.map(f => `${f.label} ${f.value}`).join(' · ')}</td></tr>}

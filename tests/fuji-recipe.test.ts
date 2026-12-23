@@ -13,7 +13,7 @@ test('browser recipe bake matches the Python v5 reference cubes', async () => {
   // Python reference cubes exist for the first eight examples; later ones use the same code path.
   assert.equal(EXAMPLE_RECIPES.filter(r => fixture[r.id]).length, 8)
   for (const recipe of EXAMPLE_RECIPES.filter(r => fixture[r.id])) {
-    const cube = bakeRecipeCube(await sim(recipe.settings.base), recipe.settings)
+    const cube = bakeRecipeCube(await sim(recipe.settings.base), { ...recipe.settings, fxBlue: 0 }) // The reference predates FX Blue.
     for (const [node, r, g, b] of fixture[recipe.id]) {
       for (const [c, want] of [r, g, b].entries()) assert.ok(Math.abs(cube.table[node * 3 + c] - want) < 2e-5, `${recipe.id} node ${node}`)
     }
@@ -28,6 +28,33 @@ test('neutral settings reproduce the simulation cube', async () => {
   assert.ok(max < 1e-6, String(max))
 })
 
+test('FX Blue darkens blues only, Weak about half as much, and leaves saved recipes alone', async () => {
+  const base = await sim('fuji_sim_provia'), s = { base: 'fuji_sim_provia', ...NEUTRAL_SETTINGS }
+  const off = bakeRecipeCube(base, s).table, weak = bakeRecipeCube(base, { ...s, fxBlue: 1 }).table, strong = bakeRecipeCube(base, { ...s, fxBlue: 2 }).table
+  const at = (r: number, g: number, b: number) => ((b * 33 + g) * 33 + r) * 3
+  const sum = (t: Float64Array, i: number) => t[i] + t[i + 1] + t[i + 2]
+  const sky = at(12, 18, 26)
+  assert.ok(sum(strong, sky) < sum(weak, sky) && sum(weak, sky) < sum(off, sky))
+  const ratio = (sum(off, sky) - sum(weak, sky)) / (sum(off, sky) - sum(strong, sky))
+  assert.ok(ratio > 0.4 && ratio < 0.6, String(ratio))
+  for (const [r, g, b] of [[16, 16, 16], [28, 6, 5], [26, 18, 13], [10, 22, 8], [28, 26, 6]]) for (let c = 0; c < 3; c++) assert.ok(Math.abs(strong[at(r, g, b) + c] - off[at(r, g, b) + c]) < 0.004, `${r},${g},${b}`)
+  assert.deepEqual(cleanSettings({ ...s }), s)
+  assert.equal(cleanSettings({ ...s, fxBlue: 2 })?.fxBlue, 2)
+  assert.equal(cleanSettings({ ...s, fxBlue: 7 })?.fxBlue, undefined)
+})
+
+test('FX Blue follows the camera: teal takes part of it, blue most, purple less', () => {
+  // Identity cube, so the measured change is the effect itself. Camera pairs: about 0.55 / 1.2 / 0.45 of the mean blue drop.
+  const n = 33, table = new Float64Array(n ** 3 * 3)
+  for (let i = 0, b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++, i += 3) { table[i] = r / 32; table[i + 1] = g / 32; table[i + 2] = b / 32 }
+  const cube = { size: n, table }, s = { base: 'fuji_sim_provia', ...NEUTRAL_SETTINGS }
+  const strong = bakeRecipeCube(cube, { ...s, fxBlue: 2 }).table
+  const drop = (r: number, g: number, b: number) => { const i = ((b * n + g) * n + r) * 3; return table[i + 1] - strong[i + 1] }
+  const teal = drop(9, 18, 17), blue = drop(12, 17, 23), purple = drop(19, 15, 24)
+  assert.ok(teal > 0.3 * blue && teal < 0.8 * blue, `${teal} ${blue}`)
+  assert.ok(purple > 0.2 * blue && purple < 0.7 * blue, `${purple} ${blue}`)
+})
+
 test('steps beyond ±2 count half', () => {
   assert.equal(effectiveSteps(2), 2)
   assert.equal(effectiveSteps(4), 3)
@@ -35,7 +62,7 @@ test('steps beyond ±2 count half', () => {
 })
 
 import { fieldsFromText, parseRecipeFields } from '../src/recipe/parse.ts'
-import { exportRecipes, importRecipes, loadRecipes, saveRecipes, type SavedRecipe } from '../src/recipe/store.ts'
+import { cleanSettings, exportRecipes, importRecipes, loadRecipes, saveRecipes, type SavedRecipe } from '../src/recipe/store.ts'
 // @ts-expect-error plain ESM module without types
 import { fujistyleFields, fujistyleRecipeUrl } from '../server/recipe-import.mjs'
 
@@ -57,9 +84,9 @@ test('recipe page fields map to editor settings', () => {
   const page = fujistyleFields(html)
   assert.equal(page.name, 'Test 400'); assert.equal(page.author, 'someone'); assert.equal(page.fields.length, 13)
   const parsed = parseRecipeFields(page.fields)
-  assert.deepEqual(parsed.settings, { base: 'fuji_sim_classic_neg', highlight: 1, shadow: -1.5, color: 4, dr: 200, chrome: 2, wbR: 4, wbB: -7, kelvin: null })
+  assert.deepEqual(parsed.settings, { base: 'fuji_sim_classic_neg', highlight: 1, shadow: -1.5, color: 4, dr: 200, chrome: 2, fxBlue: 1, wbR: 4, wbB: -7, kelvin: null })
   assert.equal(parsed.exposure, '+1/3')
-  assert.deepEqual(parsed.notInLut.map(f => f.label), ['Grain Effect', 'Color Chrome FX Blue', 'Clarity'])
+  assert.deepEqual(parsed.notInLut.map(f => f.label), ['Grain Effect', 'Clarity'])
 })
 
 test('pasted recipe text is read and B&W simulations are refused', () => {

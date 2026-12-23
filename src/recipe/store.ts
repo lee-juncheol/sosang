@@ -31,7 +31,7 @@ export function cleanSettings(raw: unknown): RecipeSettings | null {
   const green = typeof r.green === 'number' && r.green > 0.5 && r.green < 1.5 ? r.green : undefined
   return { base: r.base, highlight: finite(r.highlight), shadow: finite(r.shadow), color: finite(r.color),
     dr: r.dr === 200 || r.dr === 400 ? r.dr : 100, chrome: r.chrome === 1 || r.chrome === 2 ? r.chrome : 0,
-    wbR: finite(r.wbR), wbB: finite(r.wbB), kelvin, ...(green ? { green } : {}) }
+    wbR: finite(r.wbR), wbB: finite(r.wbB), kelvin, ...(r.fxBlue === 1 || r.fxBlue === 2 ? { fxBlue: r.fxBlue } : {}), ...(green ? { green } : {}) }
 }
 
 function cleanRecipe(raw: unknown): SavedRecipe | null {
