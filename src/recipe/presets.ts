@@ -6,7 +6,7 @@ export interface ExampleRecipe { id: string; name: string; settings: RecipeSetti
  *  names credit the inspiration). Kelvin null = Auto WB. FX Blue as published, X-Trans V version where there are two. */
 export const EXAMPLE_RECIPES: ExampleRecipe[] = [
   { id: 'portra400v2', name: 'Kodak Portra 400 v2', inspiredBy: 'Fuji X Weekly',
-    settings: { base: 'fuji_sim_classic_chrome', shadow: -2, highlight: 0, color: 2, dr: 400, chrome: 2, fxBlue: 1, wbR: 1, wbB: -6, kelvin: 5200 } },
+    settings: { base: 'fuji_sim_classic_chrome', shadow: -2, highlight: 0, color: 2, dr: 400, chrome: 2, fxBlue: 0, wbR: 1, wbB: -6, kelvin: 5200 } },
   { id: 'kodachrome64', name: 'Kodachrome 64', inspiredBy: 'Fuji X Weekly',
     settings: { base: 'fuji_sim_classic_chrome', shadow: 0.5, highlight: 0, color: 2, dr: 200, chrome: 2, fxBlue: 0, wbR: 2, wbB: -5, kelvin: null } },
   { id: 'reggiesportra', name: "Reggie's Portra", inspiredBy: 'Fuji X Weekly',

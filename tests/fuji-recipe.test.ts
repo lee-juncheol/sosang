@@ -100,7 +100,7 @@ test('pasted recipe text is read and B&W simulations are refused', () => {
 test('saved recipes survive storage and backup round trips without overwriting', () => {
   const memory = new Map<string, string>()
   const storage = { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => { memory.set(k, v) } }
-  const recipe: SavedRecipe = { id: 'abc', name: 'Mine', settings: EXAMPLE_RECIPES[0].settings, createdAt: '2026-12-16T00:00:00Z', updatedAt: '2026-12-16T00:00:00Z', model: 'fuji-recipe-v3',
+  const recipe: SavedRecipe = { id: 'abc', name: 'Mine', settings: EXAMPLE_RECIPES.find(r => r.settings.fxBlue === 1)!.settings, createdAt: '2026-12-16T00:00:00Z', updatedAt: '2026-12-16T00:00:00Z', model: 'fuji-recipe-v3',
     source: { site: 'FUJISTYLE', url: 'javascript:alert(1)', author: 'a' } }
   assert.ok(saveRecipes([recipe], storage))
   const loaded = loadRecipes(storage)
