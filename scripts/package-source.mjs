@@ -206,7 +206,7 @@ try {
   try {
     await fs.writeFile(stagedArchive, archive, { flag: 'wx', mode: 0o644 });
     catalog.sourceCode = { path: `/source/${archiveName}`, bytes: archive.length, sha256: sha256(archive) };
-    await fs.writeFile(stagedCatalog, (legacyCatalog ? JSON.stringify(catalog, null, 2) : JSON.stringify(catalog)) + '\n', { flag: 'wx', mode: 0o644 });
+    await fs.writeFile(stagedCatalog, JSON.stringify(catalog) + '\n', { flag: 'wx', mode: 0o644 });
     await fs.rename(stagedArchive, path.join(sourceDirectory, archiveName));
     await fs.rename(stagedCatalog, catalogPath);
     // The split index carries the same link for the current site and app.

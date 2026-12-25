@@ -11,7 +11,7 @@ import { verifyPrintTiming } from './verify-print-timing.mjs';
 import { verifyGallery } from './verify-gallery.mjs';
 import { verifySuppliedFuji } from './verify-supplied-fuji.mjs';
 import { verifySplit, verifySlim } from './verify-split.mjs';
-import { validateUpdateManifest, hostedReleaseFiles, APP_UPDATE_TARGET } from './app-update.mjs';
+import { validateUpdateManifest, hostedReleaseFiles, APP_UPDATE_TARGET, APP_UPDATE_V2_TARGET } from './app-update.mjs';
 import { assertFreeSample } from './verify-gallery.mjs';
 
 export const MAX_FILES = 20_000;
@@ -144,10 +144,11 @@ export async function verifyCloudflare(rootDir = 'dist-cloudflare', sourceDir = 
   // app/ holds the update manifest and exactly the downloads it points at on this server.
   let appVersion = null;
   const appFiles = new Set();
-  if (files.has(APP_UPDATE_TARGET)) {
-    const manifest = JSON.parse(await fs.readFile(path.join(root, APP_UPDATE_TARGET), 'utf8'));
+  for (const target of [APP_UPDATE_TARGET, APP_UPDATE_V2_TARGET]) {
+    if (!files.has(target)) continue;
+    const manifest = JSON.parse(await fs.readFile(path.join(root, target), 'utf8'));
     appVersion = validateUpdateManifest(manifest);
-    appFiles.add(APP_UPDATE_TARGET);
+    appFiles.add(target);
     for (const file of hostedReleaseFiles(manifest)) {
       assert(files.has(`app/${file}`), `Update download missing from the build: app/${file}`);
       appFiles.add(`app/${file}`);

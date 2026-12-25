@@ -9,8 +9,10 @@ function seenId(): string | null {
   try { return window.localStorage.getItem(PATCH_NOTES_STORAGE_KEY) } catch { return latestPatchNote() }
 }
 
-/** Topbar button beside the language switch; opens the update history. A dot marks an unread entry. */
-export function PatchNotesButton({ locale, t }: { locale: Locale; t: Translate }) {
+export const patchNotesUnread = () => seenId() !== latestPatchNote()
+
+/** Item of the topbar's ⋯ menu; opens the update history. A dot marks an unread entry. */
+export function PatchNotesButton({ locale, t, onRead }: { locale: Locale; t: Translate; onRead?: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [seen, setSeen] = useState(seenId)
@@ -18,7 +20,7 @@ export function PatchNotesButton({ locale, t }: { locale: Locale; t: Translate }
   function open() {
     dialog.current?.showModal()
     try { window.localStorage.setItem(PATCH_NOTES_STORAGE_KEY, latestPatchNote()) } catch { /* Shows the dot again next time in privacy modes. */ }
-    setSeen(latestPatchNote())
+    setSeen(latestPatchNote()); onRead?.()
   }
   return <>
     <button type="button" className="about-button patch-notes-button" aria-label={unread ? t("업데이트 내역 (새 소식 있음)") : t("업데이트 내역")} onClick={open}>

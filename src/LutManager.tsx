@@ -31,8 +31,8 @@ export function LutManager({ locale, t }: { locale: Locale; t: Translate }) {
   // A phone cannot open the card's folder, so only USB is offered there.
   if (isMobileApp()) return <UsbLutManager locale={locale} t={t}/>
   return <>
-    <div className="lut-source">
-      <div className="lut-source-tabs" role="group" aria-label={t("LUT 넣는 방법")}>
+    <div className="colour-bar">
+      <div className="colour-tabs" role="group" aria-label={t("LUT 넣는 방법")}>
         <button type="button" aria-pressed={source === 'usb'} onClick={() => setSource('usb')}>{t("USB 연결")}</button>
         <button type="button" aria-pressed={source === 'card'} onClick={() => setSource('card')}>{t("SD 카드")}</button>
       </div>
@@ -273,8 +273,8 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
   const allChecked = deletable.length > 0 && checkedEntries.length === deletable.length
   const doneText = !done ? ''
     : done.kind === 'restored' ? t("백업 시점의 카메라 설정으로 되돌렸습니다. 카메라에서 설정을 확인해 주세요.")
-    : done.kind === 'added' && done.entries.length === 1 ? t("{0}번 칸에 ‘{1}’을 등록했습니다. 카메라 메뉴의 LUT 라이브러리에서 확인하세요.", [done.entries[0].index, done.entries[0].name])
-    : done.kind === 'added' ? t("LUT {0}개를 등록했습니다: {1}", [done.entries.length, done.entries.map(e => `${e.index} ${e.name}`).join(', ')])
+    : done.kind === 'added' && done.entries.length === 1 ? t("{0}번 칸에 ‘{1}’을 넣었어요. 카메라 메뉴의 LUT 라이브러리에서 확인하세요.", [done.entries[0].index, done.entries[0].name])
+    : done.kind === 'added' ? t("LUT {0}개를 넣었어요: {1}", [done.entries.length, done.entries.map(e => `${e.index} ${e.name}`).join(', ')])
     : done.kind === 'moved' ? t("LUT 위치를 바꿨습니다: {0}", [done.entries.map(e => `${e.index} ${e.name || t("빈 칸")}`).join(', ')])
     : done.entries.length === 1 ? t("{0}번 칸의 ‘{1}’을 지웠습니다.", [done.entries[0].index, done.entries[0].name])
     : t("LUT {0}개를 지웠습니다: {1}", [done.entries.length, done.entries.map(e => `${e.index} ${e.name}`).join(', ')])
@@ -283,11 +283,16 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
     <div className="lut-manager-intro">
       <div>
         <div className="lut-manager-title"><h1>{t("LUT 관리")}</h1><FeatureGuide guide="lut-manager" locale={locale} t={t}/></div>
-        <p>{isMobileApp() ? t("USB로 연결한 카메라의 LUT 라이브러리를 보고, LUT를 지우거나 내 .cube 파일을 넣습니다. 바꾸기 전에 카메라 설정을 이 기기에 백업합니다.") : t("USB로 연결한 카메라의 LUT 라이브러리를 보고, LUT를 지우거나 내 .cube 파일을 넣습니다. 바꾸기 전에 카메라 설정을 이 컴퓨터에 백업합니다.")}</p>
+        <p>{isMobileApp() ? t("카메라에 있는 LUT를 정리하고 내 .cube 파일을 넣어요. 바꾸기 전 설정은 이 기기에 백업해요.") : t("카메라에 있는 LUT를 정리하고 내 .cube 파일을 넣어요. 바꾸기 전 설정은 이 컴퓨터에 백업해요.")}</p>
       </div>
-      <button type="button" className="lut-manager-read" disabled={!!busy} onClick={() => void read()}>{library ? t("목록 다시 읽기") : t("카메라 LUT 목록 읽기")}</button>
+      {library && <button type="button" className="lut-manager-read" disabled={!!busy} onClick={() => void read()}>{t("목록 다시 읽기")}</button>}
     </div>
 
+    {!library && <div className="lut-manager-connect">
+      <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <button type="button" className="lut-manager-primary" disabled={!!busy} onClick={() => void read()}>{t("카메라 LUT 목록 읽기")}</button>
+      <p>{t("카메라의 USB 모드는 PC(Tether), L10·S9은 LUMIX Lab으로 두세요.")}</p>
+    </div>}
     <p className="lut-manager-status" role="status" aria-live="polite">{progress}</p>
     {busy && busy.kind !== 'reading' && <CameraBusyOverlay t={t} status={progress} step={step}/>}
     {done && <div className="lut-manager-done" role="status">
@@ -303,7 +308,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
           <h2 id="lut-list-title">{t("카메라 LUT 목록")}</h2>
           <span>{library.camera.model} · {t("펌웨어 {0}", [library.camera.firmware])} · {t("{0}개 사용 · 빈 칸 {1}개", [used, library.freeSlots.length])}</span>
         </div>
-        {!canWrite && <p className="lut-manager-warning">{t("{0} 펌웨어 {1}에는 아직 등록하거나 지울 수 없습니다. 목록 읽기만 할 수 있습니다.", [library.camera.model, library.camera.firmware])}</p>}
+        {!canWrite && <p className="lut-manager-warning">{t("{0} 펌웨어 {1}은 지금 목록 읽기만 할 수 있어요.", [library.camera.model, library.camera.firmware])}</p>}
         {canWrite && library.selected == null && <p className="lut-manager-note">{t("이 카메라에서는 선택된 LUT를 읽지 못해 지우기를 막아 두었습니다. 넣기는 할 수 있습니다.")}</p>}
         {!arranging && canDeleteAny && deletable.length > 0 && !checkedEntries.length && <div className="lut-bulk" role="region" aria-label={t("여러 개 지우기")}>
           <p className="lut-bulk-hint">{t("왼쪽 칸을 체크하면 여러 LUT를 한 번에 지울 수 있습니다.")}</p>
@@ -398,7 +403,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
       <div className="lut-manager-side">
       <section className="lut-manager-add" aria-labelledby="lut-add-title">
         <h2 id="lut-add-title">{t("내 LUT 넣기")}</h2>
-        <p className="lut-manager-help">{t("33 × 33 × 33 격자 .cube 파일을 넣을 수 있습니다. 파일의 #LUMIXPHOTOSTYLE 태그가 STD면 Standard, VLOG나 태그가 없으면 V-Log 기준으로 등록됩니다. 여러 파일은 빈 칸에 차례로 배정되고, 한 번에 카메라에 씁니다.")}</p>
+        <p className="lut-manager-help">{t("33 × 33 × 33 격자 .cube 파일을 넣을 수 있습니다. 파일의 #LUMIXPHOTOSTYLE 태그가 STD면 Standard, VLOG나 태그가 없으면 V-Log 기준으로 들어갑니다. 여러 파일은 빈 칸에 차례로 배정되고, 한 번에 카메라에 씁니다.")}</p>
         <div className={`lut-drop${dragging ? ' over' : ''}`}>
           <p>{dragging ? t("놓으면 넣을 목록에 추가돼요") : t(".cube 파일을 여기에 끌어다 놓으세요")}</p>
           <span>{t("여러 개를 한 번에 넣을 수 있습니다.")}</span>
@@ -433,7 +438,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
         {overwrites.length > 0 && <label className="lut-manager-confirm"><input type="checkbox" checked={confirmOverwrite} disabled={!!busy} onChange={e => setConfirmOverwrite(e.target.checked)}/>
           <span>{t("이미 있는 LUT {0}개를 지우고 덮어씁니다: {1}", [overwrites.length, overwrites.map(q => `${q.slot} ${library.entries[q.slot!].name}`).join(', ')])}</span></label>}
         <button type="button" className="lut-manager-primary" disabled={!!busy || arranging || !canWrite || !ready.length || problems.length > 0 || (overwrites.length > 0 && !confirmOverwrite)} onClick={() => void add()}>
-          {busy?.kind === 'adding' ? t("등록 중…") : ready.length > 1 ? t("카메라에 {0}개 넣기 (약 25초)", [ready.length]) : t("카메라에 넣기 (약 25초)")}
+          {busy?.kind === 'adding' ? t("넣는 중…") : ready.length > 1 ? t("카메라에 {0}개 넣기 (약 25초)", [ready.length]) : t("카메라에 넣기 (약 25초)")}
         </button>
       </section>
 

@@ -47,10 +47,10 @@ test('a manual choice wins over an in-flight country response and its failure', 
 
 test('translation interpolation preserves user filenames and safely falls back for unknown keys', () => {
   const filename = '놀이터 전경 <photo> {0}.jpg'
-  assert.equal(translate('en', '{0} 사진을 불러왔습니다.', [filename]), `Loaded photo: ${filename}.`)
-  assert.equal(translate('ko', '{0} 사진을 불러왔습니다.', [filename]), `${filename} 사진을 불러왔습니다.`)
+  assert.equal(translate('en', '{0} 사진을 열었어요.', [filename]), `Opened ${filename}.`)
+  assert.equal(translate('ko', '{0} 사진을 열었어요.', [filename]), `${filename} 사진을 열었어요.`)
   assert.equal(translate('en', 'unregistered-key'), 'unregistered-key')
-  assert.equal(runtimeMessage('en', `${filename} · 검증된 파일을 다운로드했습니다.`), `${filename} · Verified file downloaded.`)
+  assert.equal(runtimeMessage('en', `${filename} 파일을 받았어요.`), `${filename} downloaded.`)
 })
 
 test('sample display metadata changes without mutating input records or filenames', () => {
@@ -69,14 +69,14 @@ test('sample display metadata changes without mutating input records or filename
 })
 
 test('dynamic request errors and network errors are translated at display time', () => {
-  assert.equal(runtimeMessage('en', '카탈로그를 불러올 수 없습니다 (503)'), 'Could not load the catalog (503)')
-  assert.equal(runtimeMessage('en', '샘플 사진을 불러오지 못했습니다 (404).'), 'Could not load the sample photo (404).')
-  assert.equal(runtimeMessage('en', 'LUT 파일 검증에 실패했습니다. 페이지를 새로고침해 주세요.'), 'LUT verification failed. Please refresh the page.')
+  assert.equal(runtimeMessage('en', '목록을 불러오지 못했어요 (503)'), 'Couldn’t load the list (503)')
+  assert.equal(runtimeMessage('en', '샘플 사진을 불러오지 못했어요 (404).'), 'Couldn’t load the sample photo (404).')
+  assert.equal(runtimeMessage('en', 'LUT를 불러오지 못했어요. 새로고침해 주세요.'), 'Couldn’t load the LUT. Please refresh the page.')
   assert.equal(runtimeMessage('ko', 'Failed to fetch'), '네트워크 연결을 확인한 뒤 다시 시도해 주세요.')
 })
 
 test('active Korean interface copy has English translations', () => {
-  for (const file of ['main.tsx', 'ReviewSamples.tsx', 'FilmGallery.tsx', 'LutUsageGuide.tsx', 'WhiteBalanceGuide.tsx', 'CameraRegister.tsx', 'LutManager.tsx', 'SdCardManager.tsx', 'CameraBusyOverlay.tsx', 'UpdateBanner.tsx', 'AppClosingNotice.tsx', 'ContactDialog.tsx', 'PhotoCourier.tsx', 'recipe/RecipeStudio.tsx']) {
+  for (const file of ['main.tsx', 'ReviewSamples.tsx', 'MoreMenu.tsx', 'AppPage.tsx', 'LutUsageGuide.tsx', 'WhiteBalanceGuide.tsx', 'CameraRegister.tsx', 'LutManager.tsx', 'SdCardManager.tsx', 'CameraBusyOverlay.tsx', 'UpdateBanner.tsx', 'AppClosingNotice.tsx', 'ContactDialog.tsx', 'PhotoCourier.tsx', 'recipe/RecipeStudio.tsx']) {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
     for (const match of source.matchAll(/\bt\(("(?:[^"\\]|\\.)*")/g)) {
       const key = JSON.parse(match[1]) as string
@@ -88,7 +88,7 @@ test('active Korean interface copy has English translations', () => {
 })
 
 test('camera-specific catalog errors and unified film attribution translate', () => {
-  assert.equal(runtimeMessage('en', '카메라별 STD LUT 파일 정보를 확인하지 못했습니다. 다시 불러와 주세요.'), 'Could not verify the camera-specific STD files. Please reload.')
+  assert.equal(runtimeMessage('en', '카메라별 LUT 정보를 읽지 못했어요. 새로고침해 주세요.'), 'Couldn’t read the camera LUT details. Please refresh the page.')
   assert.equal(translate('en', '필름 프로파일과 FUJIFILM 공식 LUT'), 'Film profiles and official FUJIFILM LUTs')
   assert.equal(translate('en', 'FUJIFILM 공식 LUT'), 'Official FUJIFILM LUT')
 })

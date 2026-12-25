@@ -1,6 +1,7 @@
 //! Writing one photo into the destination folder. The original is only read. A finished file
 //! appears under its final name in one step, and an existing file is never replaced.
 
+use crate::adjust::{self, Adjust};
 use crate::exif;
 use crate::image::{self, Rgb};
 use crate::Error;
@@ -23,7 +24,11 @@ pub struct Job {
     pub destination: PathBuf,
     /// Level rotation in degrees, positive = counterclockwise.
     pub level: f64,
+    /// Tone and colour adjustments, applied before leveling.
+    pub adjust: Adjust,
     pub format: Format,
+    /// Save HEIF photos as JPG even when nothing about them changed.
+    pub heif_to_jpeg: bool,
 }
 
 /// Quality of re-encoded JPGs.
@@ -35,17 +40,23 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
     let stem = job.source.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
     let source_ext = job.source.extension().and_then(|s| s.to_str()).unwrap_or("jpg");
     let level = job.level.clamp(-image::LEVEL_LIMIT, image::LEVEL_LIMIT);
-    let (bytes, ext) = if level == 0.0 && job.format == Format::Original {
+    let adjust = job.adjust.clamped();
+    let heif = crate::heif::sniff(&data);
+    // A re-encoded HEIF becomes a JPG; a JPG keeps its own extension spelling.
+    let jpeg_ext = if heif { "jpg".to_string() } else { source_ext.to_string() };
+    let (bytes, ext) = if level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) {
+        image::check(&data)?;
         (data, source_ext.to_string())
     } else {
-        let decoded = image::decode(&data, None)?;
+        let mut decoded = image::decode(&data, None)?;
         drop(data);
+        adjust::apply(&mut decoded.image, &adjust);
         let upright: Rgb = image::level(&image::upright(&decoded.image, decoded.orientation), level);
         let tiff = decoded.exif.as_deref().and_then(|t| exif::normalized(t, upright.width as u32, upright.height as u32));
         let xmp = decoded.xmp.as_deref().map(exif::xmp_upright);
         let (icc, xmp) = (decoded.icc.as_deref(), xmp.as_deref());
         match job.format {
-            Format::Original => (image::encode_jpeg(&upright, JPEG_QUALITY, tiff.as_deref(), icc, xmp)?, source_ext.to_string()),
+            Format::Original => (image::encode_jpeg(&upright, JPEG_QUALITY, tiff.as_deref(), icc, xmp)?, jpeg_ext),
             Format::WebP(q) => (image::encode_webp(&upright, q.clamp(1, 100), tiff.as_deref(), icc, xmp)?, "webp".to_string()),
         }
     };
@@ -137,7 +148,7 @@ mod tests {
         fs::create_dir_all(&dst).unwrap();
         let original = sample_jpeg(6);
         fs::write(src.join("P100.JPG"), &original).unwrap();
-        let job = |level, format| Job { source: src.join("P100.JPG"), destination: dst.clone(), level, format };
+        let job = |level, format| Job { source: src.join("P100.JPG"), destination: dst.clone(), level, adjust: Adjust::default(), format, heif_to_jpeg: true };
 
         let copied = export(&job(0.0, Format::Original)).unwrap();
         assert_eq!(fs::read(&copied).unwrap(), original);
@@ -159,6 +170,53 @@ mod tests {
         assert!(bytes.windows(upright_xmp.len()).any(|w| w == upright_xmp.as_bytes()), "XMP kept, upright");
 
         assert_eq!(fs::read(src.join("P100.JPG")).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_photo_is_not_copied() {
+        let dir = temp_dir("damaged");
+        let (src, dst) = (dir.join("in"), dir.join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let whole = sample_jpeg(1);
+        fs::write(src.join("A.JPG"), &whole[..whole.len() / 2]).unwrap();
+        fs::write(src.join("B.JPG"), b"abc").unwrap();
+        for name in ["A.JPG", "B.JPG"] {
+            let job = Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: true };
+            assert!(matches!(export(&job), Err(Error::Unreadable)), "{name}");
+        }
+        assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn adjusted_photos_are_re_encoded_and_heif_becomes_jpg() {
+        let dir = temp_dir("heif");
+        let (src, dst) = (dir.join("in"), dir.join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("P1.JPG"), sample_jpeg(1)).unwrap();
+        let brighter = Adjust { exposure: 1.0, ..Adjust::default() };
+        let job = |name: &str, adjust, heif_to_jpeg| Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust, format: Format::Original, heif_to_jpeg };
+        let saved = export(&job("P1.JPG", brighter, true)).unwrap();
+        assert_eq!(saved, dst.join("P1.JPG"));
+        let before = image::decode(&sample_jpeg(1), None).unwrap().image;
+        let after = image::decode(&fs::read(&saved).unwrap(), None).unwrap().image;
+        let mean = |img: &Rgb| img.pixels.iter().map(|&v| v as f64).sum::<f64>() / img.pixels.len() as f64;
+        assert!(mean(&after) > mean(&before) + 20.0, "exposure +1 brightens");
+
+        let mut pixels = Vec::new();
+        for i in 0..64 * 48 {
+            pixels.extend_from_slice(&[(i % 64 * 4) as u8, (i / 64 * 5) as u8, 90]);
+        }
+        let heic = heic_rs::encode(&heic_rs::Image { data: pixels, width: 64, height: 48, layout: heic_rs::PixelLayout::Rgb8 }, &heic_rs::EncodeOptions::lossy(90)).unwrap();
+        fs::write(src.join("P2.HIF"), &heic).unwrap();
+        assert_eq!(fs::read(export(&job("P2.HIF", Adjust::default(), false)).unwrap()).unwrap(), heic, "copied when asked to keep HEIF");
+        let jpg = export(&job("P2.HIF", Adjust::default(), true)).unwrap();
+        assert_eq!(jpg, dst.join("P2.jpg"));
+        let back = image::decode(&fs::read(&jpg).unwrap(), None).unwrap().image;
+        assert_eq!((back.width, back.height), (64, 48));
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -18,8 +18,12 @@ pub struct PhotoEntry {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// Photos this app can send (JPG / JPEG).
+    /// Photos this app can send (JPG / JPEG and HEIF: HIF / HEIC / HEIF).
     Sendable,
+    /// RAW files the app can develop (LUMIX RW2).
+    Raw,
+    /// Settings files of RAW photos (`sidecar`).
+    Settings,
     /// Anything that looks like a photo, for the destination list.
     AnyPhoto,
 }
@@ -28,13 +32,29 @@ pub fn is_jpeg(path: &Path) -> bool {
     matches!(ext(path).as_deref(), Some("jpg" | "jpeg"))
 }
 
+pub fn is_heif(path: &Path) -> bool {
+    matches!(ext(path).as_deref(), Some("hif" | "heic" | "heif"))
+}
+
+/// A photo the sending view can open and send.
+pub fn is_sendable(path: &Path) -> bool {
+    is_jpeg(path) || is_heif(path)
+}
+
+/// A file the RAW developing view can open.
+pub fn is_raw(path: &Path) -> bool {
+    matches!(ext(path).as_deref(), Some("rw2"))
+}
+
 fn ext(path: &Path) -> Option<String> {
     path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
 }
 
 fn wanted(path: &Path, kind: Kind) -> bool {
     match kind {
-        Kind::Sendable => is_jpeg(path),
+        Kind::Sendable => is_sendable(path),
+        Kind::Raw => is_raw(path),
+        Kind::Settings => ext(path).as_deref() == Some(crate::sidecar::EXTENSION),
         Kind::AnyPhoto => matches!(ext(path).as_deref(), Some("jpg" | "jpeg" | "webp" | "png" | "hif" | "heic" | "heif")),
     }
 }
@@ -126,7 +146,7 @@ mod tests {
             .map(|e| if e.subfolder.is_empty() { e.name } else { format!("{}/{}", e.subfolder, e.name) })
             .collect();
         found.sort();
-        assert_eq!(found, ["A.JPG", "DCIM/100_PANA/P1.jpg", "DCIM/101_PANA/P3.JPEG"]);
+        assert_eq!(found, ["A.JPG", "DCIM/100_PANA/P1.jpg", "DCIM/100_PANA/P2.HIF", "DCIM/101_PANA/P3.JPEG"]);
 
         let flat = list(&root, Kind::Sendable, false, None).unwrap();
         assert_eq!(flat.len(), 1);

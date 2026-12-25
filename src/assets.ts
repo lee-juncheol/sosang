@@ -2,12 +2,12 @@ import type { Asset } from './types'
 import { serverUrl } from './platform.ts'
 import { buildCameraPackage, composeStdText, parseCubeTable } from './cameraStd.ts'
 
-const invalidZip = () => new Error('ZIP LUT 파일 검증에 실패했습니다. 페이지를 새로고침해 주세요.')
+const invalidZip = () => new Error('ZIP 파일을 불러오지 못했어요. 새로고침해 주세요.')
 
 async function verifyBytes(buffer: ArrayBuffer, bytes: number | undefined, sha256: string | undefined): Promise<void> {
-  if (!Number.isSafeInteger(bytes) || bytes !== buffer.byteLength || !sha256 || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('LUT 파일 검증에 실패했습니다. 페이지를 새로고침해 주세요.')
+  if (!Number.isSafeInteger(bytes) || bytes !== buffer.byteLength || !sha256 || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('LUT를 불러오지 못했어요. 새로고침해 주세요.')
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))).map(n => n.toString(16).padStart(2, '0')).join('')
-  if (digest !== sha256) throw new Error('LUT 파일 검증에 실패했습니다. 페이지를 새로고침해 주세요.')
+  if (digest !== sha256) throw new Error('LUT를 불러오지 못했어요. 새로고침해 주세요.')
 }
 
 // ZIP32 only. The archive is authenticated before this parser is used by the
@@ -68,7 +68,7 @@ export async function extractZipEntry(buffer: ArrayBuffer, name: string, expecte
     cursor += 46 + nameLength + extraLength + commentLength
   }
   if (cursor !== end) throw invalidZip()
-  if (!chosen) throw new Error('ZIP에서 요청한 LUT 파일을 찾지 못했습니다. 페이지를 새로고침해 주세요.')
+  if (!chosen) throw new Error('ZIP에서 LUT를 찾지 못했어요. 새로고침해 주세요.')
   if (chosen.size !== expectedBytes) throw invalidZip()
   const local = chosen.localOffset
   within(local, 30, directoryOffset)
@@ -92,7 +92,7 @@ export async function extractZipEntry(buffer: ArrayBuffer, name: string, expecte
   if (chosen.method === 0) return compressed
   let decompressor: DecompressionStream
   try { decompressor = new DecompressionStream('deflate-raw') }
-  catch { throw new Error('이 브라우저는 ZIP LUT 압축 해제를 지원하지 않습니다. 최신 브라우저로 다시 시도해 주세요.') }
+  catch { throw new Error('최신 브라우저에서 다시 열어 주세요.') }
   try {
     const reader = new Blob([compressed]).stream().pipeThrough(decompressor).getReader()
     const chunks: Uint8Array[] = []
@@ -116,7 +116,7 @@ export async function extractZipEntry(buffer: ArrayBuffer, name: string, expecte
 export async function fetchVerifiedAsset(asset: Asset, load: (path: string) => Promise<ArrayBuffer> = fetchPath): Promise<ArrayBuffer> {
   if (asset.encoding === 'camera-std') {
     const { camera, vlog, adapter } = asset.compose ?? {}
-    if (!camera || !vlog || !adapter) throw new Error('LUT 파일 정보를 확인하지 못했습니다. 페이지를 새로고침해 주세요.')
+    if (!camera || !vlog || !adapter) throw new Error('LUT를 불러오지 못했어요. 새로고침해 주세요.')
     const [vlogTable, adapterTable] = await Promise.all([cubeTable(vlog, load), cubeTable(adapter, load)])
     const buffer = new TextEncoder().encode(composeStdText(vlogTable, adapterTable, camera, vlog.name)).buffer as ArrayBuffer
     await verifyBytes(buffer, asset.bytes, asset.sha256)
@@ -124,7 +124,7 @@ export async function fetchVerifiedAsset(asset: Asset, load: (path: string) => P
   }
   if (asset.encoding === 'camera-package') {
     const { camera, base, std } = asset.package ?? {}
-    if (!camera || !base || !std) throw new Error('LUT 파일 정보를 확인하지 못했습니다. 페이지를 새로고침해 주세요.')
+    if (!camera || !base || !std) throw new Error('LUT를 불러오지 못했어요. 새로고침해 주세요.')
     const notes = await load(asset.path)
     await verifyBytes(notes, asset.transferBytes, asset.transferSha256)
     const [baseZip, stdCube] = await Promise.all([fetchVerifiedAsset(base, load), fetchVerifiedAsset(std, load)])
@@ -145,7 +145,7 @@ export async function fetchVerifiedAsset(asset: Asset, load: (path: string) => P
 
 async function fetchPath(path: string): Promise<ArrayBuffer> {
   const response = await fetch(serverUrl(path))
-  if (!response.ok) throw new Error('LUT 파일을 가져오지 못했습니다. 다시 시도해 주세요.')
+  if (!response.ok) throw new Error('LUT를 불러오지 못했어요. 다시 시도해 주세요.')
   return response.arrayBuffer()
 }
 

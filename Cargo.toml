@@ -7,6 +7,10 @@ edition = "2021"
 license = "GPL-3.0-only"
 rust-version = "1.80"
 
+# Symbol names, mostly ONNX Runtime's, were a third of the app. The linker step drops them, before signing.
+[profile.release]
+strip = "symbols"
+
 # Photo decoding and encoding are unbearably slow unoptimized; keep them fast in dev builds too.
 [profile.dev.package.jpeg-decoder]
 opt-level = 3

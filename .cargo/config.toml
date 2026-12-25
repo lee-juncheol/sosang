@@ -1,0 +1,5 @@
+# The Mac app links ONNX Runtime (AI noise reduction) statically from a build of its source:
+# run scripts/build-onnxruntime.sh once. Never let the build fetch a prebuilt one.
+[env]
+ORT_LIB_PATH = { value = "vendor/onnxruntime-build/MinSizeRel", relative = true }
+ORT_SKIP_DOWNLOAD = "1"

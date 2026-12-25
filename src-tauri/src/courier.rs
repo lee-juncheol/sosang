@@ -2,12 +2,13 @@
 //! The work itself lives in the `photo-courier` crate; these run it off the UI thread.
 
 use crate::camera::CommandError;
-use photo_courier::{image, scan, Error, Format, Job, Kind, PhotoEntry};
+use photo_courier::{adjust::Adjust, denoise, export, image, raw, scan, sidecar, Error, Format, Job, Kind, PhotoEntry};
 use std::path::PathBuf;
 use tauri::ipc::Response;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 impl From<Error> for CommandError {
     fn from(e: Error) -> Self {
@@ -27,7 +28,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, CommandErr
 }
 
 fn read(path: &str) -> Result<Vec<u8>, CommandError> {
-    if !scan::is_jpeg(PathBuf::from(path).as_path()) {
+    if !scan::is_sendable(PathBuf::from(path).as_path()) {
         return Err(Error::Unsupported.into());
     }
     std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
@@ -52,7 +53,171 @@ pub async fn courier_pick_folder(app: AppHandle) -> Result<Option<String>, Comma
     .await
 }
 
-/// JPG photos in `folder` (and its subfolders when `recursive`), skipping the `exclude` tree.
+/// RAW files (RW2) in `folder`, and its subfolders when `recursive`.
+#[tauri::command]
+pub async fn raw_list(folder: String, recursive: bool) -> Result<Vec<PhotoEntry>, CommandError> {
+    blocking(move || Ok(scan::list(folder.as_ref(), Kind::Raw, recursive, None)?)).await
+}
+
+/// Settings files next to the RAW photos in `folder` and below it.
+#[tauri::command]
+pub async fn raw_find_edits(folder: String) -> Result<Vec<sidecar::Found>, CommandError> {
+    blocking(move || Ok(sidecar::find(folder.as_ref())?)).await
+}
+
+/// Which of `paths` are photos the app knows by `known` identities, under whatever name.
+#[tauri::command]
+pub async fn raw_identify(paths: Vec<String>, known: Vec<String>) -> Result<Vec<(String, String)>, CommandError> {
+    blocking(move || Ok(sidecar::identify(&paths, &known))).await
+}
+
+/// Write or remove the settings files of some RAW photos. The RAW files are only read.
+#[tauri::command]
+pub async fn raw_save_edits(items: Vec<sidecar::Item>) -> Result<Vec<sidecar::Kept>, CommandError> {
+    blocking(move || Ok(items.iter().map(sidecar::save).collect())).await
+}
+
+fn read_raw(path: &str) -> Result<Vec<u8>, CommandError> {
+    if !scan::is_raw(PathBuf::from(path).as_path()) {
+        return Err(Error::Unsupported.into());
+    }
+    std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
+}
+
+/// Small upright JPEG from the camera's own JPG inside the RAW file.
+#[tauri::command]
+pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
+    blocking(move || {
+        let data = read_raw(&path)?;
+        let jpeg = raw::embedded_jpeg(&data).ok_or(Error::Unreadable)?;
+        Ok(Response::new(image::thumbnail(jpeg, 160)?))
+    })
+    .await
+}
+
+const MODEL_FILE: &str = "rawnind-bayer-1.0.onnx";
+#[cfg(target_os = "macos")]
+const MODEL_URL: &str = "https://github.com/Syerain/onnx-rawdenoise-nind/releases/download/v1/rawdenoise-nind-onnx.zip";
+#[cfg(target_os = "macos")]
+const MODEL_SHA256: &str = "da27509dab6a2915da67e988acd86cf71f9d5bbc8d1aa0ed32933578a887b901";
+
+fn model_path(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_data_dir().ok()?.join("models").join(MODEL_FILE))
+}
+
+/// Set when AI noise reduction can run.
+fn denoiser(app: &AppHandle) -> Option<denoise::Paths> {
+    let paths = denoise::Paths { model: model_path(app)? };
+    (denoise::SUPPORTED && paths.model.is_file()).then_some(paths)
+}
+
+#[derive(serde::Serialize)]
+pub struct DenoiseStatus {
+    /// This build can run it.
+    supported: bool,
+    /// The model has been downloaded.
+    installed: bool,
+}
+
+#[tauri::command]
+pub async fn raw_denoise_status(app: AppHandle) -> Result<DenoiseStatus, CommandError> {
+    let supported = denoise::SUPPORTED;
+    Ok(DenoiseStatus { supported, installed: supported && model_path(&app).is_some_and(|p| p.is_file()) })
+}
+
+/// Download the model (about 29 MB) and check it against its known hash.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn raw_denoise_install(app: AppHandle) -> Result<(), CommandError> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let target = model_path(&app).ok_or_else(|| CommandError::new("internal", "no data folder"))?;
+    blocking(move || {
+        let fail = |e: String| CommandError::new("download", e);
+        let zip = ureq::get(MODEL_URL)
+            .call()
+            .map_err(|e| fail(e.to_string()))?
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024 * 1024)
+            .read_to_vec()
+            .map_err(|e| fail(e.to_string()))?;
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|e| fail(e.to_string()))?;
+        let mut model = Vec::new();
+        archive.by_name("model_bayer.onnx").map_err(|e| fail(e.to_string()))?.take(64 * 1024 * 1024).read_to_end(&mut model).map_err(|e| fail(e.to_string()))?;
+        let hash: String = Sha256::digest(&model).iter().map(|b| format!("{b:02x}")).collect();
+        if hash != MODEL_SHA256 {
+            return Err(fail("the downloaded model does not match".into()));
+        }
+        let folder = target.parent().ok_or_else(|| fail("no folder".into()))?;
+        let write = |e: std::io::Error| CommandError::from(Error::Write(e.to_string()));
+        std::fs::create_dir_all(folder).map_err(write)?;
+        let staged = target.with_extension("part");
+        std::fs::write(&staged, model).map_err(write)?;
+        std::fs::rename(&staged, &target).map_err(write)
+    })
+    .await
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
+    Err(CommandError::new("unsupported", "AI noise reduction is not available on this system yet"))
+}
+
+/// Scene-linear preview. Body: 4-byte little-endian length of a JSON header ({width, height,
+/// fullWidth, fullHeight, info, lens, smallWidth, smallHeight}), the header, then 16-bit little-endian
+/// RGB of the preview and of the small copy (see `raw::Linear::small`).
+#[tauri::command]
+pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
+    blocking(move || {
+        if !scan::is_raw(path.as_ref()) {
+            return Err(Error::Unsupported.into());
+        }
+        let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
+        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "smallWidth": p.small_width, "smallHeight": p.small_height });
+        let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
+        let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);
+        body.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        body.extend_from_slice(&header);
+        body.extend(p.data.iter().chain(&p.small).flat_map(|v| v.to_le_bytes()));
+        Ok(Response::new(body))
+    })
+    .await
+}
+
+/// Develop one RAW file at full size with `develop` and `cube` (V-Log in, red fastest) and save
+/// it as JPG, or as WebP when `output.webp` is set; returns the saved path. The RAW file is only read.
+#[tauri::command]
+pub async fn raw_export(app: AppHandle, source: String, destination: String, develop: raw::Develop, cube: Vec<f32>, output: Option<raw::Output>, caption: Option<Vec<u8>>) -> Result<String, CommandError> {
+    blocking(move || {
+        let source = PathBuf::from(source);
+        if !scan::is_raw(&source) {
+            return Err(Error::Unsupported.into());
+        }
+        let output = output.unwrap_or_default();
+        let extension = if output.webp.is_some() { "webp" } else { "jpg" };
+        let bytes = raw::render_jpeg(&source, develop, &raw::Cube::new(cube)?, &output, caption.as_deref(), export::JPEG_QUALITY, denoiser(&app).as_ref())?;
+        let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
+        Ok(export::write_new(destination.as_ref(), stem, extension, &bytes)?.display().to_string())
+    })
+    .await
+}
+
+/// Show a saved photo in Finder or Explorer. It is only selected there, never opened.
+#[tauri::command]
+pub async fn raw_reveal(app: AppHandle, path: String) -> Result<(), CommandError> {
+    blocking(move || {
+        let path = PathBuf::from(path);
+        if !path.is_file() {
+            return Err(Error::Read("the file is no longer there".into()).into());
+        }
+        app.opener().reveal_item_in_dir(path).map_err(|e| CommandError::new("internal", e.to_string()))
+    })
+    .await
+}
+
+/// JPG and HEIF photos in `folder` (and its subfolders when `recursive`), skipping the `exclude` tree.
 #[tauri::command]
 pub async fn courier_list(folder: String, recursive: bool, exclude: Option<String>) -> Result<Vec<PhotoEntry>, CommandError> {
     blocking(move || Ok(scan::list(folder.as_ref(), Kind::Sendable, recursive, exclude.as_deref().map(AsRef::as_ref))?)).await
@@ -89,17 +254,21 @@ pub async fn courier_preview(path: String, edge: u32) -> Result<Response, Comman
 }
 
 /// Send one photo; returns the saved path. `webp` = WebP quality, null keeps the JPG format.
+/// `adjust` = slider values (missing ones count as 0). `heifToJpeg` (default true) saves
+/// unchanged HEIF photos as JPG instead of copying them.
 #[tauri::command]
-pub async fn courier_export(source: String, destination: String, level: f64, webp: Option<u8>) -> Result<String, CommandError> {
+pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>) -> Result<String, CommandError> {
     blocking(move || {
-        if !scan::is_jpeg(source.as_ref()) {
+        if !scan::is_sendable(source.as_ref()) {
             return Err(Error::Unsupported.into());
         }
         let job = Job {
             source: source.into(),
             destination: destination.into(),
             level: if level.is_finite() { level } else { 0.0 },
+            adjust: adjust.unwrap_or_default(),
             format: webp.map_or(Format::Original, Format::WebP),
+            heif_to_jpeg: heif_to_jpeg.unwrap_or(true),
         };
         Ok(photo_courier::export(&job)?.display().to_string())
     })

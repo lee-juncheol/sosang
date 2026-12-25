@@ -158,3 +158,24 @@ test('a deploy cannot take away the published app release', () => {
   assert.throws(() => assertKeepsPublishedRelease(live, { ...rebuilt('2026-11-20T00:00:00Z') }), /replace the published windows-x86_64 build/);
   assert.doesNotThrow(() => assertKeepsPublishedRelease(rebuilt('2026-11-20T00:00:00Z'), live));
 });
+
+test('the second update address is served the same way', async () => {
+  const assets = { fetch: request => { assert.equal(new URL(request.url).pathname, '/app/v2/latest.json'); return new Response(JSON.stringify(manifest)); } };
+  const response = await worker.fetch(new Request('https://sosang.example/app/v2/latest.json'), { ASSETS: assets });
+  assert.deepEqual(await response.json(), manifest);
+});
+
+test('the first manifest stays at the bridge release and the second moves on', async () => {
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), 'sosang-update-'));
+  const output = path.join(project, 'dist-cloudflare');
+  try {
+    await fs.mkdir(path.join(project, 'app-release/v2'), { recursive: true });
+    await fs.writeFile(path.join(project, 'app-release/latest.json'), JSON.stringify({ ...manifest, version: '1.0.9' }));
+    await fs.writeFile(path.join(project, 'app-release/v2/latest.json'), JSON.stringify({ ...manifest, version: '1.1.0' }));
+    assert.equal(await publishUpdateManifest(project, output), '1.1.0');
+    assert.equal(JSON.parse(await fs.readFile(path.join(output, 'app/latest.json'), 'utf8')).version, '1.0.9');
+    assert.equal(JSON.parse(await fs.readFile(path.join(output, 'app/v2/latest.json'), 'utf8')).version, '1.1.0');
+    await fs.writeFile(path.join(project, 'app-release/latest.json'), JSON.stringify({ ...manifest, version: '1.1.0' }));
+    await assert.rejects(publishUpdateManifest(project, output), /must stay at 1.0.9/);
+  } finally { await fs.rm(project, { recursive: true, force: true }); }
+});

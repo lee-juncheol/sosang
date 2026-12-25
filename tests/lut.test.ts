@@ -39,9 +39,9 @@ test('reads raw, packed gzip and host-decoded LUTs; rejects corrupt bytes and HT
       assert.equal(new TextDecoder().decode(await fetchVerifiedAsset(asset)), text)
     }
     globalThis.fetch = async () => new Response('broken')
-    await assert.rejects(fetchVerifiedAsset(asset), /검증/)
+    await assert.rejects(fetchVerifiedAsset(asset), /불러오지 못했어요/)
     globalThis.fetch = async () => new Response('', { status: 404 })
-    await assert.rejects(fetchVerifiedAsset(asset), /가져오지/)
+    await assert.rejects(fetchVerifiedAsset(asset), /불러오지 못했어요/)
   } finally { globalThis.fetch = originalFetch }
 })
 
@@ -81,7 +81,7 @@ test('non-default camera downloads use their own archive despite sharing the cub
     assert.equal(digest(new Uint8Array(cube)), selected.std.sha256)
     assert.equal(parseStdCube(new TextDecoder().decode(cube)).size, 33)
     globalThis.fetch = async () => new Response(zipBytes)
-    await assert.rejects(fetchVerifiedAsset(selected.std), /검증/)
+    await assert.rejects(fetchVerifiedAsset(selected.std), /불러오지 못했어요/)
   } finally { globalThis.fetch = originalFetch }
 })
 
@@ -90,13 +90,13 @@ test('ZIP-entry transport authenticates container and extracted file, rejecting 
   try {
     const corrupt = Buffer.from(zipBytes); corrupt[80] ^= 1
     globalThis.fetch = async () => new Response(corrupt)
-    await assert.rejects(fetchVerifiedAsset(zipAsset('std')), /검증/)
+    await assert.rejects(fetchVerifiedAsset(zipAsset('std')), /불러오지 못했어요/)
     globalThis.fetch = async () => new Response(zipBytes)
-    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), transferBytes: zipBytes.length - 1 }), /검증/)
-    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), transferSha256: undefined }), /검증/)
+    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), transferBytes: zipBytes.length - 1 }), /불러오지 못했어요/)
+    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), transferSha256: undefined }), /불러오지 못했어요/)
     await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), name: 'missingSTD.cube' }), /찾지/)
-    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), bytes: zipCombo.files.std.bytes - 1 }), /검증/)
-    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), sha256: '0'.repeat(64) }), /검증/)
+    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), bytes: zipCombo.files.std.bytes - 1 }), /불러오지 못했어요/)
+    await assert.rejects(fetchVerifiedAsset({ ...zipAsset('std'), sha256: '0'.repeat(64) }), /불러오지 못했어요/)
   } finally { globalThis.fetch = originalFetch }
 })
 
@@ -121,9 +121,9 @@ test('ZIP32 parser rejects encrypted, unsupported, out-of-bounds and inconsisten
   ]
   for (const change of changes) {
     const changed = Buffer.from(zipBytes); change(changed)
-    await assert.rejects(extractZipEntry(asArrayBuffer(changed), firstName, expectedSize), /검증/)
+    await assert.rejects(extractZipEntry(asArrayBuffer(changed), firstName, expectedSize), /불러오지 못했어요/)
   }
-  for (const truncated of [zipBytes.subarray(0, 10), zipBytes.subarray(0, -1)]) await assert.rejects(extractZipEntry(asArrayBuffer(truncated), firstName, expectedSize), /검증/)
+  for (const truncated of [zipBytes.subarray(0, 10), zipBytes.subarray(0, -1)]) await assert.rejects(extractZipEntry(asArrayBuffer(truncated), firstName, expectedSize), /불러오지 못했어요/)
 })
 
 test('ZIP32 stored entries work and deflate support failures are explicit', async () => {
@@ -137,6 +137,6 @@ test('ZIP32 stored entries work and deflate support failures are explicit', asyn
   const originalDecompressor = globalThis.DecompressionStream
   try {
     globalThis.DecompressionStream = class { constructor() { throw new TypeError('unsupported format') } } as unknown as typeof DecompressionStream
-    await assert.rejects(extractZipEntry(asArrayBuffer(zipBytes), zipCombo.files.std.name, zipCombo.files.std.bytes), /브라우저.*지원하지/)
+    await assert.rejects(extractZipEntry(asArrayBuffer(zipBytes), zipCombo.files.std.name, zipCombo.files.std.bytes), /최신 브라우저/)
   } finally { globalThis.DecompressionStream = originalDecompressor }
 })

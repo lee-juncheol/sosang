@@ -10,7 +10,7 @@ export async function lutLicenseFiles(assets: Asset[] | undefined): Promise<{ na
   if (assets?.length) return Promise.all(assets.map(async asset => ({ name: asset.name, bytes: new Uint8Array(await fetchVerifiedAsset(asset)) })))
   return Promise.all(DEFAULT_LICENSES.map(async path => {
     const response = await fetch(serverUrl(path))
-    if (!response.ok) throw new Error('라이선스 파일을 가져오지 못했습니다. 다시 시도해 주세요.')
+    if (!response.ok) throw new Error('ZIP 파일을 만들지 못했어요. 새로고침해 주세요.')
     return { name: path.split('/').pop()!, bytes: new Uint8Array(await response.arrayBuffer()) }
   }))
 }

@@ -39,13 +39,13 @@ async function apply(id: number, photoId: number, asset?: Asset, baked?: Cube) {
     // Another look was chosen while this one was loading: keep the LUT, skip the picture.
     if (!wanted.has(id)) return
     const photo = photos.get(photoId)
-    if (!photo) throw new Error('사진에 LUT를 적용하지 못했습니다.')
+    if (!photo) throw new Error('사진에 LUT를 적용하지 못했어요.')
     const pixels = applyStdLut(photo.pixels, cube) as Uint8ClampedArray<ArrayBuffer>
     const blob = bitmapFile(pixels, photo.width, photo.height)
     if (blob) reply({ id, blob })
     else reply({ id, pixels }, [pixels.buffer])
   } catch (error) {
-    if (wanted.has(id)) reply({ id, error: error instanceof Error ? error.message : '사진에 LUT를 적용하지 못했습니다.' })
+    if (wanted.has(id)) reply({ id, error: error instanceof Error ? error.message : '사진에 LUT를 적용하지 못했어요.' })
   } finally { wanted.delete(id) }
 }
 

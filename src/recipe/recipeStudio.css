@@ -1,7 +1,8 @@
 /* Film recipe page. Photographs and LUT pixels are never styled with filters or opacity. */
 .rcp{padding-bottom:32px}
-.rcp-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:24px 0 20px}
-.rcp-intro h1{font-size:28px;font-weight:600;letter-spacing:-1px;margin:0}
+.rcp-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 0 16px}
+/* Same title as a look's name in the studio. */
+.rcp-intro h1{font-size:26px;font-weight:550;letter-spacing:-.6px;line-height:36px;margin:0}
 .rcp-intro p{font-size:14px;color:var(--muted);line-height:1.6;margin:6px 0 0;max-width:640px}
 .rcp-top-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .rcp button.primary,.rcp-top-actions button,.rcp-save-row button,.rcp-dialog button.primary{min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--text);background:var(--raised)}
@@ -14,18 +15,18 @@
 .rcp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--well);border:1px solid var(--line);border-radius:7px;margin-bottom:12px}
 .rcp-tabs button{min-height:34px;border-radius:5px;font-size:13px;color:var(--muted)}
 .rcp-tabs button.active{background:var(--raised);color:var(--text)}
-.rcp-tabs small{font:10px var(--mono);color:var(--faint);margin-left:4px}
+.rcp-tabs small{font:11px var(--mono);color:var(--faint);margin-left:4px}
 .rcp-cards{display:flex;flex-direction:column;gap:4px;max-height:calc(100dvh - 260px);overflow-y:auto}
 .rcp-cards.examples{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .rcp-card{display:flex;flex-direction:column;gap:6px;text-align:left;padding:6px;border:1px solid transparent;border-radius:8px;min-width:0}
 .rcp-cards.mine .rcp-card{padding:10px}
 .rcp-card:hover{background:#212226}
-.rcp-card.active{background:var(--accent-soft);border-color:#9aff0052}
+.rcp-card.active .rcp-thumb{box-shadow:0 0 0 2px var(--accent)}.rcp-card.active strong{color:var(--accent)}
 .rcp-thumb{display:block;aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:var(--well)}
 .rcp-thumb img{display:block;width:100%;height:100%;object-fit:cover}
 .rcp-thumb i{display:block;width:100%;height:100%}
 .rcp-card-text strong{display:block;font-size:13px;font-weight:550;line-height:1.35;overflow-wrap:anywhere}
-.rcp-card-text small{display:block;font:9.5px var(--mono);color:var(--faint);margin-top:3px;letter-spacing:.3px}
+.rcp-card-text small{display:block;font-size:11px;line-height:1.35;color:var(--faint);margin-top:3px;letter-spacing:-.2px}
 .rcp-empty,.rcp-list-note{font-size:12.5px;color:var(--faint);line-height:1.7;margin:8px 4px}
 .rcp-stage{background:var(--well);border:1px solid var(--line-faint);border-radius:12px;padding:12px;display:grid;place-items:center;min-height:320px}
 /* Fit the photo inside the stage by height too, so tall portraits never spill over the sample strip. */
@@ -56,6 +57,7 @@
 .rcp-segments button.active{background:var(--raised);color:var(--text)}
 .rcp-wb{display:flex;flex-direction:column;gap:4px;padding-top:4px;border-top:1px solid var(--line-faint)}
 .rcp-wb small{font-size:12px;color:var(--faint);padding-left:2px}
+.rcp-check input{accent-color:var(--accent)}
 .rcp-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);min-height:30px}
 .rcp-notinlut{font-size:12px;color:var(--faint);line-height:1.6;border-top:1px solid var(--line-faint);padding-top:8px}
 .rcp-notinlut p{margin:2px 0 0;color:var(--muted)}
@@ -76,7 +78,7 @@
 @media(max-width:1200px){.rcp-grid{grid-template-columns:220px minmax(0,1fr) 290px;gap:16px}.rcp-intro{flex-direction:column;align-items:flex-start;gap:14px}.rcp-top-actions{justify-content:flex-start}.rcp-cards.examples{grid-template-columns:1fr}.rcp-cards.examples .rcp-card{flex-direction:row;align-items:center;gap:10px}.rcp-cards.examples .rcp-thumb{flex:0 0 72px;width:72px}}
 @media(max-width:900px){.rcp-grid{grid-template-columns:minmax(0,1fr)}.rcp-preview{order:-1}.rcp-list{position:static}.rcp-cards{max-height:none}.rcp-cards.examples{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.rcp-cards.examples .rcp-card{flex-direction:column;align-items:stretch}.rcp-cards.examples .rcp-thumb{flex:none;width:auto}.rcp-intro{flex-direction:column;align-items:flex-start}.rcp-top-actions{justify-content:flex-start}.rcp-compare{--rcp-max-h:70dvh}}
 @media(max-width:600px){
-  .rcp-intro{padding:16px 0 14px;gap:14px}.rcp-intro h1{font-size:24px}
+  .rcp-intro{padding:0 0 14px;gap:14px}
   .rcp-top-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}.rcp-fujistyle-link{grid-column:1/-1;justify-content:center}
   .rcp-grid{gap:12px}
   .rcp-stage{min-height:0;padding:6px;border-radius:10px}
@@ -105,9 +107,9 @@
 .rcp-mine-list{list-style:none;margin:4px 0 12px;padding:0;display:flex;flex-direction:column;gap:4px;max-height:min(52dvh,460px);overflow-y:auto}
 .rcp-mine-list button{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:10px 12px;border:1px solid var(--line-faint);border-radius:8px;background:var(--well);color:var(--text)}
 .rcp-mine-list button:hover{background:#212226}
-.rcp-mine-list button.active{border-color:#9aff0052;background:var(--accent-soft)}
+.rcp-mine-list button.active{border-color:var(--accent)}.rcp-mine-list button.active strong{color:var(--accent)}
 .rcp-mine-list strong{font-size:14px;font-weight:550;overflow-wrap:anywhere}
-.rcp-mine-list small{font:10.5px var(--mono);color:var(--faint)}
+.rcp-mine-list small{font:11px var(--mono);color:var(--faint)}
 .rcp-mine .rcp-dialog-actions{gap:6px}
 .rcp-mine .rcp-dialog-actions button{min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--text);background:var(--raised)}
 /* Sample strip: arrows slide the row; hidden on touch screens, where the row swipes natively. */
@@ -120,10 +122,17 @@
 .rcp-strip-arrow:disabled{opacity:.3;cursor:default}
 @media(hover:none){.rcp-strip-arrow{display:none}.rcp-strip .rcp-samples{cursor:auto}}
 /* Original / applied switch over the photo. */
-.rcp-view{position:absolute;top:8px;left:8px;display:flex;gap:2px;padding:3px;border-radius:7px;background:#000b;z-index:1}
+.rcp-view{position:absolute;top:8px;left:8px;display:flex;gap:2px;padding:3px;border:1px solid #ffffff1c;border-radius:7px;background:#151518d9;z-index:1}
 .rcp-view button{min-height:30px;min-width:52px;padding:0 10px;border-radius:5px;font-size:12.5px;color:#ddd}
-.rcp-view button.active{background:#fff;color:#111;font-weight:600}
+.rcp-view button.active{background:#35363c;color:var(--text)}
 /* Safari ignores min-height on selects, and its number arrows need room beside four digits. */
 .rcp-field select{height:38px}
 .rcp-segment-row>span{word-break:keep-all}
 @media(max-width:650px){.rcp-field select{height:44px}.rcp-gauge{grid-template-columns:80px minmax(0,1fr) 72px}.rcp-segment-row{grid-template-columns:80px minmax(0,1fr)}}
+.rcp-box .put-button{margin-top:8px}
+/* The recipe name keeps clear of the original/applied switch. */
+.rcp-tag.right{max-width:calc(100% - 150px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:900px){.rcp-tag.right{top:auto;bottom:10px;max-width:calc(100% - 20px)}}
+@media(max-width:1200px){.rcp-intro h1{font-size:23px}}
+@media(max-width:900px){.rcp-intro h1{font-size:24px}}
+@media(max-width:650px){.rcp-intro h1{font-size:21px;line-height:1.35}}

@@ -29,13 +29,13 @@ export function WhiteBalanceGuide({ locale, t }: { locale: Locale; t: Translate 
   return <>
     <button className="usage-button color-tips-button" type="button" aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); setOpen(true) }}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M4 7h2m6 0h8M4 17h8m6 0h2"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
-      {t("추가 색감 조절팁")}
+      {t("색 조절 팁")}
     </button>
     {createPortal(<dialog ref={dialog} className="usage-dialog wb-dialog" aria-labelledby={titleId} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
       <div className="usage-shell">
-        <header className="usage-heading"><div><span className="eyebrow">LUMIX S1II · DC-S1M2</span><h2 id={titleId}>{t("추가 색감 조절팁")}</h2></div><button className="usage-close" type="button" aria-label={t("색감 조절팁 닫기")} onClick={() => dialog.current?.close()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+        <header className="usage-heading"><div><span className="eyebrow">LUMIX S1II · DC-S1M2</span><h2 id={titleId}>{t("색 조절 팁")}</h2></div><button className="usage-close" type="button" aria-label={t("색 조절 팁 닫기")} onClick={() => dialog.current?.close()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
         <div className="usage-content">
-          <p className="usage-lead">{t("카메라의 화이트 밸런스를 미세 조정해 선택한 필름 룩의 색조를 바꿀 수 있습니다.")}</p>
+          <p className="usage-lead">{t("카메라의 화이트 밸런스를 조금 바꾸면 색의 느낌도 바뀌어요.")}</p>
           <section className="usage-section" aria-labelledby={`${titleId}-open`}>
             <div className="usage-step-title"><span>1</span><h3 id={`${titleId}-open`}>{t("화이트 밸런스 조정 화면 열기")}</h3></div>
             <p>{t("WB 버튼을 눌러 사용할 화이트 밸런스를 선택한 다음, 아래 방향 버튼(↓)을 누르세요.")}</p>
@@ -50,13 +50,13 @@ export function WhiteBalanceGuide({ locale, t }: { locale: Locale; t: Translate 
               <figure className="wb-adjust-screen"><img src={serverUrl(`/manual/s1ii/${locale}-wb-adjust.png`)} width="391" height="261" alt={t("S1II 설명서의 A·B·G·M 화이트 밸런스 미세 조정 화면")} loading="lazy" decoding="async"/><figcaption>{t("공식 설명서 · 화이트 밸런스 조정하기")}</figcaption></figure>
               <ul className="wb-directions">{directions.map(direction => <li key={direction.code}><span className="wb-arrow" role="img" aria-label={direction.direction}>{direction.arrow}</span><strong>{direction.code}</strong><span>{direction.label}</span></li>)}</ul>
             </div>
-            <p>{t("방향 버튼으로 조정하거나 그래프를 터치하세요. 조이스틱으로는 대각선 조정도 가능합니다.")}</p>
+            <p>{t("방향 버튼을 누르거나 그래프를 터치하세요. 조이스틱은 대각선으로도 움직여요.")}</p>
           </section>
           <section className="usage-section" aria-labelledby={`${titleId}-finish`}>
             <div className="usage-step-title"><span>3</span><h3 id={`${titleId}-finish`}>{t("확정하거나 초기화")}</h3></div>
-            <p>{t("셔터 버튼을 반쯤 누르면 확정됩니다. 조정값을 되돌리려면 이 화면에서 DISP.를 누르세요.")}</p>
+            <p>{t("셔터 버튼을 반쯤 누르면 저장돼요. 되돌리려면 이 화면에서 DISP.를 누르세요.")}</p>
           </section>
-          <div className="usage-recommendation"><strong>{t("sosang 촬영 팁")}</strong><p>{t("LUT를 적용한 화면을 보면서 작은 폭으로 조정해 보세요. 같은 장면에서 필름을 비교할 때는 WB와 조정값을 동일하게 유지하면 차이를 보기 쉽습니다.")}</p></div>
+          <div className="usage-recommendation"><strong>{t("sosang 촬영 팁")}</strong><p>{t("LUT를 적용한 화면을 보면서 조금씩 바꿔 보세요. 필름끼리 비교할 때는 WB를 같게 두면 차이가 잘 보여요.")}</p></div>
           <a className="usage-source" href={manuals[locale]} target="_blank" rel="noreferrer">{t("이미지·조작 방법 출처: Panasonic S1II 공식 설명서 ↗")}</a>
           <p className="usage-attribution">{t("메뉴 이미지는 Panasonic 공식 설명서에서 가져왔습니다. 화면 저작권은 Panasonic에 있으며, 이 안내는 S1II 기준입니다.")}</p>
         </div>

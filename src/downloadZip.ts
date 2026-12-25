@@ -1,4 +1,4 @@
-const invalidZip = () => new Error('ZIP 다운로드 파일명을 변경하지 못했습니다. 페이지를 새로고침해 주세요.')
+const invalidZip = () => new Error('ZIP 파일을 만들지 못했어요. 새로고침해 주세요.')
 
 /**
  * Rename LUT members only after fetchVerifiedAsset authenticates the archive.

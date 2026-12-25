@@ -10,7 +10,7 @@ export interface LoadedIndex {
   local?: Record<string, FilmDetail>
 }
 
-const formatError = () => new Error('지원하지 않는 카탈로그입니다.')
+const formatError = () => new Error('목록을 불러오지 못했어요. 새로고침해 주세요.')
 
 function checkIndex(data: Catalog) {
   if (data.schemaVersion !== 2 || !data.films?.length || !data.papers?.length || !data.combinations?.length || !data.cameraAdapters?.models.length) throw formatError()
@@ -26,7 +26,7 @@ export async function loadCatalogIndex(signal?: AbortSignal): Promise<LoadedInde
     return { catalog }
   }
   const full = await fetch(serverUrl('/catalog.json'), { signal })
-  if (!full.ok) throw new Error(`카탈로그를 불러올 수 없습니다 (${full.status})`)
+  if (!full.ok) throw new Error(`목록을 불러오지 못했어요 (${full.status})`)
   const data = await full.json() as Catalog
   checkIndex(data)
   const { index, films } = splitCatalog(data)
@@ -37,7 +37,7 @@ export async function loadFilmDetail(filmId: string, local?: Record<string, Film
   if (local) return local[filmId] ?? { schemaVersion: 1, layout: CATALOG_LAYOUT, film: filmId, looks: {}, packs: {} }
   if (!/^[a-z0-9_]+$/.test(filmId)) throw formatError()
   const response = await fetch(serverUrl(filmDetailPath(filmId)), { signal })
-  if (!response.ok) throw new Error(`카탈로그를 불러올 수 없습니다 (${response.status})`)
+  if (!response.ok) throw new Error(`목록을 불러오지 못했어요 (${response.status})`)
   const detail = await response.json() as FilmDetail
   if (detail.film !== filmId) throw formatError()
   return detail
@@ -48,6 +48,6 @@ export function withFilmDetail(catalog: Catalog, detail: FilmDetail): Catalog {
   const merged = hydrateCameraAssets(mergeFilmDetail(catalog, detail))
   const camera = merged.cameraAdapters!.defaultCamera
   if (merged.combinations.some(c => c.film === detail.film && c.status === 'ready' && !c.synth && !selectStdAsset(c, camera)))
-    throw new Error('카메라별 STD LUT 파일 정보를 확인하지 못했습니다. 다시 불러와 주세요.')
+    throw new Error('카메라별 LUT 정보를 읽지 못했어요. 새로고침해 주세요.')
   return merged
 }

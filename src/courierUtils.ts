@@ -1,6 +1,15 @@
 // Helpers for the photo sending view (PhotoCourier.tsx) that need no React.
 import { courierThumbnail, type CourierPhoto } from './platform.ts'
 
+/** The letter of a shortcut. With the Korean layout on, `key` can be a Hangul letter, so the
+ *  key's place on the keyboard decides then. */
+export function shortcutKey(event: { key: string; code: string }): string {
+  const key = event.key.toLowerCase()
+  return /^[\u0020-\u007e]$/.test(key) || key.length > 1 && key !== 'process' ? key : /^Key([A-Z])$/.exec(event.code)?.[1].toLowerCase() ?? key
+}
+/** Copy, paste and select-all belong to the text there. */
+export const inTextField = (target: EventTarget | null) => !!(target as HTMLElement | null)?.closest?.('input:not([type=range],[type=checkbox],[type=radio],[type=color]),textarea,[contenteditable="true"]')
+
 export type SortOrder = 'date' | 'name'
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })

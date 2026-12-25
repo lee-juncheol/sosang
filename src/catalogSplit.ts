@@ -73,14 +73,14 @@ export function splitCatalog(catalog: Catalog, { slim = false }: { slim?: boolea
 
 /** The index with one film's details filled in (a new object; the input is not changed). */
 export function mergeFilmDetail(catalog: Catalog, detail: FilmDetail): Catalog {
-  if (detail.schemaVersion !== 1 || detail.layout !== CATALOG_LAYOUT) throw new Error('지원하지 않는 카탈로그입니다.')
+  if (detail.schemaVersion !== 1 || detail.layout !== CATALOG_LAYOUT) throw new Error('목록을 불러오지 못했어요. 새로고침해 주세요.')
   const combinations = catalog.combinations.map(combo => {
     const extra = detail.looks[combo.id]
     if (combo.film !== detail.film || !extra) return combo
-    if (combo.synth && Object.keys(extra).some(key => !(RECIPE_KEYS as readonly string[]).includes(key))) throw new Error('카탈로그 형식을 읽지 못했습니다. 다시 불러와 주세요.')
+    if (combo.synth && Object.keys(extra).some(key => !(RECIPE_KEYS as readonly string[]).includes(key))) throw new Error('목록을 읽지 못했어요. 새로고침해 주세요.')
     return { ...combo, ...structuredClone(extra) }
   })
-  if (Object.keys(detail.looks).some(id => !catalog.combinations.some(combo => combo.id === id && combo.film === detail.film))) throw new Error('카탈로그 형식을 읽지 못했습니다. 다시 불러와 주세요.')
+  if (Object.keys(detail.looks).some(id => !catalog.combinations.some(combo => combo.id === id && combo.film === detail.film))) throw new Error('목록을 읽지 못했어요. 새로고침해 주세요.')
   const printTiming = catalog.printTiming ? { ...catalog.printTiming, packs: { ...catalog.printTiming.packs, ...detail.packs } } : undefined
   return { ...catalog, combinations, ...(printTiming ? { printTiming } : {}) }
 }

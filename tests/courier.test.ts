@@ -37,3 +37,13 @@ test('preview zoom matches the saved crop', () => {
   assert.ok(Math.abs(levelZoom(6000, 4000, 5) - (Math.cos(angle) + Math.sin(angle) * 1.5)) < 1e-12)
   assert.equal(levelZoom(4000, 6000, -5), levelZoom(6000, 4000, 5))
 })
+
+test('shortcut letters work with the Korean layout and follow the layout otherwise', async () => {
+  const { shortcutKey } = await import('../src/courierUtils.ts')
+  assert.equal(shortcutKey({ key: 'c', code: 'KeyC' }), 'c')
+  assert.equal(shortcutKey({ key: 'C', code: 'KeyC' }), 'c')
+  assert.equal(shortcutKey({ key: 'ㅊ', code: 'KeyC' }), 'c')
+  assert.equal(shortcutKey({ key: 'Process', code: 'KeyV' }), 'v')
+  assert.equal(shortcutKey({ key: 'c', code: 'KeyI' }), 'c') // Dvorak
+  assert.equal(shortcutKey({ key: 'Enter', code: 'Enter' }), 'enter')
+})

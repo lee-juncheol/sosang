@@ -7,7 +7,9 @@ export interface Stock { id: string; name: string; type: string; stage: string; 
   /** Film Lab extension stock (not an upstream spektrafilm profile). */
   experimental?: boolean; source?: 'film-lab-extension'; note?: string
   /** Nikon Imaging Recipe: the photographer who made it ("Nikon" for Nikon's own presets). */
-  creator?: string }
+  creator?: string
+  /** Korean name (a t() key) of sosang's own looks; `name` is the English one, used in file names. */
+  label?: string }
 export interface Sample {
   id: string; name: string; category: string; credit: string; source: string | null; path: string; width: number; height: number;
   inputKind: 'camera-std' | 'synthetic-srgb' | 'uploaded-srgb' | 'review-jpeg'; sourceFilename?: string; previewLut: 'std';
@@ -78,6 +80,8 @@ export interface SonyLooks { methodId: 'sony-creative-look-std-v1'; cameraId: st
 export interface RicohLooks { methodId: 'ricoh-image-control-std-v1'; cameraId: string; looks: SuppliedFujiLook[]; notice?: string }
 /** Leica colour looks (Leica Looks, core looks, L-Log video looks) as LUMIX Standard LUTs. */
 export interface LeicaLooks { methodId: 'leica-look-std-v1'; cameraId: string; looks: SuppliedFujiLook[]; notice?: string }
+/** sosang's own light looks, made for LUMIX Standard. */
+export interface SosangLooks { methodId: 'sosang-look-std-v1'; cameraId: string; looks: SuppliedFujiLook[] }
 export interface Catalog {
   schemaVersion: number; engineCommit: string; engineVersion: string; adapter: string;
   films: Stock[]; papers: Stock[]; samples: Sample[]; combinations: Combination[];
@@ -90,6 +94,7 @@ export interface Catalog {
   sonyLooks?: SonyLooks
   ricohLooks?: RicohLooks
   leicaLooks?: LeicaLooks
+  sosangLooks?: SosangLooks
   filmCast?: { method: 'spektrafilm-print-reference-blend-v1'; amountPolicy: 'chroma-target'; minAmount: number; targetChroma: Record<string, number>; targetHue?: Record<string, number>; referenceFilm: string; variants: number; skipped: { id: string; reason: string }[]; limitations: string[] }
   labAim?: { method: 'film-lab-lab-aim-v1'; experimental: true; visualAim: number; variants: number; limitations: string[]
     papers: Record<string, { statusA: number[]; source: string }> }

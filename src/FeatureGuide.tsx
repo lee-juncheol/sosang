@@ -15,7 +15,7 @@ function withKeys(text: string) {
     : part)
 }
 
-/** "사용방법" button that opens a layer with a short screen recording and the steps it shows.
+/** "사용법" button that opens a layer with a short screen recording and the steps it shows.
  *  The recordings live on the sosang server under /guides/ (one per language). With
  *  `firstVisitKey`, the layer also opens by itself the first time the view is shown, and that
  *  key in localStorage remembers it was seen. */
@@ -55,23 +55,24 @@ export function FeatureGuide({ guide, locale, t, firstVisitKey }: { guide: Guide
     ],
     note: t("카메라에 쓰는 동안(약 25초)에는 카메라를 만지거나 케이블을 빼지 마세요."),
   } : {
-    eyebrow: t("사진 보내기 · JPG"),
+    eyebrow: t("사진 보내기 · JPG·HEIF"),
     title: t("사진 골라 보내는 법"),
     label: t("원본 폴더에서 사진을 골라 대기열에 넣고, 수평을 맞춰 전송 폴더로 보내는 과정을 보여 주는 영상"),
     steps: [
       [t("원본 폴더 고르기"), t("‘폴더 선택’으로 SD 카드나 사진 폴더를 고르세요. 하위 폴더까지 읽을지 정할 수 있습니다.")],
       [t("사진 고르기"), t("↑↓ 키로 사진을 넘겨 보고, → 키로 대기열에 넣습니다. ← 키는 대기를 취소합니다.")],
       [t("수평 맞추기"), t("기울어진 사진은 수평 슬라이더나 ± 버튼으로 0.1°씩 돌리세요. 격자를 켜면 맞추기 쉽습니다.")],
+      [t("밝기와 색 조정"), t("노출·대비·하이라이트·섀도·온도·색조·채도를 사진마다 조절하세요. 복사·붙여넣기로 다른 사진에 같은 값을 줄 수 있습니다.")],
       [t("전송 폴더와 형식"), t("오른쪽에서 사진을 저장할 폴더를 고르고, 필요하면 WebP로 변환을 켜세요.")],
       [t("보내기"), t("‘보내기’를 누르거나 ⌘Enter(Windows는 Ctrl+Enter)로 대기열의 사진을 한 번에 보냅니다.")],
     ],
-    note: t("원본 파일은 옮기거나 지우지 않습니다. 같은 이름이 있으면 파일명_1처럼 번호를 붙입니다. 이 안내는 왼쪽 위 ‘사용방법’에서 언제든 다시 볼 수 있습니다."),
+    note: t("원본 파일은 옮기거나 지우지 않습니다. 같은 이름이 있으면 파일명_1처럼 번호를 붙입니다. 이 안내는 왼쪽 위 ‘사용법’에서 언제든 다시 볼 수 있습니다."),
   }
 
   return <>
     <button className="usage-button" type="button" aria-haspopup="dialog" onClick={() => { dialog.current?.showModal(); setOpen(true) }}>
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15"/></svg>
-      {t("사용방법")}
+      {t("사용법")}
     </button>
     {createPortal(<dialog ref={dialog} className="usage-dialog feature-guide-dialog" aria-labelledby={titleId} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
       <div className="usage-shell">

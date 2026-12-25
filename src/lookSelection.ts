@@ -2,6 +2,8 @@ import type { Combination, ProcessPreference, ProcessMode, Sample, Stock, Suppli
 export { downloadFilename } from './lutNames.ts'
 import type { PrintVariant } from './lutNames.ts'
 
+// Listed first among sosang's looks and marked as recommended (studio and easy mode).
+export const RECOMMENDED_LOOKS = ['sosang_wedding', 'sosang_wedding_blue']
 export const CAMERA_STORAGE_KEY = 'film-lab-std-camera'
 export const DEFAULT_CAMERA = 'S1II'
 export const STD_METHOD = 'camera-vlog-alchemy-v1'

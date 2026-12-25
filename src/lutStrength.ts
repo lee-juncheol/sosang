@@ -15,7 +15,7 @@ export function blendCube(text: string, strength: number): string {
     else if (/^DOMAIN_MIN\b/.test(trimmed)) min = parts.slice(1, 4).map(Number)
     else if (/^DOMAIN_MAX\b/.test(trimmed)) max = parts.slice(1, 4).map(Number)
     if (!/^[-+.\d]/.test(trimmed) || parts.length !== 3) { out.push(line); continue }
-    if (!size) throw new Error('LUT 크기를 읽지 못했습니다.')
+    if (!size) throw new Error('LUT를 읽지 못했어요.')
     if (!noted) { out.push(`# sosang strength ${Math.round(strength * 100)}%`); noted = true }
     const coord = [index % size, Math.floor(index / size) % size, Math.floor(index / (size * size))]
     const value = parts.map(Number)
@@ -25,7 +25,7 @@ export function blendCube(text: string, strength: number): string {
     }).join(' '))
     index++
   }
-  if (index !== size ** 3) throw new Error('LUT 값 개수가 맞지 않습니다.')
+  if (index !== size ** 3) throw new Error('LUT를 읽지 못했어요.')
   return out.join('\n')
 }
 

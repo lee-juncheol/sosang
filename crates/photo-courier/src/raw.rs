@@ -1,0 +1,1153 @@
+//! RAW development of LUMIX RW2 files: decode, bring the sensor data to scene-linear V-Gamut,
+//! adjust, encode as V-Log and apply the look's cube. The preview runs the same formulas in a
+//! WebGL shader (`src/rawDevelop.ts`); change both together.
+
+use crate::denoise;
+use crate::effects::{self, Detail, Effects, Halo};
+use crate::image::{self, Rgb};
+use crate::{exif, Error};
+use rawler::decoders::RawDecodeParams;
+use rawler::rawsource::RawSource;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// Scene-linear gain that puts the raw data where the camera's own exposure places it (18 % grey
+/// near 10 % of the white level). Measured on DC-S1M2 files.
+const BASE_GAIN: f32 = 1.8;
+/// Preview values are stored as `linear / RANGE` in 16 bits.
+pub const RANGE: f32 = 4.0;
+const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
+/// The AI result of the last file, so changing sliders does not run the model again.
+static DENOISED: Mutex<Option<(PathBuf, Option<std::time::SystemTime>, Arc<Vec<u16>>)>> = Mutex::new(None);
+
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Develop {
+    /// EV.
+    pub exposure: f32,
+    /// −100…+100 each.
+    pub highlights: f32,
+    pub shadows: f32,
+    pub temperature: f32,
+    pub tint: f32,
+    pub contrast: f32,
+    pub whites: f32,
+    pub blacks: f32,
+    /// Texture, clarity and dehaze work from maps of the unadjusted picture (`effects::Detail`).
+    pub texture: f32,
+    pub clarity: f32,
+    pub dehaze: f32,
+    pub sharpen: f32,
+    pub noise: f32,
+    pub color_noise: f32,
+    /// 0…100, how much of the AI noise reduced picture is used.
+    pub denoise: f32,
+}
+
+impl Develop {
+    pub fn clamped(self) -> Self {
+        let c = |v: f32, limit: f32| if v.is_finite() { v.clamp(-limit, limit) } else { 0.0 };
+        Develop {
+            exposure: c(self.exposure, 3.0),
+            highlights: c(self.highlights, 100.0),
+            shadows: c(self.shadows, 100.0),
+            temperature: c(self.temperature, 100.0),
+            tint: c(self.tint, 100.0),
+            contrast: c(self.contrast, 100.0),
+            whites: c(self.whites, 100.0),
+            blacks: c(self.blacks, 100.0),
+            texture: c(self.texture, 100.0),
+            clarity: c(self.clarity, 100.0),
+            dehaze: c(self.dehaze, 100.0),
+            sharpen: c(self.sharpen, 100.0).max(0.0),
+            noise: c(self.noise, 100.0).max(0.0),
+            color_noise: c(self.color_noise, 100.0).max(0.0),
+            denoise: c(self.denoise, 100.0).max(0.0),
+        }
+    }
+
+    fn white_balance(&self) -> [f32; 3] {
+        let (t, i) = (self.temperature / 100.0, self.tint / 100.0);
+        let g = [(0.5 * t).exp2(), (-0.3 * i).exp2(), (-0.5 * t).exp2()];
+        let y = g[0] * LUMA[0] + g[1] * LUMA[1] + g[2] * LUMA[2];
+        [g[0] / y, g[1] / y, g[2] / y]
+    }
+
+    /// The numbers of the tone formula for one photo. Strengths and ranges were fitted to
+    /// Lightroom's results at −100 and +100 on LUMIX files.
+    pub fn stages(&self, tone: &Tone) -> Stages {
+        let by = |value: f32, minus: f32, plus: f32| value / 100.0 * if value < 0.0 { minus } else { plus };
+        let down = self.whites < 0.0;
+        let middle = 0.8 * ((tone.middle + self.exposure).clamp(-3.0, 1.0) + 1.4);
+        Stages {
+            gain: self.exposure.exp2(),
+            middle,
+            // Clarity upwards also steepens the whole picture around a level that follows its brightness.
+            clarity_up: self.clarity.max(0.0) / 100.0 * 1.9,
+            clarity_down: self.clarity.max(0.0) / 100.0 * 2.1,
+            clarity_pivot: (1.9 + 3.0 * (tone.middle + self.exposure)).clamp(-6.0, 0.0),
+            // The dark controls follow the photo's brightness less than the bright ones.
+            dark: middle * 0.6,
+            highlights: by(self.highlights, 1.3, 1.2),
+            shadows: by(self.shadows, 1.5, 1.22),
+            // Upwards, 100 brings the brightest parts to white.
+            whites: by(self.whites, 0.6, (3.45 - tone.bright - self.exposure).clamp(0.5, 4.0)),
+            whites_from: if down { 2.8 } else { 7.0 },
+            whites_over: if down { 7.0 } else { 4.0 },
+            blacks: by(self.blacks, 3.8, 1.35),
+            contrast_dark: by(self.contrast, 2.9, 8.0),
+            contrast_light: by(self.contrast, 1.7, 2.6),
+        }
+    }
+
+    /// Scene-linear V-Gamut in, adjusted scene-linear out.
+    pub fn apply(&self, wb: [f32; 3], k: &Stages, rgb: [f32; 3]) -> [f32; 3] {
+        let c = [rgb[0] * wb[0], rgb[1] * wb[1], rgb[2] * wb[2]];
+        // Controls at zero change nothing, and their logarithms are most of the time a save takes.
+        let bends = k.blacks != 0.0 || k.contrast_dark != 0.0 || k.contrast_light != 0.0;
+        if !bends && k.highlights == 0.0 && k.shadows == 0.0 && k.whites == 0.0 && k.clarity_up == 0.0 && k.clarity_down == 0.0 {
+            return c.map(|x| x * k.gain);
+        }
+        let y = (c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]) * k.gain;
+        let level = (y.max(1e-6) / 0.18).log2();
+        let steeper = k.clarity_up * smooth((level - k.clarity_pivot) / 7.0) * smooth((1.3 - level) / 5.0) - k.clarity_down * smooth((k.clarity_pivot - level) / 4.5);
+        let s = level + steeper - k.middle;
+        let first = k.highlights * smooth((s + 2.9) / 5.0) + k.shadows * smooth((-0.2 - s - k.dark) / 4.5);
+        // Each stage keeps darker darker, so it works on what the one before it made.
+        let t = s + first;
+        let gain = k.gain * (steeper + first + k.whites * smooth((t + k.whites_from) / k.whites_over)).exp2();
+        if !bends {
+            return c.map(|x| x * gain);
+        }
+        // Blacks and contrast bend each channel by itself, so steeper is also more colourful.
+        c.map(|x| {
+            let x = x * gain;
+            let v = (x.max(1e-6) / 0.18).log2();
+            let second = k.blacks * smooth((2.4 - v + k.middle - k.dark) / 7.0);
+            // Contrast turns around the same grey in every photo.
+            let u = v + second;
+            x * (second + k.contrast_light * smooth((u - 0.3) / 3.5) - k.contrast_dark * smooth((0.3 - u) / 7.0)).exp2()
+        })
+    }
+}
+
+/// How bright a photo is before any adjustment, in stops from 18 % grey: its median and the
+/// level that 1 % of it is above. The tone controls work relative to these, as Lightroom's do.
+#[derive(Debug, Clone, Copy)]
+pub struct Tone {
+    pub middle: f32,
+    pub bright: f32,
+}
+
+impl Default for Tone {
+    fn default() -> Self {
+        Tone { middle: -1.4, bright: 0.6 }
+    }
+}
+
+impl Tone {
+    /// From a small scene-linear copy of the picture.
+    pub fn of(picture: &[[f32; 3]]) -> Self {
+        let mut light: Vec<f32> = picture.iter().map(|c| c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]).collect();
+        if light.is_empty() {
+            return Tone::default();
+        }
+        light.sort_unstable_by(f32::total_cmp);
+        let at = |part: f64| (light[((light.len() - 1) as f64 * part) as usize].max(1e-6) / 0.18).log2();
+        Tone { middle: at(0.5), bright: at(0.99) }
+    }
+}
+
+/// See `Develop::stages`; `toneStages` in `src/rawDevelop.ts` holds the same numbers.
+#[derive(Debug, Clone, Copy)]
+pub struct Stages {
+    gain: f32,
+    middle: f32,
+    clarity_up: f32,
+    clarity_down: f32,
+    clarity_pivot: f32,
+    dark: f32,
+    highlights: f32,
+    shadows: f32,
+    whites: f32,
+    whites_from: f32,
+    whites_over: f32,
+    blacks: f32,
+    contrast_dark: f32,
+    contrast_light: f32,
+}
+
+fn smooth(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Panasonic's published V-Log curve.
+pub fn vlog(x: f32) -> f32 {
+    if x < 0.01 {
+        5.6 * x + 0.125
+    } else {
+        0.241514 * (x + 0.00873).log10() + 0.598206
+    }
+}
+
+/// A 3D LUT over V-Log input, red running fastest.
+pub struct Cube {
+    size: usize,
+    table: Vec<f32>,
+}
+
+impl Cube {
+    pub fn new(table: Vec<f32>) -> Result<Self, Error> {
+        let size = (table.len() as f64 / 3.0).cbrt().round() as usize;
+        if !(2..=65).contains(&size) || size * size * size * 3 != table.len() {
+            return Err(Error::Unsupported);
+        }
+        Ok(Cube { size, table })
+    }
+
+    /// Tetrahedral interpolation.
+    fn sample(&self, p: [f32; 3]) -> [f32; 3] {
+        let n = self.size;
+        let mut cell = [0usize; 3];
+        let mut f = [0f32; 3];
+        for k in 0..3 {
+            let at = p[k].clamp(0.0, 1.0) * (n - 1) as f32;
+            cell[k] = (at as usize).min(n - 2);
+            f[k] = at - cell[k] as f32;
+        }
+        let stride = [3, n * 3, n * n * 3];
+        // Largest fraction first. Looked up, because a branch here is wrong half the time.
+        const ORDER: [[usize; 3]; 8] = [[2, 1, 0], [2, 0, 1], [1, 2, 0], [0, 1, 2], [2, 1, 0], [0, 2, 1], [1, 0, 2], [0, 1, 2]];
+        let order = ORDER[(f[0] >= f[1]) as usize | ((f[1] >= f[2]) as usize) << 1 | ((f[0] >= f[2]) as usize) << 2];
+        let at0 = cell[0] * stride[0] + cell[1] * stride[1] + cell[2] * stride[2];
+        let at1 = at0 + stride[order[0]];
+        let at2 = at1 + stride[order[1]];
+        let at3 = at2 + stride[order[2]];
+        let (high, middle, low) = (f[order[0]], f[order[1]], f[order[2]]);
+        let mut out = [0f32; 3];
+        for (at, weight) in [(at0, 1.0 - high), (at1, high - middle), (at2, middle - low), (at3, low)] {
+            let corner = &self.table[at..at + 3];
+            for k in 0..3 {
+                out[k] += corner[k] * weight;
+            }
+        }
+        out
+    }
+}
+
+/// Lens distortion correction from the values the camera writes into the RW2 (IFD0 tag
+/// 0x0119; layout as documented by ExifTool). With radii normalised to the half diagonal, a
+/// point at `rd` on the sensor belongs at `scale·(rd + a·rd³ + b·rd⁵ + c·rd⁷)` in the corrected
+/// picture; this matches the camera's own JPG to the pixel on DC-S1M2 files.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lens {
+    a: f64,
+    b: f64,
+    c: f64,
+    scale: f64,
+}
+
+impl Lens {
+    pub fn read(data: &[u8]) -> Option<Self> {
+        let info = ifd0_value(data, 0x0119)?;
+        let v = |i: usize| info.get(i * 2..i * 2 + 2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f64 / 32768.0);
+        let lens = Lens { a: v(8)?, b: v(4)?, c: v(11)?, scale: 1.0 / (1.0 + v(5)?) };
+        let on = info.get(14)? & 0x0f == 1;
+        let sane = lens.scale > 0.5 && lens.scale < 2.0 && lens.a.abs() < 0.5 && lens.b.abs() < 0.5 && lens.c.abs() < 0.5;
+        (on && sane && lens != Lens { a: 0.0, b: 0.0, c: 0.0, scale: 1.0 }).then_some(lens)
+    }
+
+    fn forward(&self, r: f64) -> f64 {
+        let r2 = r * r;
+        self.scale * r * (1.0 + r2 * (self.a + r2 * (self.b + r2 * self.c)))
+    }
+
+    /// The sensor radius shown at corrected radius `ru`.
+    fn source(&self, ru: f64) -> f64 {
+        let mut r = ru;
+        for _ in 0..30 {
+            r += ru - self.forward(r);
+        }
+        r
+    }
+}
+
+/// Where each pixel of a corrected `width`×`height` picture comes from.
+struct Warp {
+    center: (f64, f64),
+    half: f64,
+    /// source radius / corrected radius, sampled over the corrected radius 0…1.
+    ratio: Vec<f64>,
+}
+
+impl Warp {
+    const STEPS: usize = 1024;
+
+    fn new(lens: Lens, width: usize, height: usize) -> Self {
+        let ratio = (0..=Self::STEPS)
+            .map(|i| {
+                let ru = (i.max(1)) as f64 / Self::STEPS as f64;
+                lens.source(ru) / ru
+            })
+            .collect();
+        let (w, h) = (width as f64, height as f64);
+        Warp { center: (w / 2.0, h / 2.0), half: (w * w + h * h).sqrt() / 2.0, ratio }
+    }
+
+    #[inline]
+    fn source(&self, x: usize, y: usize) -> (f64, f64) {
+        let (dx, dy) = (x as f64 + 0.5 - self.center.0, y as f64 + 0.5 - self.center.1);
+        let at = ((dx * dx + dy * dy).sqrt() / self.half).min(1.0) * Self::STEPS as f64;
+        let i = (at as usize).min(Self::STEPS - 1);
+        let k = self.ratio[i] + (self.ratio[i + 1] - self.ratio[i]) * (at - i as f64);
+        (self.center.0 + dx * k - 0.5, self.center.1 + dy * k - 0.5)
+    }
+}
+
+/// Catmull-Rom sample of a `width`×`height` RGB picture, edges repeated.
+#[inline]
+fn bicubic(image: &[[f32; 3]], width: usize, height: usize, x: f64, y: f64) -> [f32; 3] {
+    let weights = |t: f32| {
+        let (t2, t3) = (t * t, t * t * t);
+        [-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2]
+    };
+    let (ix, iy) = (x.floor(), y.floor());
+    let (wx, wy) = (weights((x - ix) as f32), weights((y - iy) as f32));
+    let mut out = [0f32; 3];
+    for (j, wj) in wy.iter().enumerate() {
+        let row = (iy as isize + j as isize - 1).clamp(0, height as isize - 1) as usize * width;
+        for (i, wi) in wx.iter().enumerate() {
+            let p = image[row + (ix as isize + i as isize - 1).clamp(0, width as isize - 1) as usize];
+            for k in 0..3 {
+                out[k] += p[k] * wi * wj;
+            }
+        }
+    }
+    out.map(|v| v.max(0.0))
+}
+
+fn ifd0_value(data: &[u8], tag: u16) -> Option<&[u8]> {
+    let u16_at = |i: usize| data.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |i: usize| data.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    if data.get(..2) != Some(b"II") || u16_at(2) != Some(0x55) {
+        return None;
+    }
+    let ifd = u32_at(4)?;
+    for i in 0..u16_at(ifd)? as usize {
+        let entry = ifd + 2 + i * 12;
+        if u16_at(entry)? == tag {
+            let (len, at) = (u32_at(entry + 4)?, u32_at(entry + 8)?);
+            return data.get(at..at.checked_add(len)?);
+        }
+    }
+    None
+}
+
+/// Whether the sizes in the header can belong to a file of this length. The decoder takes them
+/// as they are, so a broken header could make it reserve many gigabytes or run for minutes.
+fn plausible(data: &[u8]) -> bool {
+    let u16_at = |i: usize| data.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u32_at = |i: usize| data.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+    if data.get(..2) != Some(b"II") || u16_at(2) != Some(0x55) {
+        return false;
+    }
+    let Some(ifd) = u32_at(4) else { return false };
+    let Some(count) = u16_at(ifd).map(usize::from).filter(|n| (8..=512).contains(n)) else { return false };
+    let Some(table) = data.get(ifd + 2..ifd + 2 + count * 12) else { return false };
+    let mut number = std::collections::HashMap::new();
+    for entry in table.chunks_exact(12) {
+        let (tag, kind) = (u16::from_le_bytes([entry[0], entry[1]]), u16::from_le_bytes([entry[2], entry[3]]));
+        let n = u32::from_le_bytes([entry[4], entry[5], entry[6], entry[7]]) as usize;
+        let at = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+        let size = match kind {
+            1 | 2 | 6 | 7 => 1,
+            3 | 8 => 2,
+            4 | 9 | 11 | 13 => 4,
+            5 | 10 | 12 => 8,
+            _ => return false,
+        };
+        let Some(length) = n.checked_mul(size) else { return false };
+        if length > 4 && at.checked_add(length).is_none_or(|end| end > data.len()) {
+            return false;
+        }
+        if n == 1 && size <= 4 {
+            number.insert(tag, if size == 2 { at & 0xffff } else { at });
+        }
+    }
+    let of = |tag: u16| number.get(&tag).copied();
+    let (Some(width), Some(height)) = (of(0x0002), of(0x0003)) else { return false };
+    // At least two bits for each pixel, however well it is packed.
+    let fits = (64..=30_000).contains(&width) && (64..=30_000).contains(&height) && width * height <= data.len().saturating_mul(4);
+    // Borders of the picture on the sensor: top, left, bottom, right.
+    let borders = match (of(4), of(5), of(6), of(7)) {
+        (Some(top), Some(left), Some(bottom), Some(right)) => top < bottom && left < right && bottom <= height && right <= width,
+        _ => true,
+    };
+    fits && borders && (of(0x002d) != Some(8) || strips_fit(data, width, height)) && of(0x000a).is_none_or(|bits| (8..=16).contains(&bits)) && of(0x002d).is_none_or(|format| (1..=8).contains(&format))
+}
+
+/// The tables of the compressed format (8): every strip lies inside the file and the picture.
+/// The decoder writes where they say without looking.
+fn strips_fit(data: &[u8], width: usize, height: usize) -> bool {
+    // Each table starts with its number of entries.
+    let table = |tag: u16, size: usize| {
+        let value = ifd0_value(data, tag)?;
+        let count = u16::from_le_bytes([*value.first()?, *value.get(1)?]) as usize;
+        Some(value.get(2..2 + count * size)?.chunks_exact(size).map(|e| match size {
+            2 => u16::from_le_bytes([e[0], e[1]]) as usize,
+            _ => u32::from_le_bytes([e[0], e[1], e[2], e[3]]) as usize,
+        }).collect::<Vec<_>>())
+    };
+    let (Some(at), Some(place), Some(bits), Some(widths), Some(heights)) = (table(0x44, 4), table(0x45, 4), table(0x46, 4), table(0x47, 2), table(0x48, 2)) else { return false };
+    let (Some(points), Some(slopes), Some(codes), Some(shifts)) = (table(0x39, 4), table(0x3a, 4), table(0x40, 4), table(0x41, 2)) else { return false };
+    let used = widths.iter().take_while(|&&w| w > 0).count();
+    let strips = at.len().min(place.len()).min(bits.len()).min(heights.len());
+    (1..=64).contains(&used)
+        && used <= strips
+        && widths[used..].iter().all(|&w| w == 0)
+        && points.len() == 6 && slopes.len() == 6
+        && codes.len() == 17 && shifts.len() == 17
+        && codes.iter().all(|c| (1..=16).contains(&(c & 0xffff)))
+        && shifts.iter().all(|&s| s < 16)
+        && (0..used).all(|i| {
+            let (column, row) = (place[i] & 0xffff, place[i] >> 16);
+            at[i] + bits[i].div_ceil(8) <= data.len() && heights[i] > 0 && column + widths[i] <= width && row + heights[i] <= height
+        })
+}
+
+/// Take out the entries the pixels do not need, so that damage in them does no harm.
+fn pixels_only(data: &mut [u8]) {
+    let Some(ifd) = data.get(4..8).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize) else { return };
+    let Some(count) = data.get(ifd..ifd + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize) else { return };
+    let Some(table) = data.get_mut(ifd + 2..ifd + 2 + count * 12) else { return };
+    for entry in table.chunks_exact_mut(12) {
+        // Exif, GPS and other directories, the camera's JPG, XMP and Panasonic's own blocks.
+        if matches!(u16::from_le_bytes([entry[0], entry[1]]), 0x8769 | 0x8825 | 0x014a | 0x0120 | 0x0127 | 0x002e | 0x02bc | 0x0119 | 0x011b) {
+            entry.copy_from_slice(&[0xf0, 0xff, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        }
+    }
+}
+
+/// The camera's own JPG inside an RW2 (IFD0 tag 0x002E). It carries the capture details and
+/// the orientation.
+pub fn embedded_jpeg(data: &[u8]) -> Option<&[u8]> {
+    ifd0_value(data, 0x002e).filter(|j| j.starts_with(&[0xff, 0xd8]))
+}
+
+struct Sensor {
+    raw: rawler::RawImage,
+    x0: usize,
+    y0: usize,
+    width: usize,
+    height: usize,
+    black: [f32; 4],
+    scale: [f32; 4],
+    wb: [f32; 3],
+    matrix: [[f32; 3]; 3],
+    orientation: u16,
+    exif: Option<Vec<u8>>,
+    lens: Option<Lens>,
+    /// The AI picture (camera RGB, cropped size) and how much of it to use, 0…1.
+    ai: Option<(Arc<Vec<u16>>, f32)>,
+}
+
+impl Sensor {
+    fn open(path: &Path) -> Result<Self, Error> {
+        let mut data = std::fs::read(path).map_err(|e| Error::Read(e.to_string()))?;
+        if !plausible(&data) {
+            return Err(Error::Unreadable);
+        }
+        let jpeg = embedded_jpeg(&data);
+        let exif = jpeg.and_then(|j| exif::jpeg_header(j)?.exif.and_then(|r| j.get(r)).map(<[u8]>::to_vec));
+        let orientation = exif.as_deref().and_then(exif::Tiff::new).map_or(1, |t| t.orientation());
+        let lens = Lens::read(&data);
+        pixels_only(&mut data);
+        // The decoder is third-party code reading untrusted files: a panic is an unsupported file.
+        let raw = std::panic::catch_unwind(move || {
+            let source = RawSource::new_from_slice(&data);
+            rawler::decode(&source, &RawDecodeParams::default())
+        })
+        .map_err(|_| Error::Unsupported)?
+        .map_err(|_| Error::Unsupported)?;
+        if raw.cpp != 1 || !raw.camera.cfa.is_rgb() || raw.camera.cfa.width != 2 || raw.camera.cfa.height != 2 {
+            return Err(Error::Unsupported);
+        }
+        let area = raw.crop_area.or(raw.active_area);
+        let (x0, y0, width, height) = area.map_or((0, 0, raw.width, raw.height), |r| (r.p.x, r.p.y, r.d.w, r.d.h));
+        let (x0, y0) = (x0 & !1, y0 & !1);
+        let width = width.min(raw.width.saturating_sub(x0)) & !1;
+        let height = height.min(raw.height.saturating_sub(y0)) & !1;
+        if width < 8 || height < 8 || !matches!(raw.data, rawler::RawImageData::Integer(_)) || raw.pixels_u16().len() < raw.width * raw.height {
+            return Err(Error::Unsupported);
+        }
+        let black = raw.blacklevel.as_bayer_array();
+        let white = raw.whitelevel.as_bayer_array();
+        let scale = [0, 1, 2, 3].map(|i| 1.0 / (white[i] - black[i]).max(1.0));
+        let c = raw.wb_coeffs;
+        let green = if c[1].is_finite() && c[1] > 0.0 { c[1] } else { 1.0 };
+        let wb = [0, 1, 2].map(|i| if c[i].is_finite() && c[i] > 0.0 { c[i] / green } else { 1.0 });
+        let matrix = camera_to_vgamut(&raw)?;
+        Ok(Sensor { raw, x0, y0, width, height, black, scale, wb, matrix, orientation, exif, lens, ai: None })
+    }
+
+    /// One sensor value in 0…1 after white balance, clipped so blown highlights stay neutral.
+    /// `x`, `y` are inside the crop.
+    #[inline]
+    fn value(&self, px: &[u16], x: usize, y: usize) -> f32 {
+        let (sx, sy) = (self.x0 + x, self.y0 + y);
+        let at = (sy & 1) * 2 + (sx & 1);
+        let color = self.raw.camera.cfa.color_at(sy, sx).min(2);
+        ((px[sy * self.raw.width + sx] as f32 - self.black[at]).max(0.0) * self.scale[at] * self.wb[color]).min(1.0)
+    }
+
+    /// Run the AI noise reduction (kept for the last file) and use `amount` (0…100) of it.
+    fn denoise(&mut self, path: &Path, amount: f32, paths: Option<&denoise::Paths>) -> Result<(), Error> {
+        if amount <= 0.0 {
+            return Ok(());
+        }
+        let paths = paths.ok_or(Error::Unsupported)?;
+        if self.color(0, 0) != 0 || self.color(1, 1) != 2 {
+            return Err(Error::Unsupported);
+        }
+        let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        let mut cache = DENOISED.lock().map_err(|_| Error::Unsupported)?;
+        let data = match cache.as_ref().filter(|c| c.0 == path && c.1 == stamp) {
+            Some(c) => c.2.clone(),
+            None => {
+                *cache = None;
+                let px = self.raw.pixels_u16();
+                let value = |x: usize, y: usize| {
+                    let (sx, sy) = (self.x0 + x, self.y0 + y);
+                    let at = (sy & 1) * 2 + (sx & 1);
+                    ((px[sy * self.raw.width + sx] as f32 - self.black[at]).max(0.0) * self.scale[at]).min(1.0)
+                };
+                let data = Arc::new(denoise::run(paths, &value, self.width, self.height)?);
+                *cache = Some((path.to_path_buf(), stamp, data.clone()));
+                data
+            }
+        };
+        self.ai = Some((data, amount.min(100.0) / 100.0));
+        Ok(())
+    }
+
+    /// The AI picture at one place, white balanced and clipped like `value`.
+    #[inline]
+    fn denoised(&self, data: &[u16], x: usize, y: usize) -> [f32; 3] {
+        let at = (y * self.width + x) * 3;
+        [0, 1, 2].map(|k| (data[at + k] as f32 / 65535.0 * self.wb[k]).min(1.0))
+    }
+
+    fn color(&self, x: usize, y: usize) -> usize {
+        self.raw.camera.cfa.color_at(self.y0 + y, self.x0 + x)
+    }
+
+    /// Camera RGB to scene-linear V-Gamut.
+    #[inline]
+    fn scene(&self, c: [f32; 3]) -> [f32; 3] {
+        let m = &self.matrix;
+        [0, 1, 2].map(|i| (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]) * BASE_GAIN)
+    }
+
+    /// Malvar–He–Cutler demosaic of one pixel; edges mirror by two to keep the filter pattern.
+    fn pixel(&self, px: &[u16], x: usize, y: usize) -> [f32; 3] {
+        let mirror = |v: isize, n: usize| -> usize {
+            let n = n as isize;
+            (if v < 0 { v + 2 } else if v >= n { v - 2 } else { v }) as usize
+        };
+        let v = |dx: isize, dy: isize| self.value(px, mirror(x as isize + dx, self.width), mirror(y as isize + dy, self.height));
+        let c = v(0, 0);
+        let cross = v(-1, 0) + v(1, 0) + v(0, -1) + v(0, 1);
+        let far_h = v(-2, 0) + v(2, 0);
+        let far_v = v(0, -2) + v(0, 2);
+        let diag = v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1);
+        let color = self.color(x, y).min(2);
+        let mut out = [0f32; 3];
+        out[color] = c;
+        if color == 1 {
+            let row = (5.0 * c + 4.0 * (v(-1, 0) + v(1, 0)) - far_h + 0.5 * far_v - diag) / 8.0;
+            let col = (5.0 * c + 4.0 * (v(0, -1) + v(0, 1)) - far_v + 0.5 * far_h - diag) / 8.0;
+            let horizontal = self.color(x ^ 1, y).min(2);
+            out[horizontal] = row;
+            out[2 - horizontal] = col;
+        } else {
+            out[1] = (4.0 * c + 2.0 * cross - far_h - far_v) / 8.0;
+            out[2 - color] = (6.0 * c + 2.0 * diag - 1.5 * (far_h + far_v)) / 8.0;
+        }
+        let out = out.map(|v| v.clamp(0.0, 1.0));
+        match &self.ai {
+            Some((data, amount)) => {
+                let clean = self.denoised(data, x, y);
+                [0, 1, 2].map(|k| out[k] + (clean[k] - out[k]) * amount)
+            }
+            None => out,
+        }
+    }
+}
+
+fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut out = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            out[i][j] = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
+fn invert(m: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let cof = |r: usize, c: usize| {
+        let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+        let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+        m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+    };
+    let det: f64 = (0..3).map(|c| m[0][c] * cof(0, c)).sum();
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let mut out = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            out[i][j] = cof(j, i) / det;
+        }
+    }
+    Some(out)
+}
+
+const SRGB_TO_XYZ: [[f64; 3]; 3] = [[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]];
+
+fn vgamut_to_xyz() -> [[f64; 3]; 3] {
+    let column = |x: f64, y: f64| [x / y, 1.0, (1.0 - x - y) / y];
+    let p = [column(0.730, 0.280), column(0.165, 0.840), column(0.100, -0.030)];
+    let white = column(0.3127, 0.3290);
+    let m = [0, 1, 2].map(|row| [p[0][row], p[1][row], p[2][row]]);
+    let inverse = invert(&m).expect("V-Gamut primaries are independent");
+    let s = [0, 1, 2].map(|i| (0..3).map(|k| inverse[i][k] * white[k]).sum::<f64>());
+    m.map(|row| [row[0] * s[0], row[1] * s[1], row[2] * s[2]])
+}
+
+/// From the decoder's XYZ→camera matrix, rows normalised so white balanced white stays white.
+fn camera_to_vgamut(raw: &rawler::RawImage) -> Result<[[f32; 3]; 3], Error> {
+    let matrix = raw
+        .color_matrix
+        .iter()
+        .find(|(illuminant, _)| format!("{illuminant:?}") == "D65")
+        .map(|(_, m)| m)
+        .filter(|m| m.len() >= 9)
+        .ok_or(Error::Unsupported)?;
+    let xyz_to_cam = [0, 1, 2].map(|r| [0, 1, 2].map(|c| matrix[r * 3 + c] as f64));
+    let mut srgb_to_cam = mul(&xyz_to_cam, &SRGB_TO_XYZ);
+    for row in srgb_to_cam.iter_mut() {
+        let sum: f64 = row.iter().sum();
+        if sum.abs() < 1e-9 {
+            return Err(Error::Unsupported);
+        }
+        row.iter_mut().for_each(|v| *v /= sum);
+    }
+    let cam_to_srgb = invert(&srgb_to_cam).ok_or(Error::Unsupported)?;
+    let srgb_to_vgamut = mul(&invert(&vgamut_to_xyz()).ok_or(Error::Unsupported)?, &SRGB_TO_XYZ);
+    Ok(mul(&srgb_to_vgamut, &cam_to_srgb).map(|r| r.map(|v| v as f32)))
+}
+
+/// Size after turning `width`×`height` upright.
+fn upright_size(width: usize, height: usize, orientation: u16) -> (usize, usize) {
+    if orientation >= 5 { (height, width) } else { (width, height) }
+}
+
+/// The stored pixel shown at upright position (x, y); `w`, `h` are the stored size.
+fn stored(x: usize, y: usize, w: usize, h: usize, orientation: u16) -> (usize, usize) {
+    match orientation {
+        2 => (w - 1 - x, y),
+        3 => (w - 1 - x, h - 1 - y),
+        4 => (x, h - 1 - y),
+        5 => (y, x),
+        6 => (y, h - 1 - x),
+        7 => (w - 1 - y, h - 1 - x),
+        8 => (w - 1 - y, x),
+        _ => (x, y),
+    }
+}
+
+/// Upright scene-linear preview pixels, `value / RANGE` in 16 bits.
+pub struct Linear {
+    pub width: usize,
+    pub height: usize,
+    pub data: Vec<u16>,
+    pub info: exif::CameraInfo,
+    /// The file carries distortion values.
+    pub lens: bool,
+    /// Full upright size.
+    pub full_width: usize,
+    pub full_height: usize,
+    /// The copy the saved photo takes its glow, clarity and brightness from, at most
+    /// `effects::HALO_EDGE` long; shrinking `data` again would lose or keep other bright points.
+    pub small: Vec<u16>,
+    pub small_width: usize,
+    pub small_height: usize,
+}
+
+/// Scene-linear picture as stored (not turned upright), at most `max_edge` long.
+fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]>, usize, usize) {
+    let px = sensor.raw.pixels_u16();
+    // 2×2 blocks first (one full colour each), then area averaging down to the preview size.
+    let (hw, hh) = (sensor.width / 2, sensor.height / 2);
+    let shrink = (hw.max(hh) as f64 / max_edge.max(1) as f64).max(1.0);
+    let (w, h) = (((hw as f64 / shrink).round() as usize).max(1), ((hh as f64 / shrink).round() as usize).max(1));
+    let mut small = vec![[0f32; 3]; w * h];
+    rows(&mut small, w, |y, row| {
+        let (ya, yb) = (y * hh / h, ((y + 1) * hh / h).max(y * hh / h + 1));
+        for (x, out) in row.iter_mut().enumerate() {
+            let (xa, xb) = (x * hw / w, ((x + 1) * hw / w).max(x * hw / w + 1));
+            let (mut sum, mut count) = ([0f32; 3], [0f32; 3]);
+            for by in ya..yb {
+                for bx in xa..xb {
+                    for i in 0..4 {
+                        let (sx, sy) = (bx * 2 + i % 2, by * 2 + i / 2);
+                        let c = sensor.color(sx, sy).min(2);
+                        sum[c] += sensor.value(px, sx, sy);
+                        count[c] += 1.0;
+                    }
+                }
+            }
+            let mut camera = [0, 1, 2].map(|i| sum[i] / count[i].max(1.0));
+            if let Some((data, amount)) = &sensor.ai {
+                let mut clean = [0f32; 3];
+                let (xs, ys) = (xa * 2..xb * 2, ya * 2..yb * 2);
+                let n = (xs.len() * ys.len()) as f32;
+                for sy in ys {
+                    for sx in xs.clone() {
+                        let c = sensor.denoised(data, sx, sy);
+                        for k in 0..3 {
+                            clean[k] += c[k] / n;
+                        }
+                    }
+                }
+                camera = [0, 1, 2].map(|k| camera[k] + (clean[k] - camera[k]) * amount);
+            }
+            *out = sensor.scene(camera);
+        }
+    });
+    if let Some(lens) = sensor.lens.filter(|_| correct_lens) {
+        let warp = Warp::new(lens, w, h);
+        let mut corrected = vec![[0f32; 3]; w * h];
+        rows(&mut corrected, w, |y, row| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let (sx, sy) = warp.source(x, y);
+                *out = bicubic(&small, w, h, sx, sy);
+            }
+        });
+        small = corrected;
+    }
+    (small, w, h)
+}
+
+pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount: f32, paths: Option<&denoise::Paths>) -> Result<Linear, Error> {
+    let mut sensor = Sensor::open(path)?;
+    sensor.denoise(path, denoise_amount, paths)?;
+    let upright = |edge: usize| {
+        let (picture, w, h) = shrunk(&sensor, edge, correct_lens);
+        let (uw, uh) = upright_size(w, h, sensor.orientation);
+        let mut data = vec![0u16; uw * uh * 3];
+        for y in 0..uh {
+            for x in 0..uw {
+                let (sx, sy) = stored(x, y, w, h, sensor.orientation);
+                for k in 0..3 {
+                    data[(y * uw + x) * 3 + k] = (picture[sy * w + sx][k] / RANGE).clamp(0.0, 1.0).mul_add(65535.0, 0.5) as u16;
+                }
+            }
+        }
+        (data, uw, uh)
+    };
+    let (data, uw, uh) = upright(max_edge);
+    let (small, small_width, small_height) = upright(effects::HALO_EDGE);
+    let info = sensor.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
+    let (full_width, full_height) = upright_size(sensor.width, sensor.height, sensor.orientation);
+    Ok(Linear { lens: sensor.lens.is_some(), width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
+}
+
+/// Run `work` over the rows of `out` on all cores. Each core takes a few rows at a time, so the
+/// slower ones do not hold up the rest.
+pub(crate) fn rows<T: Send>(out: &mut [T], width: usize, work: impl Fn(usize, &mut [T]) + Sync) {
+    if out.is_empty() || width == 0 {
+        return;
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let band = (out.len() / width).div_ceil(threads * 16).max(1);
+    let bands = Mutex::new(out.chunks_mut(band * width).enumerate());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let Some((i, chunk)) = bands.lock().ok().and_then(|mut b| b.next()) else { break };
+                for (j, row) in chunk.chunks_mut(width).enumerate() {
+                    work(i * band + j, row);
+                }
+            });
+        }
+    });
+}
+
+/// Matches `Frame` and `frameBorders` in `src/rawFrame.ts`.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+pub struct Frame {
+    pub color: [u8; 3],
+    /// Colour of the caption.
+    pub text: [u8; 3],
+    /// Left, right and top border, percent of the picture's short side.
+    pub side: f64,
+    /// Lower border, percent of the short side.
+    pub bottom: f64,
+}
+
+/// What happens to the developed picture before it is saved.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Output {
+    /// Level rotation in degrees, positive = counterclockwise.
+    pub level: f64,
+    /// Width : height of the crop; none keeps the whole picture.
+    pub ratio: Option<[u32; 2]>,
+    /// −100…100, where the crop sits along the side that is cut.
+    pub offset: f64,
+    /// Longest side of the saved picture (without the frame); none keeps full size.
+    pub long_edge: Option<u32>,
+    /// Border around the picture, with room for a caption below.
+    pub frame: Option<Frame>,
+    /// Save as WebP at this quality (1–100) instead of JPG.
+    pub webp: Option<u8>,
+    /// Correct lens distortion when the file has the values.
+    pub lens: bool,
+    pub effects: Effects,
+}
+
+/// (x, y, width, height) kept of a `width`×`height` picture. Matches `cropRect` in
+/// `src/rawOutput.ts`.
+fn crop_rect(width: usize, height: usize, ratio: Option<[u32; 2]>, offset: f64) -> (usize, usize, usize, usize) {
+    let (mut w, mut h) = (width, height);
+    if let Some([rw, rh]) = ratio.filter(|r| r[0] > 0 && r[1] > 0) {
+        let (rw, rh) = (rw as usize, rh as usize);
+        let round = |v: usize, by: usize| ((v + by / 2) / by).max(1);
+        if width * rh > height * rw {
+            w = round(height * rw, rh).min(width);
+        } else {
+            h = round(width * rh, rw).min(height);
+        }
+    }
+    let at = ((if offset.is_finite() { offset.clamp(-100.0, 100.0) } else { 0.0 }) + 100.0) / 200.0;
+    (((width - w) as f64 * at).round() as usize, ((height - h) as f64 * at).round() as usize, w, h)
+}
+
+/// (side, bottom) border widths of the frame.
+fn frame_borders(width: usize, height: usize, frame: &Frame) -> (usize, usize) {
+    let short = width.min(height) as f64;
+    let px = |percent: f64| (short * if percent.is_finite() { percent.clamp(0.0, 50.0) } else { 0.0 } / 100.0).round() as usize;
+    (px(frame.side), px(frame.bottom))
+}
+
+fn cut(image: &Rgb, (x, y, w, h): (usize, usize, usize, usize)) -> Rgb {
+    let mut out = Rgb::new(w, h);
+    for row in 0..h {
+        let from = ((y + row) * image.width + x) * 3;
+        out.pixels[row * w * 3..(row + 1) * w * 3].copy_from_slice(&image.pixels[from..from + w * 3]);
+    }
+    out
+}
+
+/// The picture on the frame colour. `mask` covers the lower border: white where the caption is.
+fn framed(image: &Rgb, frame: &Frame, mask: Option<&Rgb>) -> Rgb {
+    let (side, bottom) = frame_borders(image.width, image.height, frame);
+    let (w, h) = (image.width + side * 2, image.height + side + bottom);
+    let mut out = Rgb { width: w, height: h, pixels: frame.color.repeat(w * h) };
+    for row in 0..image.height {
+        let to = ((side + row) * w + side) * 3;
+        out.pixels[to..to + image.width * 3].copy_from_slice(&image.pixels[row * image.width * 3..(row + 1) * image.width * 3]);
+    }
+    if let Some(mask) = mask {
+        let x = w.saturating_sub(mask.width) / 2;
+        for row in 0..mask.height.min(bottom) {
+            for col in 0..mask.width.min(w - x) {
+                // Near-black is the background of the JPEG mask.
+                let a = (mask.pixels[(row * mask.width + col) * 3] as f32 - 6.0).max(0.0) / 249.0;
+                let at = ((side + image.height + row) * w + x + col) * 3;
+                for k in 0..3 {
+                    let (from, to) = (frame.color[k] as f32, frame.text[k] as f32);
+                    out.pixels[at + k] = (from + (to - from) * a.min(1.0) + 0.5) as u8;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Level, crop, shrink and frame the developed picture.
+fn finish(mut image: Rgb, output: &Output, caption: Option<&[u8]>) -> Rgb {
+    let degrees = if output.level.is_finite() { output.level.clamp(-image::LEVEL_LIMIT, image::LEVEL_LIMIT) } else { 0.0 };
+    if degrees != 0.0 {
+        image = image::level(&image, degrees);
+    }
+    if output.ratio.is_some() {
+        image = cut(&image, crop_rect(image.width, image.height, output.ratio, output.offset));
+    }
+    effects::vignette(&mut image, &output.effects.clamped());
+    if let Some(edge) = output.long_edge.filter(|&e| e >= 64) {
+        image = image::fit(&image, edge as usize);
+    }
+    if let Some(frame) = &output.frame {
+        let mask = caption.and_then(|c| image::decode(c, None).ok()).map(|d| d.image);
+        image = framed(&image, frame, mask.as_ref());
+    }
+    image
+}
+
+/// Develop the whole file at full resolution into a JPG (or WebP, see `Output::webp`). `caption` is the frame's text mask.
+pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output, caption: Option<&[u8]>, quality: u8, paths: Option<&denoise::Paths>) -> Result<Vec<u8>, Error> {
+    let mut sensor = Sensor::open(path)?;
+    sensor.denoise(path, settings.clamped().denoise, paths)?;
+    let px = sensor.raw.pixels_u16();
+    let settings = settings.clamped();
+    let wb = settings.white_balance();
+    let (w, h) = (sensor.width, sensor.height);
+    let (uw, uh) = upright_size(w, h, sensor.orientation);
+    let mut pixels = vec![[0u8; 3]; uw * uh];
+    let effects = output.effects.clamped();
+    let spatial = settings.texture != 0.0 || settings.clarity != 0.0 || settings.dehaze != 0.0;
+    let (wide, ww, wh) = shrunk(&sensor, effects::CLARITY_EDGE, output.lens);
+    let tone = Tone::of(&wide);
+    let stages = settings.stages(&tone);
+    let detail = spatial.then(|| {
+        let (fine, fw, fh) = shrunk(&sensor, effects::TEXTURE_EDGE, output.lens);
+        Detail::new(&fine, fw, fh, &wide, ww, wh, &tone)
+    });
+    // The glow comes from a small copy of the picture, like in the preview.
+    let halo = (effects.halation > 0.0).then(|| {
+        let (small, hw, hh) = shrunk(&sensor, effects::HALO_EDGE, output.lens);
+        let light = small.iter().enumerate().map(|(i, &c)| {
+            let c = match &detail {
+                Some(d) => d.apply(c, ((i % hw) as f64 + 0.5) / hw as f64, ((i / hw) as f64 + 0.5) / hh as f64, &settings),
+                None => c,
+            };
+            let c = settings.apply(wb, &stages, c);
+            c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
+        });
+        Halo::new(light, hw, hh, &effects)
+    });
+    // One finished pixel: (x, y) upright in the output, (sx, sy) as stored.
+    let colour = |camera: [f32; 3], sx: usize, sy: usize| {
+        let mut scene = sensor.scene(camera);
+        if let Some(detail) = &detail {
+            scene = detail.apply(scene, (sx as f64 + 0.5) / w as f64, (sy as f64 + 0.5) / h as f64, &settings);
+        }
+        let mut linear = settings.apply(wb, &stages, scene);
+        if let Some(halo) = &halo {
+            linear = halo.apply(linear, (sx as f64 + 0.5) / w as f64, (sy as f64 + 0.5) / h as f64);
+        }
+        cube.sample(linear.map(vlog)).map(|v| v.clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8)
+    };
+    match sensor.lens.filter(|_| output.lens) {
+        None => rows(&mut pixels, uw, |y, row| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let (sx, sy) = stored(x, y, w, h, sensor.orientation);
+                *out = colour(sensor.pixel(px, sx, sy), sx, sy);
+            }
+        }),
+        // Correcting moves pixels, so the whole picture is demosaiced first.
+        Some(lens) => {
+            let mut whole = vec![[0f32; 3]; w * h];
+            rows(&mut whole, w, |y, row| {
+                for (x, out) in row.iter_mut().enumerate() {
+                    *out = sensor.pixel(px, x, y);
+                }
+            });
+            let warp = Warp::new(lens, w, h);
+            rows(&mut pixels, uw, |y, row| {
+                for (x, out) in row.iter_mut().enumerate() {
+                    let (sx, sy) = stored(x, y, w, h, sensor.orientation);
+                    let (fx, fy) = warp.source(sx, sy);
+                    *out = colour(bicubic(&whole, w, h, fx, fy).map(|v| v.min(1.0)), sx, sy);
+                }
+            });
+        }
+    }
+    let mut image = Rgb { width: uw, height: uh, pixels: pixels.into_flattened() };
+    // Noise reduction and sharpening first, so they do not smooth the grain away.
+    image = effects::detail(image, settings.noise, settings.color_noise, settings.sharpen);
+    if effects.grain > 0.0 {
+        let long = uw.max(uh) as f64;
+        let mut all: Vec<[u8; 3]> = image.pixels.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
+        rows(&mut all, uw, |y, row| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let colour = out.map(|v| v as f32 / 255.0);
+                *out = effects::grain(colour, (x as f64 + 0.5) / long, (y as f64 + 0.5) / long, &effects).map(|v| v.clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8);
+            }
+        });
+        image.pixels = all.into_flattened();
+    }
+    let image = finish(image, output, caption);
+    let tiff = sensor.exif.as_deref().and_then(|t| exif::normalized(t, image.width as u32, image.height as u32));
+    match output.webp {
+        Some(q) => image::encode_webp(&image, q.clamp(1, 100), tiff.as_deref(), None, None),
+        None => image::encode_jpeg(&image, quality, tiff.as_deref(), None, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vlog_places_grey_and_black_where_panasonic_says() {
+        assert!((vlog(0.0) - 0.125).abs() < 1e-6);
+        assert!((vlog(0.18) - 0.4233).abs() < 1e-3);
+    }
+
+    #[test]
+    fn identity_cube_returns_its_input() {
+        let n = 5;
+        let mut table = Vec::new();
+        for b in 0..n {
+            for g in 0..n {
+                for r in 0..n {
+                    table.extend([r, g, b].map(|v| v as f32 / (n - 1) as f32));
+                }
+            }
+        }
+        let cube = Cube::new(table).unwrap();
+        for p in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.3, 0.7, 0.1], [0.62, 0.11, 0.9]] {
+            let out = cube.sample(p);
+            assert!((0..3).all(|k| (out[k] - p[k]).abs() < 1e-5), "{p:?} -> {out:?}");
+        }
+    }
+
+    #[test]
+    fn highlights_and_shadows_move_mostly_their_end_and_stay_monotonic() {
+        for settings in [Develop { highlights: -100.0, shadows: 100.0, ..Default::default() }, Develop { highlights: 100.0, shadows: -100.0, ..Default::default() }] {
+            let wb = settings.white_balance();
+            let mut last = 0.0;
+            for i in 0..200 {
+                let x = 0.0005 * (1.05f32).powi(i);
+                let y = settings.apply(wb, &settings.stages(&Tone::default()), [x; 3])[0];
+                assert!(y > last, "not monotonic at {x}");
+                last = y;
+            }
+        }
+        let stops = |settings: Develop, x: f32| (settings.apply([1.0; 3], &settings.stages(&Tone::default()), [x; 3])[0] / x).log2().abs();
+        let (light, dark) = (Develop { highlights: -100.0, ..Default::default() }, Develop { shadows: 100.0, ..Default::default() });
+        assert!(stops(light, 0.7) > 1.2 && stops(light, 0.02) < 0.1);
+        assert!(stops(dark, 0.01) > 0.9 && stops(dark, 0.18) < 0.01);
+    }
+
+    #[test]
+    fn whites_bring_the_brightest_parts_of_any_photo_to_white() {
+        for bright in [-0.4f32, 0.8, 1.5] {
+            let settings = Develop { whites: 100.0, ..Default::default() };
+            let x = 0.18 * bright.exp2();
+            let y = settings.apply([1.0; 3], &settings.stages(&Tone { middle: bright - 2.0, bright }), [x; 3])[0];
+            assert!(y > 1.8, "{bright}: {y}");
+        }
+    }
+
+    #[test]
+    fn every_tone_control_keeps_darker_darker() {
+        for sign in [-100.0, 100.0] {
+            for other in [-100.0, 100.0] {
+                let settings = Develop { highlights: sign, shadows: other, whites: sign, blacks: other, contrast: -sign, clarity: other, ..Default::default() };
+                for tone in [Tone::default(), Tone { middle: -4.0, bright: -1.0 }, Tone { middle: 1.5, bright: 3.0 }] {
+                    let mut last = 0.0;
+                    for i in 0..200 {
+                        let x = 0.0005 * (1.05f32).powi(i);
+                        let y = settings.apply(settings.white_balance(), &settings.stages(&tone), [x; 3])[0];
+                        assert!(y > last, "not monotonic at {x} with {settings:?}");
+                        last = y;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The same numbers as tests/raw-develop.test.ts.
+    #[test]
+    fn matches_the_preview_formula() {
+        let s = Develop { exposure: 0.5, highlights: -40.0, shadows: 35.0, temperature: 25.0, tint: -10.0, contrast: 20.0, whites: 30.0, blacks: -15.0, clarity: 40.0, ..Default::default() };
+        let wb = s.white_balance();
+        for (input, expected) in [([0.02, 0.03, 0.05], SAMPLES[0]), ([0.18, 0.18, 0.18], SAMPLES[1]), ([1.2, 0.9, 0.6], SAMPLES[2])] {
+            let out = s.apply(wb, &s.stages(&Tone { middle: -2.0, bright: 0.3 }), input);
+            assert!((0..3).all(|k| (out[k] - expected[k]).abs() < 2e-4), "{input:?} -> {out:?}");
+        }
+    }
+    const SAMPLES: [[f32; 3]; 3] = [[0.033716, 0.054933, 0.095485], [0.355412, 0.328130, 0.288684], [3.111795, 2.109318, 1.147331]];
+
+    #[test]
+    fn finds_the_camera_jpg_in_an_rw2_header() {
+        let mut data = b"II\x55\x00\x08\x00\x00\x00".to_vec();
+        data.extend(1u16.to_le_bytes());
+        data.extend(0x2eu16.to_le_bytes());
+        data.extend(7u16.to_le_bytes());
+        data.extend(4u32.to_le_bytes());
+        data.extend(22u32.to_le_bytes());
+        data.extend([0xff, 0xd8, 0xff, 0xd9]);
+        assert_eq!(embedded_jpeg(&data), Some(&[0xff, 0xd8, 0xff, 0xd9][..]));
+        assert_eq!(embedded_jpeg(&data[..20]), None);
+    }
+
+    /// The same numbers as tests/raw-output.test.ts.
+    #[test]
+    fn crop_and_frame_match_the_preview() {
+        assert_eq!(crop_rect(6000, 4000, Some([1, 1]), 0.0), (1000, 0, 4000, 4000));
+        assert_eq!(crop_rect(6000, 4000, Some([1, 1]), 100.0), (2000, 0, 4000, 4000));
+        assert_eq!(crop_rect(4000, 6000, Some([4, 5]), -100.0), (0, 0, 4000, 5000));
+        assert_eq!(crop_rect(6000, 4000, None, 50.0), (0, 0, 6000, 4000));
+        let frame = Frame { color: [10, 20, 30], text: [200, 200, 200], side: 4.0, bottom: 13.0 };
+        assert_eq!(frame_borders(1638, 2048, &frame), (66, 213));
+        let mut picture = Rgb::new(100, 50);
+        picture.pixels.fill(7);
+        let mut mask = Rgb::new(100, 7);
+        mask.pixels[(3 * 100 + 50) * 3..(3 * 100 + 50) * 3 + 3].fill(255);
+        let out = framed(&picture, &frame, Some(&mask));
+        assert_eq!((out.width, out.height), (104, 59));
+        assert_eq!(&out.pixels[..3], &[10, 20, 30]);
+        assert_eq!(out.pixels[(2 * 104 + 2) * 3], 7);
+        assert_eq!(&out.pixels[((52 + 3) * 104 + 52) * 3..((52 + 3) * 104 + 52) * 3 + 3], &[200, 200, 200]);
+    }
+
+    #[test]
+    fn lens_correction_inverts_the_camera_formula_and_keeps_the_centre() {
+        let lens = Lens { a: -0.027, b: -0.012, c: 0.0, scale: 1.0415 };
+        for ru in [0.05, 0.4, 0.8, 1.0] {
+            assert!((lens.forward(lens.source(ru)) - ru).abs() < 1e-9);
+        }
+        let warp = Warp::new(lens, 6000, 4000);
+        let (x, y) = warp.source(2999, 1999);
+        assert!((x - 2999.02).abs() < 0.1 && (y - 1999.02).abs() < 0.1, "{x} {y}");
+        assert_eq!(Lens::read(b"II\x55\x00\x08\x00\x00\x00\x00\x00"), None);
+    }
+
+    /// Set SOSANG_RW2 to a real file to check decoding end to end.
+    #[test]
+    fn develops_a_real_file() {
+        let Some(path) = std::env::var_os("SOSANG_RW2") else { return };
+        let path = Path::new(&path);
+        // SOSANG_MODEL (the model file) also checks AI denoise.
+        let ai = std::env::var_os("SOSANG_MODEL").map(|m| denoise::Paths { model: m.into() });
+        let amount = if ai.is_some() { 100.0 } else { 0.0 };
+        let t = std::time::Instant::now();
+        let p = preview(path, 1600, true, amount, ai.as_ref()).unwrap();
+        eprintln!("preview {}x{} of {}x{} in {:?} model {:?}", p.width, p.height, p.full_width, p.full_height, t.elapsed(), p.info.model);
+        let mut table = Vec::new();
+        for b in 0..33 {
+            for g in 0..33 {
+                for r in 0..33 {
+                    table.extend([r, g, b].map(|v| v as f32 / 32.0));
+                }
+            }
+        }
+        let t = std::time::Instant::now();
+        let settings = Develop { denoise: amount, ..Default::default() };
+        let jpeg = render_jpeg(path, settings, &Cube::new(table).unwrap(), &Output { lens: true, ..Default::default() }, None, 92, ai.as_ref()).unwrap();
+        eprintln!("full render {} bytes in {:?}", jpeg.len(), t.elapsed());
+        let small = Output { webp: Some(72), long_edge: Some(1080), ..Default::default() };
+        let webp = render_jpeg(path, Develop::default(), &Cube::new(vec![0.5; 33 * 33 * 33 * 3]).unwrap(), &small, None, 92, None).unwrap();
+        assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
+        if let Some(out) = std::env::var_os("SOSANG_OUT") {
+            std::fs::write(out, jpeg).unwrap();
+        }
+    }
+}

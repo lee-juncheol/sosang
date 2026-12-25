@@ -10,6 +10,11 @@ import assert from 'node:assert/strict';
 export const APP_RELEASE_DIR = 'app-release';
 export const APP_UPDATE_SOURCE = 'app-release/latest.json';
 export const APP_UPDATE_TARGET = 'app/latest.json';
+/** The manifest apps from 1.0.9 read. */
+export const APP_UPDATE_V2_SOURCE = 'app-release/v2/latest.json';
+export const APP_UPDATE_V2_TARGET = 'app/v2/latest.json';
+/** The last release apps up to 1.0.8 are offered: it moves them to the second manifest. */
+export const BRIDGE_VERSION = '1.0.9';
 /** Origin the app downloads updates from (the sosang Worker). */
 export const APP_SERVER = 'https://sosang.film-lab-jc.workers.dev';
 /** Downloads served by the Worker live under this path, mirrored from app-release/releases/. */
@@ -73,6 +78,13 @@ export function verifyUpdateSignature(data, signature, publicKey, label) {
   assert(crypto.verify(null, Buffer.concat([sig.subarray(10), comment]), pub, Buffer.from(globalLine ?? '', 'base64')), `${label}: the signature comment was altered`);
 }
 
+/** Negative, zero or positive as version `a` is older than, the same as or newer than `b`. */
+export function order(a, b) {
+  const parts = version => version.replace(/^v/, '').split(/[-+]/)[0].split('.').map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
 /** Throw when deploying `local` (app-release/latest.json, or null) would take away what `live`
  *  (the published manifest) offers: an older version, a platform of the same version, or a
  *  platform build of the same version replaced by one released earlier (another machine's
@@ -80,11 +92,9 @@ export function verifyUpdateSignature(data, signature, publicKey, label) {
 export function assertKeepsPublishedRelease(local, live) {
   const hint = `Copy the current ${APP_RELEASE_DIR}/ here or run release:app first`;
   assert(local, `This deploy has no app release but ${live.version} is published. ${hint}.`);
-  const parts = version => version.replace(/^v/, '').split(/[-+]/)[0].split('.').map(Number);
-  const [a, b] = [parts(local.version), parts(live.version)];
-  const order = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  assert(order >= 0, `This deploy would roll the app back from ${live.version} to ${local.version}. ${hint}.`);
-  if (order > 0) return;
+  const newerBy = order(local.version, live.version);
+  assert(newerBy >= 0, `This deploy would roll the app back from ${live.version} to ${local.version}. ${hint}.`);
+  if (newerBy > 0) return;
   const missing = Object.keys(live.platforms).filter(name => !local.platforms[name]);
   assert.equal(missing.length, 0, `This deploy would drop ${missing.join(', ')} from app ${live.version}. ${hint}.`);
   const changed = Object.keys(live.platforms).filter(name => local.platforms[name].signature !== live.platforms[name].signature);
@@ -92,11 +102,10 @@ export function assertKeepsPublishedRelease(local, live) {
   assert(changed.length === 0 || newer, `This deploy would replace the published ${changed.join(', ')} build of ${live.version} with a different one from an earlier release. ${hint}.`);
 }
 
-/** Copy the release's update manifest and its downloads into the public build when there is
- *  a release. Returns the version, or null without a release. */
-export async function publishUpdateManifest(projectDir, outputDir) {
-  const source = path.join(projectDir, APP_UPDATE_SOURCE);
-  const text = await fs.readFile(source, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+/** Copy one update manifest and its downloads into the public build when there is one.
+ *  Returns the version, or null without it. */
+async function publishOne(projectDir, outputDir, from, to) {
+  const text = await fs.readFile(path.join(projectDir, from), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (text === null) return null;
   const doc = JSON.parse(text);
   const version = validateUpdateManifest(doc);
@@ -111,8 +120,15 @@ export async function publishUpdateManifest(projectDir, outputDir) {
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, data);
   }
-  const target = path.join(outputDir, APP_UPDATE_TARGET);
+  const target = path.join(outputDir, to);
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, text);
   return version;
+}
+
+/** Both manifests. Returns the newest version published, or null without a release. */
+export async function publishUpdateManifest(projectDir, outputDir) {
+  const first = await publishOne(projectDir, outputDir, APP_UPDATE_SOURCE, APP_UPDATE_TARGET);
+  if (first !== null) assert(order(first, BRIDGE_VERSION) <= 0, `${APP_UPDATE_SOURCE} must stay at ${BRIDGE_VERSION} or older, not ${first}: apps up to 1.0.8 would install it`);
+  return await publishOne(projectDir, outputDir, APP_UPDATE_V2_SOURCE, APP_UPDATE_V2_TARGET) ?? first;
 }

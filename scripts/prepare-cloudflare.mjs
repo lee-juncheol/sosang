@@ -115,7 +115,8 @@ export async function prepareCloudflare(sourceDir = 'dist', outputDir = 'dist-cl
   await fs.mkdir(path.dirname(externalManifest), { recursive: true });
   await fs.writeFile(externalManifest, JSON.stringify(EMPTY_EXTERNAL_SAMPLES, null, 2) + '\n');
   const cameraSplit = await splitCameraArchives(catalog, source, output);
-  await fs.writeFile(path.join(output, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+  // No indentation: it is a quarter of the size, and Workers static files are limited to 25 MiB each.
+  await fs.writeFile(path.join(output, 'catalog.json'), JSON.stringify(catalog) + '\n');
   const split = await writeSplitCatalog(catalog, output, { legacy });
   // Desktop app update information from the release step, when there is a release.
   const appVersion = await publishUpdateManifest(path.dirname(source), output);

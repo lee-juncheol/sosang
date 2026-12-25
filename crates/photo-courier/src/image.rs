@@ -18,7 +18,7 @@ impl Rgb {
     }
 }
 
-/// A decoded JPEG and the metadata that travels with its pixels.
+/// A decoded photo and the metadata that travels with its pixels.
 pub struct Decoded {
     /// As stored in the file (not yet turned upright).
     pub image: Rgb,
@@ -35,6 +35,9 @@ pub struct Decoded {
 /// Decode a JPEG. With `max_edge`, the decoder skips detail it does not need (1/2, 1/4 or 1/8
 /// scale) and the result is then reduced to fit `max_edge`.
 pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
+    if crate::heif::sniff(data) {
+        return crate::heif::decode(data, max_edge);
+    }
     let mut decoder = jpeg_decoder::Decoder::new(data);
     decoder.read_info().map_err(|_| Error::Unreadable)?;
     let info = decoder.info().ok_or(Error::Unreadable)?;
@@ -62,6 +65,23 @@ pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
     }
     let xmp = exif::jpeg_header(data).and_then(|h| h.xmp).and_then(|r| data.get(r)).map(<[u8]>::to_vec);
     Ok(Decoded { image, orientation, exif, icc: decoder.icc_profile(), xmp, full_width, full_height })
+}
+
+/// Whether the whole photo can be read, before it is copied as it is. A file in a form this
+/// decoder does not know (CMYK, for example) passes; one that is cut off or broken does not.
+pub fn check(data: &[u8]) -> Result<(), Error> {
+    if crate::heif::sniff(data) {
+        return match crate::heif::decode(data, None) {
+            Ok(_) | Err(Error::Unsupported) => Ok(()),
+            Err(e) => Err(e),
+        };
+    }
+    let mut decoder = jpeg_decoder::Decoder::new(data);
+    let read = decoder.read_info().and_then(|_| decoder.scale(1, 1)).and_then(|_| decoder.decode());
+    match read {
+        Ok(_) | Err(jpeg_decoder::Error::Unsupported(_)) => Ok(()),
+        Err(_) => Err(Error::Unreadable),
+    }
 }
 
 /// Shrink (never enlarge) so the longer edge is at most `edge`, averaging the covered pixels.
@@ -277,6 +297,9 @@ pub fn with_metadata(webp: &[u8], width: u32, height: u32, exif: Option<&[u8]>, 
 /// Small upright JPEG for the photo list: the camera's embedded thumbnail when it has the same
 /// shape as the photo (some are letterboxed), otherwise a fast 1/8-scale decode.
 pub fn thumbnail(data: &[u8], edge: u32) -> Result<Vec<u8>, Error> {
+    if crate::heif::sniff(data) {
+        return encode_jpeg(&crate::heif::decode(data, Some(edge))?.image, 82, None, None, None);
+    }
     let header = exif::jpeg_header(data).ok_or(Error::Unreadable)?;
     let tiff = header.exif.clone().and_then(|r| data.get(r)).and_then(Tiff::new);
     let orientation = tiff.map_or(1, |t| t.orientation());

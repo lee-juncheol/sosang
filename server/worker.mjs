@@ -18,8 +18,10 @@ export function isAppOrigin(origin) {
 }
 
 // Update information for the desktop app's updater. The release step publishes the file as a
-// static asset; until there is one, 204 tells the updater there is no update.
-const APP_UPDATE_PATH = '/app/latest.json';
+// static asset; until there is one, 204 tells the updater there is no update. Apps up to 1.0.8
+// read the first path, which stays at 1.0.9; later apps read the second, so a version that needs
+// a newer macOS never reaches an app that cannot say so.
+const APP_UPDATE_PATHS = ['/app/latest.json', '/app/v2/latest.json'];
 
 const READ_ONLY = 'GET, HEAD';
 
@@ -45,11 +47,11 @@ function locale(request) {
   return new Response(request.method === 'HEAD' ? null : body, { headers });
 }
 
-async function appUpdate(request, env) {
+async function appUpdate(request, env, path) {
   const headers = { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' };
   if (request.method !== 'GET' && request.method !== 'HEAD') return methodNotAllowed(headers);
   // Ask the asset store for the file itself; query strings and caller headers are not passed on.
-  const asset = await env.ASSETS.fetch(new Request(new URL(APP_UPDATE_PATH, request.url), { method: request.method }));
+  const asset = await env.ASSETS.fetch(new Request(new URL(path, request.url), { method: request.method }));
   if (asset.status === 404) return new Response(null, { status: 204, headers });
   if (!asset.ok) return new Response(null, { status: 502, headers });
   return new Response(request.method === 'HEAD' ? null : asset.body, {
@@ -312,7 +314,7 @@ function productionFetch(request, env, ctx, pathname) {
   if (pathname === CONTACT_PATH) return contact(request, env, ctx);
   if (pathname === USAGE_PATH) return usage(request, env);
   if (pathname === DOWNLOAD_PATH) return download(request, env);
-  if (pathname === APP_UPDATE_PATH) return appUpdate(request, env);
+  if (APP_UPDATE_PATHS.includes(pathname)) return appUpdate(request, env, pathname);
   if (pathname === RECIPE_IMPORT_PATH) return recipeImport(request, env, ctx);
   return env.ASSETS.fetch(request);
 }

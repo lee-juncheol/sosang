@@ -33,6 +33,8 @@ for (const name of await fs.readdir(app)) if (name.endsWith('.html')) await fs.c
 await fs.cp(path.join(root, 'public/samples'), path.join(output, 'samples'), {
   recursive: true, filter: entry => !path.relative(path.join(root, 'public/samples'), entry).split(path.sep).join('/').startsWith('external'),
 });
+// Small LUTs behind the studio's photo cards.
+await fs.cp(path.join(root, 'public/look-thumbs'), path.join(output, 'look-thumbs'), { recursive: true });
 // What's-new videos shown in the first-visit layer.
 await fs.cp(path.join(root, 'public/whats-new'), path.join(output, 'whats-new'), { recursive: true });
 // The site reads the split index; catalog.json is the fallback. Only the sample list changes.
@@ -40,7 +42,7 @@ const samples = JSON.parse(await fs.readFile(path.join(root, 'public/catalog.jso
 for (const file of ['catalog.json', 'catalog/index.json']) {
   const published = JSON.parse(await fs.readFile(path.join(output, file), 'utf8'));
   published.samples = samples;
-  await fs.writeFile(path.join(output, file), JSON.stringify(published, null, file === 'catalog.json' ? 2 : 0) + (file === 'catalog.json' ? '\n' : ''));
+  await fs.writeFile(path.join(output, file), JSON.stringify(published) + (file === 'catalog.json' ? '\n' : ''));
 }
 await fs.rm(app, { recursive: true, force: true });
 

@@ -43,6 +43,14 @@ export function UpdateBanner({ t }: { t: Translate }) {
     : progress ? t("내려받는 중… {0} MB", [mb(progress.downloaded)])
     : t("업데이트를 준비하는 중…")
 
+  if (update.requiresOs) return <div className="update-banner" role="region" aria-label={t("앱 업데이트")}>
+    <p>
+      <b>{t("새 버전 {0}은 macOS {1} 이상에서 쓸 수 있어요.", [update.version, update.requiresOs])}</b>{' '}
+      <span>{t("시스템 설정 → 일반 → 소프트웨어 업데이트에서 macOS를 올린 뒤 설치해 주세요. 지금 버전은 그대로 쓸 수 있어요.")}</span>
+    </p>
+    <span className="update-banner-actions"><button type="button" onClick={() => setDismissed(true)}>{t("닫기")}</button></span>
+  </div>
+
   return <div className="update-banner" role="region" aria-label={t("앱 업데이트")}>
     <p>
       <b>{t("새 버전 {0}이 나왔습니다.", [update.version])}</b>{' '}
@@ -62,16 +70,17 @@ export function UpdateBanner({ t }: { t: Translate }) {
 export function UpdateCheck({ t, onFound }: { t: Translate; onFound: () => void }) {
   const [state, setState] = useState<'idle' | 'checking' | 'latest' | 'found' | 'error'>('idle')
   const [version, setVersion] = useState('')
+  const [needs, setNeeds] = useState<string | null>(null)
   async function check() {
     setState('checking')
     try {
       const update = await appCheckUpdate()
-      if (update) { setVersion(update.version); setState('found'); window.dispatchEvent(new CustomEvent(FOUND_EVENT, { detail: update })); onFound() }
+      if (update) { setVersion(update.version); setNeeds(update.requiresOs); setState('found'); window.dispatchEvent(new CustomEvent(FOUND_EVENT, { detail: update })); onFound() }
       else { setVersion(await installedAppVersion()); setState('latest') }
     } catch { setState('error') }
   }
   const status = state === 'latest' ? t("최신 버전이에요 ({0}).", [version])
-    : state === 'found' ? t("새 버전 {0}이 있어요. 화면 위 알림에서 설치하세요.", [version])
+    : state === 'found' ? (needs ? t("새 버전 {0}은 macOS {1} 이상에서 쓸 수 있어요.", [version, needs]) : t("새 버전 {0}이 있어요. 화면 위 알림에서 설치하세요.", [version]))
     : state === 'error' ? t("업데이트 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.") : ''
   return <div className="update-check">
     <button type="button" disabled={state === 'checking'} onClick={() => void check()}>{state === 'checking' ? t("확인 중…") : t("업데이트 확인")}</button>

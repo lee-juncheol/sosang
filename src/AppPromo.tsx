@@ -13,13 +13,9 @@ const DOWNLOADS = {
   windows: 'https://github.com/lee-juncheol/sosang/releases/download/app/sosang-windows-x64-setup.exe',
 }
 type Guide = 'lut-manager' | 'photo-sending'
-export const APP_PROMO_STORAGE_KEY = 'sosang-app-promo-seen'
 /** Other screens (easy mode) open the app layer with window.dispatchEvent(new Event(OPEN_APP_PROMO)). */
 export const OPEN_APP_PROMO = 'sosang:open-app-promo'
 
-// Storage errors (privacy modes) count as seen, so the layer never opens on every visit.
-function promoSeen() { try { return window.localStorage.getItem(APP_PROMO_STORAGE_KEY) === '1' } catch { return true } }
-function rememberPromo() { try { window.localStorage.setItem(APP_PROMO_STORAGE_KEY, '1') } catch { /* See promoSeen. */ } }
 
 function visitorOs(): 'mac' | 'windows' | null {
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
@@ -28,7 +24,7 @@ function visitorOs(): 'mac' | 'windows' | null {
 }
 
 /** Website-only topbar button and layer that introduces the desktop app, with its how-to videos and download links. */
-export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: boolean; t: Translate }) {
+export function AppPromoButton({ locale, t }: { locale: Locale; t: Translate }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const titleId = useId()
@@ -37,19 +33,7 @@ export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: bo
   const [version, setVersion] = useState('')
   const os = visitorOs()
 
-  function show() { if (!dialog.current || dialog.current.open) return; dialog.current.showModal(); setOpen(true); rememberPromo() }
-  // First visit on a computer: open once by itself. If another layer (the one-time "what's new") is
-  // already open, wait until it closes so the two never stack. Phones skip it: the app is desktop only.
-  useEffect(() => {
-    if (!ready || promoSeen() || window.matchMedia('(max-width: 650px)').matches) return
-    let waiting: HTMLDialogElement | null = null
-    const timer = window.setTimeout(() => {
-      waiting = document.querySelector<HTMLDialogElement>('dialog[open]')
-      if (waiting) waiting.addEventListener('close', show, { once: true })
-      else show()
-    }, 800)
-    return () => { window.clearTimeout(timer); waiting?.removeEventListener('close', show) }
-  }, [ready])
+  function show() { if (!dialog.current || dialog.current.open) return; dialog.current.showModal(); setOpen(true) }
   useEffect(() => {
     const onOpen = () => show()
     window.addEventListener(OPEN_APP_PROMO, onOpen)
@@ -74,7 +58,7 @@ export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: bo
 
   const features: [string, string][] = [
     [t("카메라에 LUT 바로 넣기"), t("USB로 연결한 LUMIX 카메라에 SD 카드 없이 .cube LUT를 넣어요. 여러 개를 한 번에 넣고 지울 수 있어요.")],
-    [t("스튜디오에서 바로 등록"), t("이 사이트와 같은 스튜디오가 앱 안에 있어요. 고른 필름 룩을 내려받지 않고 ‘카메라에 바로 등록’으로 넣어요.")],
+    [t("스튜디오에서 바로 넣기"), t("이 사이트와 같은 스튜디오가 앱 안에 있어요. 고른 색을 파일로 받지 않고 바로 카메라에 넣어요.")],
     [t("순서 바꾸기와 백업"), t("카메라 메뉴의 LUT 순서를 바꾸고, 쓰기 전마다 백업해 두었다가 언제든 되돌려요.")],
     [t("사진 보내기"), t("SD 카드의 사진을 키보드로 빠르게 골라 수평을 맞추고, 원하는 폴더로 JPG·WebP로 보내요.")],
     [t("자동 업데이트"), t("새 버전이 나오면 앱이 알려 주고 스스로 업데이트해요.")],
@@ -84,7 +68,7 @@ export function AppPromoButton({ locale, ready, t }: { locale: Locale; ready: bo
     'photo-sending': { tab: t("사진 보내기"), label: t("원본 폴더에서 사진을 골라 대기열에 넣고, 수평을 맞춰 전송 폴더로 보내는 과정을 보여 주는 영상") },
   }
   const downloads = [
-    { id: 'mac' as const, name: 'macOS', detail: t("Apple Silicon (M1 이후) · DMG") },
+    { id: 'mac' as const, name: 'macOS', detail: t("Apple Silicon (M1 이후) · macOS 13.3 이상 · DMG") },
     { id: 'windows' as const, name: 'Windows', detail: t("64비트 · 설치 파일") },
   ].sort((a, b) => (b.id === os ? 1 : 0) - (a.id === os ? 1 : 0))
 

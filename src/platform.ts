@@ -237,7 +237,8 @@ export function cameraRestoreBackup(id: string, onProgress?: (step: CameraProgre
 }
 
 // App updates (app only). Shapes match src-tauri/src/update.rs.
-export type AppUpdate = { version: string; currentVersion: string; notes: string | null }
+/** `requiresOs`: this Mac's macOS is too old for it; the version it needs. */
+export type AppUpdate = { version: string; currentVersion: string; notes: string | null; requiresOs: string | null }
 export type AppUpdateProgress = { downloaded: number; total: number | null }
 /** Newer version announced by the update server, or null when up to date. */
 /** Version of the installed desktop app (Tauri). */
@@ -313,14 +314,49 @@ export async function courierPreview(path: string, edge: number): Promise<Courie
   return { ...header, jpeg: new Blob([bytes.subarray(4 + length)], { type: 'image/jpeg' }) }
 }
 /** Send one photo; returns the saved path. `webp` = WebP quality, null keeps JPG. */
-export const courierExport = (source: string, destination: string, level: number, webp: number | null) => courierCall<string>('courier_export', { source, destination, level, webp })
+export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, webp: number | null, heifToJpeg: boolean) => courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg })
 
-/** Same value as `level_zoom` in crates/photo-courier: the enlargement that hides the corners a
- *  level rotation would expose. */
-export function levelZoom(width: number, height: number, degrees: number): number {
-  const angle = Math.max(-15, Math.min(15, degrees)) * Math.PI / 180
-  return Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)) * Math.max(width / height, height / width)
+// RAW developing (app only). Shapes match src-tauri/src/courier.rs.
+export type RawPreview = { width: number; height: number; fullWidth: number; fullHeight: number; info: CourierInfo; lens: boolean; data: Uint16Array
+  /** The small copy the saved photo takes its glow, clarity and brightness from. */
+  small: { data: Uint16Array; width: number; height: number } }
+export const rawList = (folder: string, recursive: boolean) => courierCall<CourierPhoto[]>('raw_list', { folder, recursive })
+/** Settings files next to the photos; `path` is null when the photo has another name now. */
+export type RawFoundEdit = { file: string; path: string | null; id: string; saved: number; newer: boolean; edit: unknown }
+export type RawSaveEdit = { path: string; id: string | null; saved: number; edit: unknown; replaces: string | null }
+export const rawFindEdits = (folder: string) => courierCall<RawFoundEdit[]>('raw_find_edits', { folder })
+/** Pairs of path and identity; the identity is empty for a photo that is none of `known`. */
+export const rawIdentify = (paths: string[], known: string[]) => courierCall<[string, string][]>('raw_identify', { paths, known })
+/** `edit` null removes the file. On a memory card nothing is written. */
+export const rawSaveEdits = (items: RawSaveEdit[]) => courierCall<{ path: string; id: string | null; state: 'written' | 'card' | 'failed' }[]>('raw_save_edits', { items })
+export async function rawThumbnail(path: string): Promise<Blob> {
+  return new Blob([await courierCall<ArrayBuffer>('raw_thumbnail', { path })], { type: 'image/jpeg' })
 }
+/** Upright scene-linear V-Gamut pixels, three 16-bit values each. */
+export async function rawPreview(path: string, edge: number, lens = true, denoise = 0): Promise<RawPreview> {
+  const bytes = new Uint8Array(await courierCall<ArrayBuffer>('raw_preview', { path, edge, lens, denoise }))
+  const length = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Omit<RawPreview, 'data' | 'small'> & { smallWidth: number; smallHeight: number }
+  const { smallWidth, smallHeight, ...rest } = header, from = 4 + length, middle = from + rest.width * rest.height * 6
+  return { ...rest, data: new Uint16Array(bytes.slice(from, middle).buffer), small: { data: new Uint16Array(bytes.slice(middle).buffer), width: smallWidth, height: smallHeight } }
+}
+/** Fill the screen with the window and back; the Mac keeps it on the same space. The change takes
+ *  the keyboard from the page there, so the page asks for it back. */
+export async function windowFullscreen(on: boolean): Promise<void> {
+  const [{ getCurrentWindow }, { getCurrentWebview }] = await Promise.all([import('@tauri-apps/api/window'), import('@tauri-apps/api/webview')])
+  await getCurrentWindow().setSimpleFullscreen(on)
+  await getCurrentWebview().setFocus()
+}
+/** Show a saved file in Finder or Explorer. */
+export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { path })
+/** AI noise reduction: whether this build has it and whether the model is downloaded. */
+export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
+export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
+/** Develop at full size and save a JPG or WebP; returns the saved path. */
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; effects: Record<string, number> }
+export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output, caption: caption && Array.from(caption) })
+
+export { levelZoom } from './level.ts'
 
 // Contact form. Shapes match server/worker.mjs (`/api/contact`).
 export type ContactContext = { source: 'app' | 'web'; version?: string; os?: string; camera?: string; firmware?: string; locale?: string }

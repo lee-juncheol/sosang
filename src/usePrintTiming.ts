@@ -69,16 +69,16 @@ export function usePrintTiming(catalog: Catalog | null, base: Combination | unde
     const timer = window.setTimeout(() => {
       Promise.all([loadPack(base!.id, entry.asset), loadAdapter(adapterAsset)])
         .then(([pack, adapter]) => { if (live) setState({ key, preview: { key, cube: bakeTimingCube(pack, total.m, total.y, adapter, controls) } }) })
-        .catch(e => { if (live) setState({ key, error: e instanceof Error ? e.message : '인화 필터 데이터를 불러오지 못했습니다.' }) })
+        .catch(e => { if (live) setState({ key, error: e instanceof Error ? e.message : '인화 필터를 불러오지 못했어요.' }) })
     }, 40)
     return () => { live = false; window.clearTimeout(timer) }
   }, [key])
 
   async function bake(format: 'std' | 'vlog', cameraId: string) {
-    if (!active || !entry || !catalog?.cameraAdapters) throw new Error('인화 필터 조정값이 없습니다.')
+    if (!active || !entry || !catalog?.cameraAdapters) throw new Error('인화 필터 값이 없어요.')
     const pack = await loadPack(base!.id, entry.asset)
     const model = catalog.cameraAdapters.models.find(item => item.id === cameraId)
-    if (format === 'std' && !model) throw new Error('이 카메라용 STD 변환이 없습니다.')
+    if (format === 'std' && !model) throw new Error('이 카메라용 STD 변환이 없어요.')
     const cube = bakeTimingCube(pack, total.m, total.y, format === 'std' ? await loadAdapter(model!.asset) : undefined, controls)
     const label = `M ${total.m.toFixed(1)} Y ${total.y.toFixed(1)} CC, print exposure ${controls.exposure >= 0 ? '+' : ''}${controls.exposure.toFixed(1)} stop, fade ${controls.fade}%`
     return serializeCube(cube, format === 'std' ? 'STD' : 'VLOG', `${format === 'std' ? `${cameraId} Standard` : 'V-Log'} - ${base!.id} - print filter ${label}`,

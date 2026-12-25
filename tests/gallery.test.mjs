@@ -16,7 +16,7 @@ async function current() {
 
 test('published gallery derivatives and replacement Standard samples retain their exact provenance', async () => {
   const result = await verifyGallery(root);
-  assert.deepEqual(result, { photos: 108, standardSamples: 21, films: 5, recommendedPhotos: 270, recommendedCombinations: 14, verifiedImages: 831 });
+  assert.deepEqual(result, { photos: 108, standardSamples: 25, films: 5, recommendedPhotos: 270, recommendedCombinations: 14, verifiedImages: 807 });
 });
 
 test('recommended gallery contains the selected 270 original WebPs and resolves the exact captured combination, including FC', async () => {
@@ -85,9 +85,14 @@ test('a LUT-on photograph cannot enter the Standard preview inputs', async () =>
 
 test('freely licensed Standard samples keep their licence, source page and camera', async () => {
   const { gallery, catalog } = await current();
-  const free = catalog.samples.filter(sample => sample.id.startsWith('free_'));
-  assert.equal(free.length, 16);
-  assert(free.every(sample => sample.source && sample.license && sample.credit), 'Free samples need attribution');
+  // The site now shows only the maker's own photographs; the rules stay for any licensed photo added later.
+  assert.equal(catalog.samples.filter(sample => sample.id.startsWith('free_')).length, 0);
+  const own = catalog.samples.find(sample => sample.inputKind === 'camera-std');
+  const free = { ...structuredClone(own), id: 'free_koi_leaves', source: 'https://commons.wikimedia.org/wiki/File:Koi.jpg', sourceFilename: 'Koi.jpg', sourceKind: 'camera-jpeg',
+    license: 'CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), by Someone', credit: 'Someone · CC BY-SA 4.0', creditEn: 'Someone · CC BY-SA 4.0', cameraId: 'S5II' };
+  free.cameraMetadata.Model = 'DC-S5M2'; free.cameraMetadata.Software = 'Ver.1.0';
+  const withFree = { ...catalog, samples: [free, ...catalog.samples] };
+  assert.doesNotThrow(() => assertPhotoContract(gallery, withFree));
   for (const mutate of [
     sample => { sample.source = null; },
     sample => { sample.source = 'http://commons.wikimedia.org/wiki/File:x.jpg'; },
@@ -99,7 +104,7 @@ test('freely licensed Standard samples keep their licence, source page and camer
     sample => { sample.cameraMetadata.LUT1Opacity = 100; },
     sample => { sample.sourceKind = 'edited'; },
   ]) {
-    const changed = structuredClone(catalog);
+    const changed = structuredClone(withFree);
     mutate(changed.samples.find(sample => sample.id === 'free_koi_leaves'));
     assert.throws(() => assertPhotoContract(gallery, changed));
   }

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "sosang",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "identifier": "dev.filmlab.sosang",
   "build": {
     "frontendDist": "../dist-app",
@@ -39,7 +39,8 @@
     "targets": ["app", "dmg", "nsis"],
     "createUpdaterArtifacts": true,
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.3"
     },
     "category": "Photography",
     "copyright": "GPL-3.0-only",
@@ -54,7 +55,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEyMzExRDU0ODA2QjlFRjIKUldUeW5tdUFWQjB4b3VFT0J2dUdKOEUyc3dnNm4vcTNua0tSOGlqVW5KVXltemZUaWtlM284aHEK",
-      "endpoints": ["https://sosang.film-lab-jc.workers.dev/app/latest.json"],
+      "endpoints": ["https://sosang.film-lab-jc.workers.dev/app/v2/latest.json"],
       "requireSignedVersion": true
     }
   }

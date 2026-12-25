@@ -19,6 +19,32 @@ pub struct UpdateInfo {
     version: String,
     current_version: String,
     notes: Option<String>,
+    /// Set when this Mac's macOS is too old to install it: the version it needs.
+    requires_os: Option<String>,
+}
+
+/// Versions after 1.0.9 need this macOS (they link a runtime built for it).
+#[cfg(desktop)]
+const MINIMUM_MACOS: (u32, u32) = (13, 3);
+
+/// Whether `version` ("13.2.1") is below `MINIMUM_MACOS`. Unreadable versions are not blocked.
+#[cfg(desktop)]
+fn too_old(version: &str) -> bool {
+    let mut parts = version.trim().split('.').map(|p| p.parse::<u32>());
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), minor) => (major, minor.and_then(Result::ok).unwrap_or(0)) < MINIMUM_MACOS,
+        _ => false,
+    }
+}
+
+/// The macOS version this Mac needs for newer versions, when it is older than that.
+#[cfg(desktop)]
+fn missing_macos() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().ok()?;
+    too_old(&String::from_utf8_lossy(&out.stdout)).then(|| format!("{}.{}", MINIMUM_MACOS.0, MINIMUM_MACOS.1))
 }
 
 #[cfg(desktop)]
@@ -39,7 +65,7 @@ fn update_error(e: tauri_plugin_updater::Error) -> CommandError {
 #[tauri::command]
 pub async fn app_check_update(app: AppHandle) -> Result<Option<UpdateInfo>, CommandError> {
     let update = app.updater().map_err(update_error)?.check().await.map_err(update_error)?;
-    Ok(update.map(|u| UpdateInfo { version: u.version, current_version: u.current_version, notes: u.body }))
+    Ok(update.map(|u| UpdateInfo { version: u.version, current_version: u.current_version, notes: u.body, requires_os: missing_macos() }))
 }
 
 /// Download, verify and install the newer version, then restart. Refused while a camera
@@ -48,6 +74,10 @@ pub async fn app_check_update(app: AppHandle) -> Result<Option<UpdateInfo>, Comm
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn app_install_update(app: AppHandle) -> Result<(), CommandError> {
+    // An install here would leave an app that cannot open.
+    if let Some(needed) = missing_macos() {
+        return Err(CommandError::new("update_needs_macos", needed));
+    }
     let lock = app.state::<CameraLock>();
     let _camera = lock.try_lock()?;
     let update = app
@@ -81,4 +111,19 @@ pub async fn app_check_update(_app: AppHandle) -> Result<Option<UpdateInfo>, Com
 #[tauri::command]
 pub async fn app_install_update(_app: AppHandle) -> Result<(), CommandError> {
     Err(CommandError::new("no_update", "updates come from the app store on mobile"))
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::too_old;
+
+    #[test]
+    fn newer_versions_need_macos_13_3() {
+        for old in ["11.7", "12.7.6", "13", "13.2.1\n"] {
+            assert!(too_old(old), "{old}");
+        }
+        for new in ["13.3", "13.3.1", "14.0", "26.6.2", "", "unknown"] {
+            assert!(!too_old(new), "{new}");
+        }
+    }
 }

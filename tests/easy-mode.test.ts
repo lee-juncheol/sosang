@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { EASY_GROUPS, RECIPE_COVER } from '../src/easyCuration.ts'
 import { easyCameraId, easyFilename } from '../src/easyNames.ts'
 import type { Catalog } from '../src/types.ts'
 
 const catalog = JSON.parse(readFileSync(new URL('../public/catalog.json', import.meta.url), 'utf8')) as Catalog
-const stocks = new Map([...catalog.films, ...[catalog.suppliedFuji, catalog.nikonRecipes, catalog.sonyLooks, catalog.ricohLooks, catalog.leicaLooks].flatMap(g => g?.looks || []).map(l => l.stock)].map(s => [s.id, s]))
+const stocks = new Map([...catalog.films, ...[catalog.suppliedFuji, catalog.nikonRecipes, catalog.sonyLooks, catalog.ricohLooks, catalog.leicaLooks, catalog.sosangLooks].flatMap(g => g?.looks || []).map(l => l.stock)].map(s => [s.id, s]))
 
 test('every easy-mode look exists in the catalog and has a preview', () => {
   for (const group of EASY_GROUPS) {
@@ -36,6 +37,13 @@ test('easy-mode file names are ASCII letters or digits and never clash', () => {
   assert.equal(easyFilename({ name: 'Classic Chrome', type: 'supplied', brand: 'Fujifilm' }, 'std'), 'ClassicChrome.cube')
   assert.equal(easyFilename({ name: 'Vivid', type: 'supplied', brand: 'Leica' }, 'std'), 'LeicaVivid.cube')
   assert.equal(easyFilename({ name: 'Kodak Portra 400', type: 'negative', brand: 'Kodak' }, 'vlog'), 'Portra400VLOG.cube')
+})
+
+test('the seven sosang looks keep their own file names and are listed first', () => {
+  assert.deepEqual(catalog.sosangLooks!.looks.map(l => easyFilename(l.stock, 'std')), ['PeachSoda', 'PinkLemonade', 'WhiteShirt', 'DawnPool', 'ButterToast', 'FourPM', 'MilkTea', 'Wedding', 'WeddingBlue'].map(n => `${n}.cube`))
+  assert.equal(EASY_GROUPS[0].kind, 'own')
+  assert.deepEqual(EASY_GROUPS[0].looks.map(l => [l.id, l.name]), catalog.sosangLooks!.looks.map(l => [l.stock.id, l.stock.label]))
+  for (const { std } of catalog.sosangLooks!.looks) assert.equal(createHash('sha256').update(readFileSync(new URL(`../public${std.path}`, import.meta.url))).digest('hex'), std.sha256)
 })
 
 test('easy mode maps the model a camera reports to its catalog camera', () => {

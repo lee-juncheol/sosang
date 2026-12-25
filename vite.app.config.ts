@@ -6,7 +6,8 @@ import { defineConfig, type Plugin } from 'vite'
 
 const BUNDLED_PUBLIC = ['favicon.svg', 'fonts']
 /** Data server for the packaged app. The dev server serves public/ itself, so it uses same-origin paths. */
-const SERVER = 'https://sosang.film-lab-jc.workers.dev'
+// SOSANG_SERVER points a local check build at another server (scripts/release-app.mjs refuses it).
+const SERVER = process.env.SOSANG_SERVER || 'https://sosang.film-lab-jc.workers.dev'
 
 function bundledPublic(): Plugin {
   const files = (path: string): string[] => {

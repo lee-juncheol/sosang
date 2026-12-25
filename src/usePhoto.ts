@@ -28,7 +28,7 @@ export async function decodeOriented(source: Blob): Promise<ImageBitmap> {
 }
 
 function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('미리보기 이미지를 만들지 못했습니다.')), 'image/png'))
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('미리보기를 만들지 못했어요.')), 'image/png'))
 }
 
 export function usePhotoUpload(onSelected: () => void) {
@@ -49,19 +49,19 @@ export function usePhotoUpload(onSelected: () => void) {
     setError(''); setLoading(true)
     let bitmap: ImageBitmap | undefined
     try {
-      if (!/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) throw new Error('JPG, PNG, WebP 사진을 선택해 주세요. HEIC·RAW는 JPG로 변환한 뒤 사용할 수 있습니다.')
-      if (file.size > MAX_BYTES) throw new Error('사진 한 장은 30 MB까지 선택할 수 있습니다.')
-      if (!file.size) throw new Error('비어 있는 파일입니다. 다른 사진을 선택해 주세요.')
+      if (!/\.(jpe?g|png|webp)$/i.test(file.name) || (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) throw new Error('JPG, PNG, WebP 사진을 골라 주세요. HEIC·RAW는 JPG로 바꾸면 열 수 있어요.')
+      if (file.size > MAX_BYTES) throw new Error('30MB 이하 사진을 골라 주세요.')
+      if (!file.size) throw new Error('빈 파일이에요. 다른 사진을 골라 주세요.')
       try { bitmap = await decodeOriented(file) }
-      catch { throw new Error('사진을 읽지 못했습니다. 손상되지 않은 JPG, PNG, WebP 파일을 선택해 주세요.') }
+      catch { throw new Error('사진을 열지 못했어요. 다른 JPG, PNG, WebP 사진을 골라 주세요.') }
       if (request !== sequence.current) return
-      if (bitmap.width * bitmap.height > 80_000_000) throw new Error('8,000만 화소 이하의 사진을 선택해 주세요.')
+      if (bitmap.width * bitmap.height > 80_000_000) throw new Error('8,000만 화소 이하 사진을 골라 주세요.')
       const originalWidth = bitmap.width, originalHeight = bitmap.height
       const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale))
       const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true })
-      if (!context) throw new Error('이 브라우저에서 사진 미리보기를 지원하지 않습니다.')
+      if (!context) throw new Error('최신 브라우저에서 다시 열어 주세요.')
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
       const blob = bitmapFile(pixels, canvas.width, canvas.height) ?? await canvasBlob(canvas)
@@ -70,7 +70,7 @@ export function usePhotoUpload(onSelected: () => void) {
       URL.revokeObjectURL(liveUrl.current); liveUrl.current = path
       setPhoto({ sample: { id: `upload-${request}`, name: file.name, category: '내 사진 · STD 미리보기', credit: '내 기기에서 처리한 사진 · 서버 전송 없음', source: null, path, width: canvas.width, height: canvas.height, inputKind: 'uploaded-srgb', previewLut: 'std' }, pixels, originalWidth, originalHeight })
       onSelected()
-    } catch (e) { if (request === sequence.current) setError(e instanceof Error ? e.message : '사진을 불러오지 못했습니다.') }
+    } catch (e) { if (request === sequence.current) setError(e instanceof Error ? e.message : '사진을 불러오지 못했어요.') }
     finally { bitmap?.close(); if (request === sequence.current) setLoading(false) }
   }
   return { photo, loading, error, upload, clear }
@@ -97,21 +97,21 @@ export function useSamplePhoto(sample: Sample | null) {
       let bitmap: ImageBitmap | undefined
       try {
         const response = await fetch(serverUrl(sample.path), { signal: controller.signal })
-        if (!response.ok) throw new Error(`샘플 사진을 불러오지 못했습니다 (${response.status}).`)
+        if (!response.ok) throw new Error(`샘플 사진을 불러오지 못했어요 (${response.status}).`)
         const blob = await response.blob()
-        if (!blob.size || blob.size > MAX_BYTES) throw new Error('샘플 이미지의 크기를 확인해 주세요.')
+        if (!blob.size || blob.size > MAX_BYTES) throw new Error('샘플 사진을 불러오지 못했어요. 새로고침해 주세요.')
         bitmap = await decodeOriented(blob)
         if (!active) return
-        if (bitmap.width !== sample.width || bitmap.height !== sample.height || bitmap.width * bitmap.height > 80_000_000) throw new Error('샘플 이미지의 해상도가 카탈로그와 다릅니다.')
+        if (bitmap.width !== sample.width || bitmap.height !== sample.height || bitmap.width * bitmap.height > 80_000_000) throw new Error('샘플 사진을 불러오지 못했어요. 새로고침해 주세요.')
         const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height
         const context = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true })
-        if (!context) throw new Error('이 브라우저에서 사진 미리보기를 지원하지 않습니다.')
+        if (!context) throw new Error('최신 브라우저에서 다시 열어 주세요.')
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
         const photo: Photo = { sample, pixels: context.getImageData(0, 0, canvas.width, canvas.height).data, originalWidth: bitmap.width, originalHeight: bitmap.height }
         cache.current.set(sampleKey, photo)
         while (cache.current.size > 3 || [...cache.current.values()].reduce((sum, item) => sum + item.pixels.byteLength, 0) > 32 * 1024 * 1024) cache.current.delete(cache.current.keys().next().value!)
         setState({ key, photo })
-      } catch (e) { if (active) setState({ key, error: e instanceof Error ? e.message : '샘플 사진을 읽지 못했습니다.' }) }
+      } catch (e) { if (active) setState({ key, error: e instanceof Error ? e.message : '샘플 사진을 불러오지 못했어요. 새로고침해 주세요.' }) }
       finally { bitmap?.close() }
     })()
     return () => { active = false; controller.abort() }
@@ -139,16 +139,16 @@ export function usePhotoLook(photo: Photo | null, asset: LookSource | undefined)
         if (reply.blob) { show(reply.blob); return }
         // A photo with transparency: encoded here as PNG.
         try {
-          if (!reply.pixels) throw new Error('LUT 처리 결과를 읽지 못했습니다.')
+          if (!reply.pixels) throw new Error('미리보기를 만들지 못했어요. 다시 시도해 주세요.')
           const canvas = document.createElement('canvas'); canvas.width = photo.sample.width; canvas.height = photo.sample.height
           const context = canvas.getContext('2d', { colorSpace: 'srgb' })
-          if (!context) throw new Error('미리보기를 만들지 못했습니다.')
+          if (!context) throw new Error('미리보기를 만들지 못했어요.')
           context.putImageData(new ImageData(reply.pixels, canvas.width, canvas.height), 0, 0)
           const blob = await canvasBlob(canvas)
           if (active) show(blob)
-        } catch (e) { fail(e instanceof Error ? e.message : '미리보기를 만들지 못했습니다.') }
-      }, () => fail('LUT 처리 중 문제가 생겼습니다. 다시 시도해 주세요.'))
-    } catch { fail('이 브라우저에서 LUT 처리를 시작하지 못했습니다.') }
+        } catch (e) { fail(e instanceof Error ? e.message : '미리보기를 만들지 못했어요.') }
+      }, () => fail('미리보기를 만들지 못했어요. 다시 시도해 주세요.'))
+    } catch { fail('최신 브라우저에서 다시 열어 주세요.') }
     return () => { active = false; drop?.(); URL.revokeObjectURL(resultUrl) }
   }, [photo, asset, request])
   return { path: key && state.request === request ? state.path : undefined, error: key && state.request === request ? state.error : undefined, retry: () => setAttempt(n => n + 1) }

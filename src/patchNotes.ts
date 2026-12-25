@@ -11,6 +11,21 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-25', date: '2026-12-25', app: '1.1.0', items: {
+    ko: ['앱의 [사진 보내기]에 [RAW 현상]이 생겼어요. 파나소닉 RAW를 열어 스튜디오의 모든 LUT를 입히고, 노출·색·톤 커브·할레이션·그레인까지 조절해 JPG나 WebP로 저장해요.',
+      'RAW 보정은 사진 옆의 작은 파일에도 저장돼서 폴더를 옮겨도 따라가요. 자주 쓰는 설정은 [내 프리셋]으로 저장할 수 있어요.',
+      '맥 앱에서는 RAW에 AI 노이즈 제거를 쓸 수 있어요.',
+      '앱의 [사진 보내기]에서 HEIF 사진을 열고, 노출·대비·온도·색조 등을 조절해서 보낼 수 있어요.',
+      '[sosang 색감]이 생겼어요. 웨딩, 복숭아 소다처럼 밝고 부드러운 색감 9가지예요.',
+      '예제 사진을 새로 바꾸고, 스튜디오의 색 목록을 사진으로 보면서 고를 수 있게 했어요.',
+      '후지 레시피에 컬러 크롬 FX 블루가 생겼어요.'],
+    en: ['The app has a new [RAW] tab in [Send photos]. Open Panasonic RAW files, apply any studio LUT, adjust exposure, colour, tone curve, halation and grain, then save as JPG or WebP.',
+      'RAW edits are also saved in a small file next to each photo, so they move with the folder. Keep settings you like in [My presets].',
+      'The Mac app can remove noise from RAW photos with AI.',
+      '[Send photos] in the app opens HEIF photos and can adjust exposure, contrast, temperature, tint and more before sending.',
+      'New [sosang looks]: nine bright, soft looks such as Wedding and Peach Soda.',
+      'New sample photos, and the studio list now shows each look on a photo.',
+      'Fuji recipes now have Color Chrome FX Blue.'] } },
   { id: '2026-12-22-1.0.8', date: '2026-12-22', app: '1.0.8', items: {
     ko: ['PC 첫 화면에서 [스튜디오 열기]를 왼쪽 아래로 옮겼어요. 스크롤하지 않아도 바로 보여요.'],
     en: ['On a computer, [Open the studio] on the first screen now sits at the bottom left, so you see it without scrolling.'] } },

@@ -41,20 +41,20 @@ const luminance = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g +
 export function parseTimingPack(buffer: ArrayBuffer, expectedId?: string): TimingPack {
   const bytes = new Uint8Array(buffer)
   const magic = new TextDecoder().decode(bytes.subarray(0, MAGIC.length))
-  if (magic !== MAGIC) throw new Error('인화 필터 데이터 형식을 읽지 못했습니다.')
+  if (magic !== MAGIC) throw new Error('인화 필터를 읽지 못했어요.')
   const view = new DataView(buffer)
   const length = view.getUint32(MAGIC.length, true)
   const start = MAGIC.length + 4
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(start, start + length)))
   const size: number = header.resolution
   const gridCC: number[] = header.gridCC
-  if (header.method !== PRINT_TIMING_METHOD || size !== 33 || gridCC?.length !== 3 || gridCC[1] !== 0 || gridCC[0] !== -gridCC[2]) throw new Error('지원하지 않는 인화 필터 데이터입니다.')
+  if (header.method !== PRINT_TIMING_METHOD || size !== 33 || gridCC?.length !== 3 || gridCC[1] !== 0 || gridCC[0] !== -gridCC[2]) throw new Error('이 인화 필터는 쓸 수 없어요.')
   const wire = header.wire
-  if (!wire || !Number.isFinite(wire.min) || !Number.isFinite(wire.max) || wire.max <= wire.min) throw new Error('지원하지 않는 인화 필터 데이터입니다.')
-  if (expectedId && header.id !== expectedId) throw new Error('다른 조합의 인화 필터 데이터입니다.')
+  if (!wire || !Number.isFinite(wire.min) || !Number.isFinite(wire.max) || wire.max <= wire.min) throw new Error('이 인화 필터는 쓸 수 없어요.')
+  if (expectedId && header.id !== expectedId) throw new Error('다른 조합의 인화 필터예요.')
   const count = size ** 3 * 3
   const offset = start + length
-  if (buffer.byteLength !== offset + 10 * count * 2) throw new Error('인화 필터 데이터가 손상되었습니다.')
+  if (buffer.byteLength !== offset + 10 * count * 2) throw new Error('인화 필터 파일이 손상됐어요.')
   // The body may not be 2-byte aligned after the JSON header; copy once.
   const raw = new Uint16Array(buffer.slice(offset))
   const table = (index: number) => {
@@ -75,10 +75,10 @@ export function parseAdapterCube(text: string): Cube {
     const [tag, ...parts] = line.split(/\s+/)
     if (tag === 'LUT_3D_SIZE') { size = Number(parts[0]); continue }
     const row = [tag, ...parts].map(Number)
-    if (row.length !== 3 || row.some(n => !Number.isFinite(n))) throw new Error('카메라 변환 LUT를 읽지 못했습니다.')
+    if (row.length !== 3 || row.some(n => !Number.isFinite(n))) throw new Error('카메라 변환 LUT를 읽지 못했어요.')
     values.push(...row)
   }
-  if (size < 2 || values.length !== size ** 3 * 3) throw new Error('카메라 변환 LUT 크기가 올바르지 않습니다.')
+  if (size < 2 || values.length !== size ** 3 * 3) throw new Error('카메라 변환 LUT의 크기가 맞지 않아요.')
   return { size, table: new Float64Array(values) }
 }
 
@@ -93,7 +93,7 @@ function lagrange(t: number): [number, number, number] {
 
 /** Nine weights, index m * 3 + y, for shifts inside the baked range. */
 export function shiftWeights(m: number, y: number, span: number): number[] {
-  if (Math.abs(m) > span || Math.abs(y) > span) throw new Error('인화 필터 조정 범위를 벗어났습니다.')
+  if (Math.abs(m) > span || Math.abs(y) > span) throw new Error('인화 필터 범위를 벗어났어요.')
   const wm = lagrange(m / span), wy = lagrange(y / span)
   return wm.flatMap(a => wy.map(b => a * b))
 }

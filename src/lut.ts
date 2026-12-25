@@ -13,18 +13,18 @@ export function parseStdCube(text: string): Cube {
     else if (tag === 'DOMAIN_MAX') max = parts.map(Number).join(',')
     else {
       const row = [tag, ...parts].map(Number)
-      if (row.length !== 3 || row.some(n => !Number.isFinite(n) || n < 0 || n > 1)) throw new Error('잘못된 LUT 데이터입니다.')
+      if (row.length !== 3 || row.some(n => !Number.isFinite(n) || n < 0 || n > 1)) throw new Error('LUT를 읽지 못했어요.')
       values.push(...row)
     }
   }
-  if (style !== 'STD' || size !== 33 || min !== '0,0,0' || max !== '1,1,1' || values.length !== size ** 3 * 3) throw new Error('지원하지 않는 STD LUT입니다.')
+  if (style !== 'STD' || size !== 33 || min !== '0,0,0' || max !== '1,1,1' || values.length !== size ** 3 * 3) throw new Error('이 STD LUT는 쓸 수 없어요.')
   return { size, table: new Float64Array(values) }
 }
 
 // .cube rows run R fastest: table[B, G, R, channel]. Six tetrahedra
 // share 000 → 111. No additional gamma, exposure, or V-Log conversion.
 export function applyStdLut(pixels: Uint8ClampedArray, cube: Cube): Uint8ClampedArray {
-  if (pixels.length % 4) throw new Error('잘못된 이미지 데이터입니다.')
+  if (pixels.length % 4) throw new Error('이미지를 읽지 못했어요.')
   const { size: n, table: t } = cube
   const output = new Uint8ClampedArray(pixels.length)
   const sr = 3, sg = n * 3, sb = n * n * 3, sw = sr + sg + sb

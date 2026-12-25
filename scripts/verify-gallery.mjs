@@ -134,8 +134,8 @@ export function assertPhotoContract(gallery, catalog) {
     if (sample.id.startsWith('free_')) assertFreeSample(sample);
     else {
       assert.equal(sample.source, null);
-      assert.equal(sample.cameraId, 'S1II');
-      assert.equal(sample.cameraMetadata.Model, 'DC-S1M2');
+      assert(['S1II', 'S1RII'].includes(sample.cameraId), 'Own samples come from the S1II or S1RII');
+      assert.equal(FREE_MODELS[sample.cameraMetadata.Model], sample.cameraId, 'Own sample camera does not match its EXIF model');
     }
     assert.equal(sample.cameraMetadata.PhotoStyle, 'Standard or Custom');
     assert.equal(sample.cameraMetadata.LUT1Opacity, 0, 'Standard sample already has a LUT applied');

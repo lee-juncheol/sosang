@@ -60,14 +60,14 @@ export function runtimeMessage(locale: Locale, message: string | undefined): str
   if (message === 'Film Lab · generated technical test pattern · CC0') return translate(locale, 'Film Lab · 생성된 기술 테스트 패턴 · CC0')
   const exact = translate(locale, message)
   if (exact !== message || locale === 'ko') return exact
-  const catalog = message.match(/^카탈로그를 불러올 수 없습니다 \((\d+)\)$/)
-  if (catalog) return translate(locale, '카탈로그를 불러올 수 없습니다 ({0})', [catalog[1]])
-  const sample = message.match(/^샘플 사진을 불러오지 못했습니다 \((\d+)\)\.$/)
-  if (sample) return translate(locale, '샘플 사진을 불러오지 못했습니다 ({0}).', [sample[1]])
-  const download = message.match(/^([\s\S]+) · 검증된 파일을 다운로드했습니다\.$/)
-  if (download) return translate(locale, '{0} · 검증된 파일을 다운로드했습니다.', [download[1]])
-  const timed = message.match(/^([\s\S]+) · 브라우저에서 만든 파일을 다운로드했습니다\.$/)
-  if (timed) return translate(locale, '{0} · 브라우저에서 만든 파일을 다운로드했습니다.', [timed[1]])
+  const catalog = message.match(/^목록을 불러오지 못했어요 \((\d+)\)$/)
+  if (catalog) return translate(locale, '목록을 불러오지 못했어요 ({0})', [catalog[1]])
+  const sample = message.match(/^샘플 사진을 불러오지 못했어요 \((\d+)\)\.$/)
+  if (sample) return translate(locale, '샘플 사진을 불러오지 못했어요 ({0}).', [sample[1]])
+  const download = message.match(/^([\s\S]+) 파일을 받았어요\.$/)
+  if (download) return translate(locale, '{0} 파일을 받았어요.', [download[1]])
+  const timed = message.match(/^([\s\S]+) · 브라우저에서 만든 파일을 받았어요\.$/)
+  if (timed) return translate(locale, '{0} · 브라우저에서 만든 파일을 받았어요.', [timed[1]])
   const credit = message.match(/^사용자 촬영 · ([\s\S]+)$/)
   if (credit) return translate(locale, '사용자 촬영 · {0}', [credit[1]])
   return exact
@@ -114,7 +114,7 @@ export function useLocale() {
     document.documentElement.lang = locale
     document.title = locale === 'ko' ? 'sosang — LUT 스튜디오' : 'sosang — LUT Studio'
     document.querySelector('meta[name="description"]')?.setAttribute('content', locale === 'ko'
-      ? '필름과 인화지를 조합하고, 내 사진으로 비교하고, V-Log·Standard용 LUT를 다운로드하세요.'
+      ? '필름과 인화지를 조합하고, 내 사진으로 비교하고, V-Log·Standard용 LUT를 받으세요.'
       : 'Combine film looks and print materials, compare them on your photos, and download V-Log or Standard LUTs.')
   }, [locale, ready])
   return useMemo(() => ({ locale, ready, setLocale, t, message }), [locale, ready, setLocale, t, message])

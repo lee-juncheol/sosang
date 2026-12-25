@@ -115,7 +115,7 @@ export function hydrateCameraAssets<T extends HydratableCatalog>(catalog: T): T 
 
 export interface ZipEntry { name: string; method: number; time: number; date: number; crc: number; size: number; data: Uint8Array; external: number; madeBy: number }
 
-const badZip = () => new Error('카메라 LUT 묶음 파일을 읽지 못했습니다. 페이지를 새로고침해 주세요.')
+const badZip = () => new Error('카메라 LUT를 불러오지 못했어요. 새로고침해 주세요.')
 
 /** Raw entries of an authenticated archive; compressed data is kept as is. */
 export function readZipEntries(buffer: ArrayBuffer): ZipEntry[] {

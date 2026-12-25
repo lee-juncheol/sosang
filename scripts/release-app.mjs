@@ -1,6 +1,11 @@
 // Build a signed desktop app update and put it where the Cloudflare build publishes it.
 //
-//   npm run release:app -- [--version X.Y.Z] [--notes "text"] [--platform mac|windows|all] [--deploy] [--github]
+//   npm run release:app -- [--version X.Y.Z] [--notes "text"] [--platform mac|windows|all] [--deploy] [--github] [--bridge]
+//
+// Two update manifests: app-release/latest.json is what apps up to 1.0.8 read, and it stays at
+// the bridge release (1.0.9, published once with --bridge, runs on older Macs too). Every later
+// release goes to app-release/v2/latest.json only, which apps from 1.0.9 read and which they
+// refuse to install on a Mac older than macOS 13.3.
 //
 // --platform picks what to build; the default is this machine's own platform. On macOS,
 // `windows` and `all` cross-compile the Windows NSIS installer with cargo-xwin (setup:
@@ -32,7 +37,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { APP_RELEASE_DIR, APP_SERVER, APP_UPDATE_SOURCE, validateUpdateManifest } from './app-update.mjs';
+import { APP_RELEASE_DIR, APP_SERVER, APP_UPDATE_SOURCE, APP_UPDATE_TARGET, APP_UPDATE_V2_SOURCE, APP_UPDATE_V2_TARGET, BRIDGE_VERSION, order, validateUpdateManifest } from './app-update.mjs';
+
+assert(!process.env.SOSANG_SERVER, 'SOSANG_SERVER is for local check builds; a release always uses the public server');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SEMVER = /^\d+\.\d+\.\d+$/;
@@ -125,13 +132,13 @@ function macTarget(version, arch) {
  *  downloads are always fetched again: a local copy of the same name may be an older build of
  *  that version. They go into releaseDir because the site build publishes only what
  *  app-release/ holds (and checks every file against its signature). */
-async function otherPlatforms(version, ownKeys, releaseDir) {
+async function otherPlatforms(version, ownKeys, releaseDir, source, target) {
   const sources = [];
-  const response = await fetch(`${APP_SERVER}/app/latest.json`, { cache: 'no-store' });
+  const response = await fetch(`${APP_SERVER}/${target}`, { cache: 'no-store' });
   assert([200, 204, 404].includes(response.status), `Could not read the published app release (${response.status})`);
-  if (response.status === 200) sources.push({ from: `${APP_SERVER}/app/latest.json`, doc: await response.json(), live: true });
-  const local = await fs.readFile(path.join(root, APP_UPDATE_SOURCE), 'utf8').catch(() => null);
-  if (local) sources.push({ from: APP_UPDATE_SOURCE, doc: JSON.parse(local), live: false });
+  if (response.status === 200) sources.push({ from: `${APP_SERVER}/${target}`, doc: await response.json(), live: true });
+  const local = await fs.readFile(path.join(root, source), 'utf8').catch(() => null);
+  if (local) sources.push({ from: source, doc: JSON.parse(local), live: false });
   const kept = {};
   for (const { from, doc, live } of sources) {
     if (doc.version !== version) continue;
@@ -159,6 +166,16 @@ if (requested) await setVersion(requested);
 const versions = await readVersions();
 assert(versions.pkg === versions.cargo && versions.cargo === versions.tauri, `Versions differ: package.json ${versions.pkg}, Cargo.toml ${versions.cargo}, tauri.conf.json ${versions.tauri}. Pass --version X.Y.Z to set all three.`);
 const version = versions.tauri;
+const bridge = process.argv.includes('--bridge');
+if (bridge) {
+  assert.equal(version, BRIDGE_VERSION, `The bridge release is ${BRIDGE_VERSION}`);
+  const floor = JSON.parse(await fs.readFile(files.tauri, 'utf8')).bundle?.macOS?.minimumSystemVersion;
+  assert(!floor || order(`${floor}.0`, '12.0.0') < 0, `The bridge release must still run on older Macs, not only macOS ${floor}`);
+} else {
+  assert(order(version, BRIDGE_VERSION) > 0, `${BRIDGE_VERSION} is released with --bridge; other versions come after it`);
+  const live = await fetch(`${APP_SERVER}/${APP_UPDATE_TARGET}`, { cache: 'no-store' });
+  assert.equal(live.status === 200 ? (await live.json()).version : null, BRIDGE_VERSION, `Publish ${BRIDGE_VERSION} with --bridge first, or apps up to 1.0.8 never learn of the new update address`);
+}
 
 const keyPath = process.env.TAURI_SIGNING_PRIVATE_KEY_PATH || path.join(os.homedir(), '.tauri/sosang-updater.key');
 assert(existsSync(keyPath), `Updater signing key not found: ${keyPath}`);
@@ -199,7 +216,8 @@ for (const own of built) {
   console.log(`Update ${version}: ${path.relative(root, path.join(releaseDir, own.name))} (${(size / 1024 / 1024).toFixed(1)} MB)`);
 }
 
-const others = await otherPlatforms(version, built.map(t => t.key), releaseDir);
+const source = bridge ? APP_UPDATE_SOURCE : APP_UPDATE_V2_SOURCE;
+const others = await otherPlatforms(version, built.map(t => t.key), releaseDir, source, bridge ? APP_UPDATE_TARGET : APP_UPDATE_V2_TARGET);
 const manifest = {
   version,
   notes: option('--notes') || '',
@@ -207,8 +225,11 @@ const manifest = {
   platforms: { ...others, ...platforms },
 };
 validateUpdateManifest(manifest);
-await fs.writeFile(path.join(root, APP_UPDATE_SOURCE), JSON.stringify(manifest, null, 2) + '\n');
-console.log(`Wrote ${APP_UPDATE_SOURCE}`);
+for (const file of bridge ? [APP_UPDATE_SOURCE, APP_UPDATE_V2_SOURCE] : [APP_UPDATE_V2_SOURCE]) {
+  await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await fs.writeFile(path.join(root, file), JSON.stringify(manifest, null, 2) + '\n');
+  console.log(`Wrote ${file}`);
+}
 console.log(`Platforms in this release: ${Object.keys(manifest.platforms).sort().join(', ')}`);
 
 if (process.argv.includes('--deploy')) run(['scripts/run-web.mjs', 'deploy:cloudflare']);
