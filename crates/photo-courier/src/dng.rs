@@ -298,8 +298,8 @@ pub struct Dng {
     pub planes: usize,
     /// Left, top, width and height of the part that got light.
     pub active: (usize, usize, usize, usize),
-    /// The same for the crop, where the picture itself does not say it: one that Lightroom
-    /// enhanced has neither crop nor lens values of its own, they stand with the sensor picture.
+    /// The same for the crop, where the picture itself does not say it: that of one Lightroom
+    /// enhanced stands with the sensor picture.
     pub crop: Option<(usize, usize, usize, usize)>,
     /// Strips or tiles of the sensor picture: position and length.
     pub parts: Vec<(u64, u64)>,
@@ -381,7 +381,7 @@ impl Dng {
             }
         }
         let sensor = found.as_ref().map(|f| (f.0.clone(), f.1, f.2));
-        let from_sensor = enhanced.is_some();
+        let from_lightroom = enhanced.is_some();
         let (raw, width, height, planes, parts) = enhanced.or(found)?;
         let mut active_of = |ifd: &Ifd, width: usize, height: usize| match r.numbers(ifd, 0xc68d).as_deref() {
             Some(&[top, left, bottom, right]) if top < bottom && left < right && bottom <= height as f64 && right <= width as f64 => (left as usize, top as usize, (right - left) as usize, (bottom - top) as usize),
@@ -389,9 +389,7 @@ impl Dng {
         };
         let mut active = active_of(&raw, width, height);
         let mut crop = None;
-        // Where the lens correction stands.
-        let mut lens = raw.clone();
-        if let Some((ifd, w, h)) = sensor.filter(|_| from_sensor) {
+        if let Some((ifd, w, h)) = sensor.filter(|_| from_lightroom) {
             // Super Resolution doubles the sides.
             let (across, down) = (width as f64 / w as f64, height as f64 / h as f64);
             let same_shape = (across - down).abs() < 0.01;
@@ -413,9 +411,6 @@ impl Dng {
                     }
                 }
             }
-            if same_shape && !has(0xc74e) {
-                lens = ifd;
-            }
         }
         if width * height > parts.iter().map(|p| p.1 as usize).sum::<usize>().saturating_mul(MOST_PER_BYTE) || len > u32::MAX as u64 - 4096 {
             return None;
@@ -432,7 +427,7 @@ impl Dng {
         }
         fields.sort_by_key(|f| f.tag);
         let mut list = |ifd: &Ifd, tag| r.raw(ifd, tag).map(|v| v.1).unwrap_or_default();
-        let (second, third) = (list(&raw, 0xc741), list(&lens, 0xc74e));
+        let (second, third) = (list(&raw, 0xc741), list(&raw, 0xc74e));
         Some(Dng {
             width,
             height,
@@ -443,7 +438,8 @@ impl Dng {
             orientation: r.int(&main, 0x0112).filter(|v| (1..=8).contains(v)).unwrap_or(1) as u16,
             exposure: r.numbers(&main, 0xc62a).and_then(|v| v.first().copied()).filter(|v| v.is_finite()).map_or(0.0, |v| v.clamp(-5.0, 5.0) as f32),
             warp: opcodes(&third).into_iter().find(|o| o.0 == 1).and_then(|o| warp(o.1)),
-            lumix_lens: r.raw(&main, 0xc634).and_then(|v| panasonic(&v.1, 0x0119)),
+            // Enhance has already corrected the lens (measured on files of a Sony A7 III).
+            lumix_lens: if from_lightroom { None } else { r.raw(&main, 0xc634).and_then(|v| panasonic(&v.1, 0x0119)) },
             changes: opcodes(&second).into_iter().filter_map(|(id, body)| change(id, body)).collect(),
             pictures,
             little,
@@ -583,7 +579,10 @@ pub(crate) mod tests {
             let warp: Vec<u8> = 1u32.to_be_bytes().into_iter().chain([1.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5f64].into_iter().flat_map(f64::to_be_bytes)).collect();
             let warp = list(1, &warp);
             let n = warp.len();
-            let mut data = sample(vec![field(0x014a, 4, &[0]), field(0xc68d, 3, &[0, 0, 6, 8]), field(0xc61f, 3, &[1, 1]), field(0xc620, 3, &[6, 4]), (0xc74e, 7, warp, n)]);
+            // The camera's own lens values, as Adobe keeps them.
+            let private = b"Adobe\0Pano\0\0\0\x11II\0\x01\x01\x19\0\x07\0\0\0\x05lens!".to_vec();
+            let m = private.len();
+            let mut data = sample(vec![(0xc634, 1, private, m), field(0x014a, 4, &[0]), field(0xc68d, 3, &[0, 0, 6, 8]), field(0xc61f, 3, &[1, 1]), field(0xc620, 3, &[6, 4]), (0xc74e, 7, warp, n)]);
             let link = (106..).step_by(12).find(|&i| data[i..i + 2] == [0x4a, 0x01]).unwrap();
             let pixels = data.len() as u32;
             data.extend(vec![1; 288]);
@@ -605,14 +604,16 @@ pub(crate) mod tests {
         let (mut data, at) = with(16, 3, 1, 288);
         let dng = Dng::read(Cursor::new(&data)).unwrap();
         assert_eq!((dng.planes, &dng.parts[..], dng.orientation), (3, &[(at, 288)][..], 6));
-        // The crop and the lens correction stand with the sensor picture.
-        assert_eq!((dng.crop, dng.active, dng.warp.is_some()), (Some((1, 1, 6, 4)), (0, 0, 8, 6), true));
+        // The crop stands with the sensor picture; the lens is already corrected.
+        assert_eq!((dng.crop, dng.active), (Some((1, 1, 6, 4)), (0, 0, 8, 6)));
+        assert!(dng.warp.is_none() && dng.lumix_lens.is_none());
         dng.simplify(&mut data);
         let alone = Dng::read(Cursor::new(&data)).unwrap();
         assert_eq!((alone.planes, &alone.parts), (3, &dng.parts));
         // A mask, one in floating point or one that is cut off: the sensor picture.
         for (data, _) in [with(4, 1, 1, 288), with(16, 3, 3, 288), with(16, 3, 1, 9_000)] {
-            assert_eq!(Dng::read(Cursor::new(&data)).unwrap().planes, 1);
+            let dng = Dng::read(Cursor::new(&data)).unwrap();
+            assert!(dng.planes == 1 && dng.warp.is_some() && dng.lumix_lens.is_some() && dng.crop.is_none());
         }
     }
 
