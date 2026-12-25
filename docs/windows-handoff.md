@@ -228,6 +228,13 @@ cargo test -p lumix-lut -p lumix-ptp
 - 1.0.8(2026-12-22): 앱 쪽 변경 없음. PC 쉬운 모드 첫 화면에서 스튜디오 카드를 왼쪽 열 아래로 옮긴 프런트엔드 변경입니다.
 - 0.1.16(2026-12-12): 카메라를 찾지 못하면 `no_camera` 오류에 `seen`(`nothing`·`other`·`storage`)을 붙이고, 앱이 확인 목록과 SD 카드 버튼을 보여 줍니다. 사용 통계도 `seen`을 보내며, Worker는 첫 보고 때 `usage` 표에 `seen` 열을 추가합니다. macOS는 5초 안에 고를 카메라가 없으면 바로 끝내고, Panasonic 제조사 번호가 아닌 기기와 저장장치 모드 기기는 열지 않습니다. Windows는 이번에 실기 확인을 하지 못했습니다. 웹에 먼저 배포된 필름·인화지 즐겨찾기도 함께 들어갔습니다(Sony·ORWO 제외).
 - 업데이트 주소 두 개(2026-12-25부터): 1.0.8까지는 `/app/latest.json`, 1.0.9부터는 `/app/v2/latest.json`을 읽습니다. 첫 번째는 **1.0.9에서 멈춥니다**. 순서: (1) RAW 작업이 없는 상태에서 `release:app -- --version 1.0.9 --bridge`, (2) 그 뒤 버전(1.1.0부터)은 `--bridge` 없이 배포하며 v2에만 올라갑니다. 1.1.0부터 맥은 macOS 13.3 이상이 필요하고, 1.0.9는 그보다 낮은 맥에서 설치 버튼 대신 안내를 보여 줍니다. 맥 앱 빌드 전에 `scripts/build-onnxruntime.sh`를 한 번 실행합니다(`vendor/`는 Git에 없으니 릴리스 worktree에는 링크를 겁니다).
+- Windows AI 노이즈 제거(2026-12-25, 아직 배포하지 않음): 맥과 같은 모델을 Microsoft의 ONNX Runtime 1.24.4 DLL로 돌립니다.
+  - **빌드:** `scripts/fetch-onnxruntime-windows.mjs`가 엔진과 Visual C++ 런타임 DLL 4개를 받아 해시를 확인하고 `vendor/onnxruntime-windows/`에 둡니다. `release:app`(맥에서 Windows용을 만들 때 포함)과 Windows의 `app:dev`·`app:build`가 알아서 실행합니다. Windows에서 `cargo`로 `src-tauri`를 바로 빌드하거나 테스트하려면 먼저 한 번 실행합니다. 묶는 목록은 `src-tauri/tauri.windows.conf.json`에 있습니다. 설치 파일은 6.2MB에서 10.9MB가 됩니다. 맥에서의 교차 빌드는 아직 해 보지 않았습니다.
+  - **GPU:** Windows에 든 DirectML을 쓰고, 없거나 실패하면 CPU로 넘어갑니다. ONNX Runtime은 DirectML이 없으면 앱을 통째로 끝내므로 `has_directml()`이 먼저 확인합니다. 엔진 버전을 올리면 그 함수의 목록(지연 로드 함수)도 다시 확인합니다.
+  - **자동 점검:** 앱을 켜고 처음 쓸 때 시험용 조각 하나를 GPU와 CPU로 각각 처리합니다(`choose()`). 결과가 다르거나(평균 0.5% 또는 한 점 10% 초과) GPU가 더 느리면 그 실행 동안 CPU를 씁니다. 드라이버가 오류 없이 틀린 그림을 내는 경우를 막으려는 것입니다. RTX 5060 Ti에서는 GPU 17ms, CPU 200ms, 차이 0.0005% 이하였고 약 0.4초가 더 걸립니다.
+  - **확인한 것(RTX 5060 Ti, i7-14700KF):** 원본 크기 저장 GPU 약 2초, CPU 약 6.6초, 결과는 사실상 같음. DirectML 1.8.0으로도 GPU로 돌고, 깨진 DirectML에서는 CPU로 넘어갑니다. 엔진 DLL이 없으면 안내를 띄우고 사진은 그냥 엽니다.
+  - **확인하지 못한 것:** AMD·Intel GPU, 실제 Windows 10, 맥 결과와의 비교. 처리 도중 실패와 틀린 결과는 흉내 낸 시험으로만 확인했습니다(도중 실패 시험은 `--ignored`, `SOSANG_MODEL` 필요).
+  - 맥의 `open()`도 처음 열기에 실패한 뒤 다시 부르면 환경을 두 번 만들어 "only one environment is allowed per process"가 날 수 있습니다. Windows에서는 한 번만 만들게 고쳤고, 맥 코드는 그대로 두었습니다.
 
 ## 보류한 것
 
