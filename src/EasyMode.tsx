@@ -113,8 +113,7 @@ export function EasyMode({ catalog, locale, t, download, cube, openStudio, openR
     <section className="easy-home">
       <div className="easy-side">
         <h1><span className="easy-word">sosang<i>.</i></span>{t('루믹스 유저를 위한 {0}가지 색상 LUT', [lookCount])}</h1>
-        <p className="easy-lead">{t('사진을 보고 색을 고르면, 카메라에 넣는 방법까지 차례로 안내해요.')}</p>
-        <p className="easy-data"><b>{t('sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.')}</b> {t('LUMIX 기본 색감(표준)에 맞춰 원본에 가장 가까운 색을 냈어요.')}</p>
+        <p className="easy-data"><b>{t('sosang의 모든 색감은 눈대중으로 비슷하게 만든 것이 아니라 철저하게 데이터로 설계했어요.')}</b></p>
         <div className="easy-label">{t('내 카메라')}</div>
         <CamChips/>
         {!app && <button type="button" className="easy-app" onClick={openApp}>

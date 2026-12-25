@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-25-1.2.0', date: '2026-12-25', app: '1.2.0', items: {
+    ko: ['[RAW 현상]에서 DNG 사진도 열 수 있어요. 라이트룸의 [향상됨] DNG는 노이즈를 지운 사진으로 열려요.',
+      '윈도우 앱에서도 RAW에 AI 노이즈 제거를 쓸 수 있어요.',
+      '[RAW 현상]에서 마우스 오른쪽 버튼을 누르면 설정 복사, 붙이기, 초기화 같은 메뉴가 나와요.',
+      '맥 앱에서 AI 노이즈 제거가 시작되지 않은 뒤에도 앱을 다시 켜지 않고 다시 쓸 수 있어요.'],
+    en: ['The [RAW] tab opens DNG photos too. DNGs enhanced in Lightroom open with the noise removed.',
+      'The Windows app can now remove noise from RAW photos with AI.',
+      'Right-click in the [RAW] tab for a menu with copy, paste and reset settings.',
+      'On the Mac, AI noise reduction works again after a failed start without reopening the app.'] } },
   { id: '2026-12-25', date: '2026-12-25', app: '1.1.0', items: {
     ko: ['앱의 [사진 보내기]에 [RAW 현상]이 생겼어요. 파나소닉 RAW를 열어 스튜디오의 모든 LUT를 입히고, 노출·색·톤 커브·할레이션·그레인까지 조절해 JPG나 WebP로 저장해요.',
       'RAW 보정은 사진 옆의 작은 파일에도 저장돼서 폴더를 옮겨도 따라가요. 자주 쓰는 설정은 [내 프리셋]으로 저장할 수 있어요.',
