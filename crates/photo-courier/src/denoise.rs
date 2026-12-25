@@ -39,7 +39,13 @@ mod engine {
 
     #[cfg(target_os = "macos")]
     fn open(paths: &Paths) -> Result<Session, String> {
-        let environment = ort::init().build().map_err(|e| e.to_string())?;
+        // One for the life of the program: a second one is refused, also after a failed first try.
+        static ENVIRONMENT: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
+        let mut environment = ENVIRONMENT.lock().map_err(|e| e.to_string())?;
+        if environment.is_none() {
+            *environment = Some(ort::init().build().map_err(|e| e.to_string())?);
+        }
+        let environment = environment.as_ref().expect("just set");
         let cache = paths.model.with_extension("coreml-cache");
         let gpu = CoreML::default()
             .with_compute_units(ComputeUnits::CPUAndGPU)
@@ -48,11 +54,11 @@ mod engine {
             .with_model_cache_dir(cache.display())
             .build()
             .error_on_failure();
-        let builder = Session::builder(&environment).map_err(|e| e.to_string())?;
+        let builder = Session::builder(environment).map_err(|e| e.to_string())?;
         // Without the GPU the CPU does the same work, slower.
         let mut builder = match builder.with_execution_providers([gpu]) {
             Ok(builder) => builder,
-            Err(_) => Session::builder(&environment).map_err(|e| e.to_string())?,
+            Err(_) => Session::builder(environment).map_err(|e| e.to_string())?,
         };
         builder.commit_from_file(&paths.model).map_err(|e| e.to_string())
     }
@@ -303,6 +309,22 @@ mod engine {
             assert!(!passes(&|i, v| if i / (T * T) == 0 { v * 0.97 } else { v }), "one colour weaker");
             assert!(!passes(&|i, _| right[i % (T * T)]), "no colours");
             assert!(!passes(&|i, v| if i % T < 16 && i / T % T < 16 { 0.0 } else { v }), "a small black square");
+        }
+
+        /// With SOSANG_MODEL the real model must open after the broken one.
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn a_failed_start_can_be_tried_again() {
+            let folder = std::env::temp_dir().join(format!("sosang-denoise-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let broken = Paths { model: folder.join("broken.onnx") };
+            std::fs::write(&broken.model, "no model").unwrap();
+            let errors = [open(&broken).err().unwrap(), open(&broken).err().unwrap()];
+            std::fs::remove_dir_all(&folder).unwrap();
+            assert_eq!(errors[0], errors[1], "the second try fails for the file alone");
+            if let Some(model) = std::env::var_os("SOSANG_MODEL") {
+                tile(&mut open(&Paths { model: model.into() }).unwrap(), test_input()).unwrap();
+            }
         }
 
         /// Needs SOSANG_MODEL and, beside the test program, onnxruntime.dll.
