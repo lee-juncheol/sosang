@@ -16,6 +16,10 @@ webp = { version = "0.3", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
 
-# AI noise reduction (src/denoise.rs); ONNX Runtime is linked statically (.cargo/config.toml).
+# AI noise reduction (src/denoise.rs); on the Mac ONNX Runtime is linked statically (.cargo/config.toml).
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "coreml", "api-24"] }
+
+# On Windows it is a DLL beside the program (scripts/fetch-onnxruntime-windows.mjs).
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "directml", "load-dynamic", "api-24"] }

@@ -96,9 +96,9 @@ pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
 }
 
 const MODEL_FILE: &str = "rawnind-bayer-1.0.onnx";
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const MODEL_URL: &str = "https://github.com/Syerain/onnx-rawdenoise-nind/releases/download/v1/rawdenoise-nind-onnx.zip";
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const MODEL_SHA256: &str = "da27509dab6a2915da67e988acd86cf71f9d5bbc8d1aa0ed32933578a887b901";
 
 fn model_path(app: &AppHandle) -> Option<PathBuf> {
@@ -126,7 +126,7 @@ pub async fn raw_denoise_status(app: AppHandle) -> Result<DenoiseStatus, Command
 }
 
 /// Download the model (about 29 MB) and check it against its known hash.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[tauri::command]
 pub async fn raw_denoise_install(app: AppHandle) -> Result<(), CommandError> {
     use sha2::{Digest, Sha256};
@@ -159,7 +159,7 @@ pub async fn raw_denoise_install(app: AppHandle) -> Result<(), CommandError> {
     .await
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 #[tauri::command]
 pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
     Err(CommandError::new("unsupported", "AI noise reduction is not available on this system yet"))

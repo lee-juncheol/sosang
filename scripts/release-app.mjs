@@ -38,6 +38,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { APP_RELEASE_DIR, APP_SERVER, APP_UPDATE_SOURCE, APP_UPDATE_TARGET, APP_UPDATE_V2_SOURCE, APP_UPDATE_V2_TARGET, BRIDGE_VERSION, order, validateUpdateManifest } from './app-update.mjs';
+import { fetchWindowsEngine } from './fetch-onnxruntime-windows.mjs';
 
 assert(!process.env.SOSANG_SERVER, 'SOSANG_SERVER is for local check builds; a release always uses the public server');
 
@@ -206,6 +207,7 @@ if (built.some(t => t.args.length)) {
 const releaseDir = path.join(root, APP_RELEASE_DIR, 'releases', version);
 await fs.mkdir(releaseDir, { recursive: true });
 const platforms = {};
+if (built.some(t => t.key === 'windows-x86_64')) await fetchWindowsEngine();
 for (const own of built) {
   console.log(`Building sosang ${version} (${own.key})…`);
   run(['node_modules/@tauri-apps/cli/tauri.js', 'build', '--bundles', own.bundle, ...own.args], { TAURI_SIGNING_PRIVATE_KEY: keyPath, ...own.env });

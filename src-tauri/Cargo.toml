@@ -28,8 +28,8 @@ tauri-plugin-opener = "2"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 
-# The AI noise reduction model is downloaded when first turned on (Mac only for now).
-[target.'cfg(target_os = "macos")'.dependencies]
+# The AI noise reduction model is downloaded when first turned on (Mac and Windows).
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 ureq = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
