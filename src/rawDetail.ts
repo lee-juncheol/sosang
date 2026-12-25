@@ -39,12 +39,13 @@ export function surroundings(light: Float32Array, width: number, height: number,
 
 /** How much brighter (in stops) each place is than its surroundings, and the haze there. `wider` is
  *  the picture at `CLARITY_EDGE`; the app hands over the one the saved photo uses. */
-export function detailMaps(data: Uint16Array, width: number, height: number, wider = shrinkLinear(data, width, height, CLARITY_EDGE)): Detail {
-  const local = (small: typeof wider, sigma: number, keep = 0) => {
+export function detailMaps(data: Uint16Array, width: number, height: number, wider: { data: Uint16Array; width: number; height: number; range?: number } = shrinkLinear(data, width, height, CLARITY_EDGE)): Detail {
+  const range = wider.range ?? RANGE
+  const local = (small: ReturnType<typeof shrinkLinear>, sigma: number, keep = 0) => {
     const n = small.width * small.height
     const light = new Float32Array(n), plain = new Float32Array(n), dark = new Float32Array(n)
     for (let i = 0; i < n; i++) {
-      const r = small.data[i * 3] / 65535 * RANGE, g = small.data[i * 3 + 1] / 65535 * RANGE, b = small.data[i * 3 + 2] / 65535 * RANGE
+      const r = small.data[i * 3] / 65535 * range, g = small.data[i * 3 + 1] / 65535 * range, b = small.data[i * 3 + 2] / 65535 * range
       plain[i] = r * 0.2126 + g * 0.7152 + b * 0.0722
       light[i] = Math.log2(plain[i] + 0.005)
       dark[i] = Math.min(r, g, b)

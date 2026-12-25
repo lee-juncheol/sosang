@@ -19,7 +19,10 @@ import { cutOut } from './rawCut.ts'
 import { nudge, RawGauge } from './RawGauge'
 import { RawCurve } from './RawCurveEditor'
 import { RawColorPanels } from './RawColorPanels'
-import { RawSection } from './RawSection'
+import { foldAll, RawSection, soloOn, toggleSolo } from './RawSection'
+import { RawMenu, type MenuItem } from './RawMenu'
+import { menuPick, sectionReset } from './rawMenuEdits.ts'
+import { FAVORITE_FILMS_KEY, useFavorites } from './favorites'
 import { allLooks, lookLabel, RawPresets } from './RawPresets'
 import { RawFilmstrip } from './RawFilmstrip'
 import { DenoiseDialog, ExportDialog, PartsDialog, PresetDialog, ShortcutsDialog, type Saving } from './RawDialogs'
@@ -82,6 +85,9 @@ function drawHistogram(source: HTMLCanvasElement, target: HTMLCanvasElement) {
   g.globalCompositeOperation = 'source-over'
 }
 
+/** What was right-clicked. */
+type MenuTarget = { kind: 'strip' | 'stage' } | { kind: 'look' | 'preset' | 'section'; id: string } | { kind: 'gauge'; gauge: Element }
+
 export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { active: boolean; onTab: (tab: 'send' | 'raw') => void; t: Translate; catalog: Catalog | null; lookFile: LookFile }) {
   const [source, setSource] = useState<string | null>(null)
   const [destination, setDestination] = useState<string | null>(null)
@@ -113,6 +119,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const [presets, setPresets] = useState<UserPreset[]>(() => { try { return readPresets(localStorage.getItem(PRESETS_KEY)) } catch { return [] } })
   /** The preset whose name or settings are being changed; null while a new one is saved. */
   const [presetOpen, setPresetOpen] = useState<UserPreset | null>(null)
+  /** The last preset that was deleted, offered back while the status line speaks of it. */
+  const [removed, setRemoved] = useState<{ preset: UserPreset; at: number; line: Note } | null>(null)
+  const favorites = useFavorites(FAVORITE_FILMS_KEY)
+  const [menu, setMenu] = useState<{ x: number; y: number; on: MenuTarget } | null>(null)
   const [clipboard, setClipboard] = useState<{ edit: Edit; parts: PasteParts } | null>(null)
   const [saving, setSaving] = useState<Saving>(() => { const stored = read<{ use: string; longEdge: number; frame: unknown; format: string; quality: number }>(OUTPUT_KEY, { use: '', longEdge: 0, frame: null, format: 'jpg', quality: 72 }); return { use: stored.use in USES ? stored.use as Use : '', longEdge: stored.longEdge, frame: frameFrom(stored.frame), format: stored.format === 'webp' ? 'webp' : 'jpg', quality: stored.quality === 100 ? 100 : 72 } })
   const [shot, setShot] = useState<HTMLCanvasElement | null>(null)
@@ -207,9 +217,12 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!paths.length) return
     setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => [path, change(complete(h.present[path]))])) }, tag, performance.now()))
   }, [])
+  /** While set, changes are only noted here. */
+  const reported = useRef<Partial<Edit>[] | null>(null)
   /** Settings of the open photo; with auto sync the chosen photos take the same change. */
   const apply = (next: Partial<Edit>, tag = '') => {
     if (!active) return
+    if (reported.current) { reported.current.push(next); return }
     if (autoSync && targets.length > 1) write([...new Set([active, ...targets])], e => carry(e, edit, next), tag)
     else write([active], e => ({ ...e, ...next }), tag)
   }
@@ -331,7 +344,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     renderer.current ??= RawRenderer.create(element)
     const r = renderer.current
     if (!r) { setError(note('이 컴퓨터에서는 RAW 미리보기를 그릴 수 없습니다.')); return }
-    if (uploaded.current !== preview.data) { r.setImage(preview.data, preview.width, preview.height); r.setDetail(detail); uploaded.current = preview.data }
+    if (uploaded.current !== preview.data) { r.setImage(preview.data, preview.width, preview.height, preview.range); r.setDetail(detail); uploaded.current = preview.data }
     if (pair && original.current) {
       r.setCube(plain); r.draw(NEUTRAL_DEVELOP)
       original.current.width = preview.width; original.current.height = preview.height
@@ -474,6 +487,21 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     write(paths, e => paste(e, from.edit, from.parts))
     say(note(counted(message, paths.length), [paths.length]))
   }
+  /** Give the other chosen photos the value of one gauge, and nothing else. */
+  function syncGauge(gauge: Element) {
+    reported.current = []
+    nudge(gauge, 'show')
+    const [other, now] = reported.current
+    reported.current = null
+    if (!now) return
+    write(targets, e => carry(e, { ...edit, ...other }, now))
+    say(note('{0}장을 지금 사진에 맞췄어요', [targets.length]))
+  }
+  function removePreset(preset: UserPreset) {
+    const line = note('프리셋을 지웠어요')
+    setRemoved({ preset, at: presets.findIndex(p => p.id === preset.id), line })
+    setPresets(all => all.filter(p => p.id !== preset.id)); say(line)
+  }
   const openPreset = (preset: UserPreset | null) => { setPresetOpen(preset); setDialog('preset') }
   function pickPreset(preset: UserPreset) {
     if (active) write(autoSync ? [...new Set([active, ...targets])] : [active], e => applyPreset(e, preset))
@@ -551,6 +579,89 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     setActive(next)
   }
 
+  const resetCrop = () => change({ ratio: '', offset: 0, level: 0 })
+  const toggleCropping = () => { setCompare(false); setCropping(v => !v) }
+  const toggleCompare = () => { setBefore(false); setCompare(v => !v) }
+  const setFlag = (flag: Edit['flag']) => write(targets, e => ({ ...e, flag }))
+
+  /** The app's own menu where there is one, and nowhere the menu of the web view, except to edit text. */
+  function openMenu(event: React.MouseEvent) {
+    const target = event.target as HTMLElement
+    if (target === document.activeElement && inTextField(target)) return
+    event.preventDefault()
+    if (target.closest('.raw-menu,.raw-menu-back,dialog')) return
+    const show = (on: MenuTarget) => setMenu({ x: event.clientX, y: event.clientY, on })
+    const photo = target.closest<HTMLElement>('[data-photo]')?.dataset.photo
+    const { look, preset } = target.closest<HTMLElement>('[data-look],[data-preset]')?.dataset ?? {}
+    const gauge = target.closest('.courier-panel .raw-gauge')
+    const section = target.closest('summary')?.parentElement?.closest<HTMLElement>('.raw-section')
+    if (photo) { setSelected(menuPick(selected, photo)); setActive(photo); show({ kind: 'strip' }) }
+    else if (look) show({ kind: 'look', id: look })
+    else if (preset) show({ kind: 'preset', id: preset })
+    else if (gauge) show({ kind: 'gauge', gauge })
+    else if (section?.dataset.id && target.closest('summary')!.parentElement === section) show({ kind: 'section', id: section.dataset.id })
+    else if (active && target.closest('.raw-stage,.raw-compare')) show({ kind: 'stage' })
+  }
+  function menuItems(on: MenuTarget): MenuItem[] {
+    const many = targets.length > 1
+    const key = (keys: string) => keyLabel(keys, isMac)
+    const settings: MenuItem[] = [
+      { label: t('설정 복사'), keys: key('mod+C'), run: () => copySettings(clipboard?.parts ?? COPIED) },
+      { label: t('항목 골라 복사'), keys: key('mod+shift+C'), run: () => setDialog('copy') },
+      { label: t('붙여넣기'), keys: key('mod+V'), disabled: !clipboard, run: () => clipboard && pasteTo(targets, clipboard, '설정을 {0}장에 붙였어요') },
+      { label: t('이전 설정'), keys: key('mod+alt+V'), disabled: !previous.current.last, run: pastePrevious },
+      ...(many ? [{ label: t('동기화…'), keys: key('mod+shift+S'), run: () => setDialog('sync') }] : []),
+    ]
+    const output: MenuItem[] = [
+      { label: t('프리셋 저장'), keys: key('mod+shift+N'), run: () => openPreset(null) },
+      { label: t('내보내기…'), keys: key('mod+shift+E'), disabled: !catalog || busy, run: openExport },
+    ]
+    const clear: MenuItem = { label: t('초기화'), keys: key('mod+shift+R'), run: reset }
+    switch (on.kind) {
+      case 'strip': return [...settings, '-',
+        { rating: edit.rating, rate: rating => write(targets, e => ({ ...e, rating })) },
+        { label: t('채택'), keys: 'P', on: edit.flag === 1, run: () => setFlag(edit.flag === 1 ? 0 : 1) },
+        { label: t('제외'), keys: 'X', on: edit.flag === -1, run: () => setFlag(edit.flag === -1 ? 0 : -1) }, '-',
+        ...output, { label: t(isMac ? 'Finder에서 보기' : '탐색기에서 보기'), run: () => { if (active) rawReveal(active).catch(e => fail(e, folderName(active))) } }, '-', clear]
+      case 'stage': return [...settings, '-',
+        { label: t('확대'), keys: 'Z', on: zoom && !compare, disabled: !preview, run: toggleZoom },
+        { label: t('전/후'), keys: '\\', on: before, disabled: !preview, run: () => setBefore(v => !v) },
+        { label: t('나란히'), keys: 'Y', on: !!pair && !compare, disabled: !preview, run: () => togglePair(pair || 'side') },
+        { label: t('LUT 비교'), keys: 'N', on: compare, disabled: !preview, run: toggleCompare },
+        { label: t('전체 화면'), keys: 'F', on: filled, run: () => toggleFilled(!filled) }, '-',
+        { label: t('자르기·수평'), keys: 'R', on: cropping, run: toggleCropping },
+        { label: t('자르기 초기화'), keys: key('mod+alt+R'), disabled: !edit.ratio && !edit.level, run: resetCrop }, '-',
+        ...output, '-', clear]
+      case 'look': return [
+        { label: t('적용'), disabled: !active, run: () => change({ look: on.id, paper: null }) },
+        ...(many ? [{ label: t('고른 {0}장에 적용', [targets.length]), run: () => write(targets, e => ({ ...e, look: on.id, paper: null })) }] : []), '-',
+        { label: t(favorites.ids.has(on.id) ? '즐겨찾기 해제' : '즐겨찾기에 추가'), run: () => favorites.toggle(on.id) }]
+      case 'preset': {
+        const preset = presets.find(p => p.id === on.id)
+        if (!preset) return []
+        return [
+          { label: t('적용'), disabled: !active, run: () => pickPreset(preset) },
+          ...(many ? [{ label: t('고른 {0}장에 적용', [targets.length]), run: () => write(targets, e => applyPreset(e, preset)) }] : []), '-',
+          { label: t('이름·설정 고치기'), run: () => openPreset(preset) },
+          { label: t('지금 설정으로 업데이트'), disabled: !active || hasPreset(edit, preset), run: () => { setPresets(all => all.map(p => p.id === preset.id ? makePreset(p.id, p.name, edit, p.parts) : p)); say(note('프리셋을 저장했어요: {0}', [preset.name])) } }, '-',
+          { label: t('삭제'), run: () => removePreset(preset) }]
+      }
+      case 'gauge': {
+        const off = !!on.gauge.querySelector('input:disabled')
+        return [{ label: t('이 값 초기화'), disabled: off, run: () => nudge(on.gauge, 'reset') },
+          ...(many ? [{ label: t('이 값을 {0}장에 맞추기', [targets.length]), disabled: off, run: () => syncGauge(on.gauge) }] : [])]
+      }
+      case 'section': {
+        const ids = [...document.querySelectorAll<HTMLElement>('.courier.raw .raw-section')].map(s => s.dataset.id!)
+        const plain = sectionReset(on.id, edit, expert)
+        return [
+          { label: t('이 패널 초기화'), disabled: !active || JSON.stringify({ ...edit, ...plain }) === JSON.stringify(edit), run: () => change(plain) }, '-',
+          { label: t('모두 펼치기'), run: () => foldAll(ids, true) }, { label: t('모두 접기'), run: () => foldAll(ids, false) },
+          { label: t('솔로 모드'), on: soloOn(), run: () => toggleSolo(on.id) }]
+      }
+    }
+  }
+
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   keys.current = event => {
     if (dialog || document.querySelector('dialog[open]') || event.getModifierState('AltGraph')) return
@@ -570,7 +681,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         'v': pasteCopied, 'shift+v': pasteCopied, 'alt+v': pastePrevious,
         'shift+s': () => { if (targets.length > 1) setDialog('sync') }, 'alt+s': () => { if (targets.length > 1) sync(syncParts) },
         'shift+alt+a': () => setAutoSync(v => !v),
-        'shift+r': reset, 'alt+r': () => change({ ratio: '', offset: 0, level: 0 }),
+        'shift+r': reset, 'alt+r': resetCrop,
         'shift+i': () => { if (!busy) void chooseSource() },
         'shift+e': () => { if (targets.length && catalog && !busy) openExport() }, 'shift+alt+e': () => void save(),
         'arrowleft': () => step(-1, false), 'arrowright': () => step(1, false),
@@ -610,8 +721,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     const actions: Record<string, () => void> = {
       Backslash: () => setBefore(v => !v),
       KeyZ: toggleZoom,
-      KeyR: () => { setCompare(false); setCropping(v => !v) },
-      KeyN: () => { setBefore(false); setCompare(v => !v) },
+      KeyR: toggleCropping,
+      KeyN: toggleCompare,
       KeyD: single, KeyE: single,
       KeyF: () => toggleFilled(!filled),
       KeyP: () => write(targets, e => ({ ...e, flag: 1 })), KeyX: () => write(targets, e => ({ ...e, flag: -1 })), KeyU: () => write(targets, e => ({ ...e, flag: 0 })),
@@ -646,7 +757,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
 
   const hiddenSettings = expert || !active ? 0 : hiddenCount(edit)
 
-  return <section className={`courier raw${away ? ' no-sides' : ''}${away === 2 ? ' no-strip' : ''}${filled ? ' filled' : ''}`} onPointerDown={releaseSlider}>
+  return <section className={`courier raw${away ? ' no-sides' : ''}${away === 2 ? ' no-strip' : ''}${filled ? ' filled' : ''}`} onPointerDown={releaseSlider} onContextMenu={openMenu} onClickCapture={e => { if (isMac && e.ctrlKey) { e.preventDefault(); e.stopPropagation() } }}>
     {job && !visible && createPortal(<button type="button" className="raw-job" role="status" onClick={() => { onTab('raw'); if (!job.running) setJob(null) }}>
       {job.running ? t('RAW 저장 중 {0}/{1}', [job.done + job.failed + 1, job.total]) : job.failed ? t('RAW {0}장 저장, {1}장 실패', [job.done, job.failed]) : t('RAW {0}장 저장했어요', [job.done])}<span>{t('보기')}</span>
     </button>, document.body)}
@@ -659,7 +770,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         </div>
         {!source && recent && <button type="button" className="courier-folder raw-recent" title={recent} disabled={busy} onClick={() => void openRecent()}><span>{t('최근 폴더 열기')}</span><small>{folderName(recent)}</small></button>}
       </div>
-      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change({ look: id, paper: null })} onHover={setHover} onListed={setListed}
+      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change({ look: id, paper: null })} onHover={setHover} onListed={setListed} favorites={favorites}
         mine={presets} isOn={preset => !!active && hasPreset(edit, preset)} onPickMine={pickPreset} onNew={() => openPreset(null)} onChange={openPreset}/>
       <div className="raw-pair">
         <button type="button" className="courier-folder" disabled={!active} title={t('{0}: 바로 복사 · {1}: 항목 고르기', [keyLabel('mod+C', isMac), keyLabel('mod+shift+C', isMac)])} onClick={() => setDialog('copy')}>{t('복사…')}</button>
@@ -670,12 +781,13 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     <div className="courier-center">
       <div className="raw-bar">
         <span className="courier-status">{error ? <em className="raw-error" title={said(error)}>{said(error)}</em> : justCleared ? <>{t(counted('{0}장 초기화함', justCleared.count), [justCleared.count])} · <button type="button" className="raw-undo" onClick={() => setHistory(undo)}>{t('되돌리기')}</button></> : status && said(status)}</span>
+        {removed && !error && !justCleared && status === removed.line && <button type="button" className="raw-undo" onClick={() => { setPresets(all => [...all.slice(0, removed.at), removed.preset, ...all.slice(removed.at)]); say(null) }}>{t('되돌리기')}</button>}
         {savedFile && !justCleared && !busy && <button type="button" className="raw-undo" onClick={() => { rawReveal(savedFile).catch(e => fail(e, folderName(savedFile))) }}>{t('폴더 열기')}</button>}
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
       {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={lookLabel}
         onPick={lookId => { change({ look: lookId, paper: null }); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : edit.ratio ? ' movable' : ''}`}
-          onPointerDown={e => { if (!preview) return; drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y, fromX: e.clientX, fromY: e.clientY, offset: edit.offset, tag: `drag:${performance.now()}`, moved: false }; e.currentTarget.setPointerCapture(e.pointerId) }}
+          onPointerDown={e => { if (!preview || e.button || isMac && e.ctrlKey) return; drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y, fromX: e.clientX, fromY: e.clientY, offset: edit.offset, tag: `drag:${performance.now()}`, moved: false }; e.currentTarget.setPointerCapture(e.pointerId) }}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}
           onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved) toggleZoom() }}>
         <div className={`raw-frame ${pair}`} style={view ? { visibility: table ? 'visible' : 'hidden', transform: zoom ? `translate(${pan.x}px, ${pan.y}px)` : undefined } : { visibility: 'hidden' }}>
@@ -687,7 +799,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         </div>
         {active && !preview && !error && <p>{t('RAW를 현상하는 중…')}</p>}
         {!photos.length && (listing ? <p>{t('사진 목록을 읽는 중…')}</p> : <div className="raw-start">
-          {source && <p>{t('RW2 파일이 없어요')}</p>}
+          {source && <p>{t('RAW 파일이 없어요')}</p>}
           <div><button type="button" className="raw-save" disabled={busy} onClick={() => void chooseSource()}>{source ? t('다른 폴더 고르기') : t('RAW 폴더 열기')}</button>
             {source && <button type="button" className="courier-folder" onClick={() => onTab('send')}>{t('사진 보내기로 가기')}</button>}</div>
         </div>)}
@@ -746,21 +858,21 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         <p>{info ? [info.iso && `ISO ${info.iso}`, info.focalLength && `${Math.round(info.focalLength)}mm`, info.fNumber && `f/${info.fNumber}`, info.exposure && formatExposure(info.exposure)].filter(Boolean).join(' · ') : ' '}</p>
       </div>
       <div className="raw-sections">
-        <RawSection t={t} id="basic" title={t('기본')}>
+        <RawSection id="basic" title={t('기본')}>
           {GROUPS.filter(group => group.id !== 'noise').map(gauges)}
         </RawSection>
-        {expert && <RawSection t={t} id="curve" title={t('톤 커브')}>
+        {expert && <RawSection id="curve" title={t('톤 커브')}>
           <RawCurve t={t} curve={edit.curve} disabled={!active} onChange={(curve, tag) => change({ curve }, tag)}/>
         </RawSection>}
         {expert && <RawColorPanels t={t} color={edit.color} disabled={!active} onChange={(color, tag) => change({ color }, tag)}/>}
-        {(expert || denoiser.supported) && <RawSection t={t} id="detail" title={t('디테일')}>
+        {(expert || denoiser.supported) && <RawSection id="detail" title={t('디테일')}>
           {expert && <>{slider('sharpen')}{gauges(GROUPS.find(group => group.id === 'noise')!)}</>}
-          {denoiser.supported && <label className="courier-check"><input type="checkbox" checked={aiAmount > 0} disabled={!active || installing}
+          {denoiser.supported && <label className="courier-check"><input type="checkbox" checked={aiAmount > 0 && preview?.denoise !== false} disabled={!active || installing || preview?.denoise === false}
             onChange={e => { if (!e.target.checked) setAi(0); else if (denoiser.installed) setAi(80); else setDialog('denoise') }}/>{t('AI 노이즈 제거')}</label>}
-          {aiAmount > 0 && <RawGauge label={t('강도')} min={1} neutral={80} value={aiAmount} onChange={setAi}/>}
+          {aiAmount > 0 && preview?.denoise !== false && <RawGauge label={t('강도')} min={1} neutral={80} value={aiAmount} onChange={setAi}/>}
           {developing && <p className="raw-chosen">{t('AI 노이즈 제거 중…')}</p>}
         </RawSection>}
-        {expert && <RawSection t={t} id="lens" title={t('렌즈 보정')}>
+        {expert && <RawSection id="lens" title={t('렌즈 보정')}>
           <label className="courier-check"><input type="checkbox" checked={edit.lens && preview?.lens !== false} disabled={!preview?.lens} onChange={e => change({ lens: e.target.checked })}/>{t('왜곡 보정 (카메라 값)')}</label>
         </RawSection>}
       </div>
@@ -775,12 +887,13 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       </div>
     </aside>
 
+    {menu && <RawMenu t={t} x={menu.x} y={menu.y} items={menuItems(menu.on)} onClose={() => setMenu(null)}/>}
     {dialog === 'copy' && <PartsDialog t={t} title={t('설정 복사')} confirm={t('복사')} initial={clipboard?.parts ?? COPIED} onClose={() => setDialog(null)}
       onConfirm={parts => { setDialog(null); copySettings(parts) }}/>}
     {dialog === 'sync' && <PartsDialog t={t} title={t('{0}장에 모두 적용', [targets.length])} confirm={t('적용')} initial={syncParts} onClose={() => setDialog(null)}
       onConfirm={parts => { setDialog(null); setSyncParts(parts); sync(parts) }}/>}
     {dialog === 'preset' && <PresetDialog t={t} preset={presetOpen} name={presetOpen?.name ?? (lutName(edit.look) || t('내 프리셋 {0}', [presets.length + 1]))} initial={presetOpen?.parts ?? COPIED} canUse={!!active} onSave={savePreset} onClose={() => setDialog(null)}
-      onDelete={() => { setDialog(null); setPresets(all => all.filter(p => p.id !== presetOpen?.id)); say(note('프리셋을 지웠어요')) }}/>}
+      onDelete={() => { setDialog(null); if (presetOpen) removePreset(presetOpen) }}/>}
     {dialog === 'keys' && <ShortcutsDialog t={t} mac={isMac} onClose={() => setDialog(null)}/>}
     {dialog === 'denoise' && <DenoiseDialog t={t} onClose={() => setDialog(null)} onConfirm={() => void installDenoiser()}/>}
     {dialog === 'export' && <ExportDialog t={t} count={targets.length} folder={destination && folderName(destination)} saving={saving} onSaving={setSaving} photo={shot} size={savedSize} own={targets.filter(path => ownRatio(complete(edits[path]), saving.use)).length} cutAll={cutAll} onCutAll={setCutAll} lines={(frame: Frame) => info ? captionLines(info, lutName(edit.look), frame.items) : []} onFolder={() => void chooseDestination()} onExport={() => void save()} onClose={() => setDialog(null)}/>}

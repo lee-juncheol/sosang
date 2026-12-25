@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
 import type { Catalog, Stock } from './types'
 import { EASY_GROUPS } from './easyCuration'
-import { FAVORITE_FILMS_KEY, useFavorites } from './favorites'
+import type { useFavorites } from './favorites'
 import type { CompareLook } from './RawCompare'
 import { MY_PRESET, type UserPreset } from './rawStore.ts'
 
@@ -18,15 +18,14 @@ export function allLooks(catalog: Catalog | null): CompareLook[] {
 }
 
 /** The presets panel: folders that open, search, and a preview while the pointer rests on one. */
-export function RawPresets({ t, looks, current, disabled, onPick, onHover, onListed, mine, isOn, onPickMine, onNew, onChange }: {
+export function RawPresets({ t, looks, current, disabled, onPick, onHover, onListed, favorites, mine, isOn, onPickMine, onNew, onChange }: {
   t: Translate; looks: CompareLook[]; current: string | null; disabled: boolean
-  onPick: (lookId: string | null) => void; onHover: (lookId: string | null) => void; onListed: (looks: CompareLook[]) => void
+  onPick: (lookId: string | null) => void; onHover: (lookId: string | null) => void; onListed: (looks: CompareLook[]) => void; favorites: ReturnType<typeof useFavorites>
   mine: UserPreset[]; isOn: (preset: UserPreset) => boolean; onPickMine: (preset: UserPreset) => void; onNew: () => void; onChange: (preset: UserPreset) => void
 }) {
   const [search, setSearch] = useState('')
   // The first visit starts with what is photographed; later ones where the panel was left.
   const [open, setOpen] = useState(() => { try { return localStorage.getItem(OPEN_KEY) ?? 'people' } catch { return 'people' } })
-  const favorites = useFavorites(FAVORITE_FILMS_KEY)
   // Every typed word must appear, in any order.
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
   const found = words.length ? looks.filter(({ set, stock }) => words.every(word => `${set} ${stock.brand} ${stock.name}`.toLowerCase().includes(word))) : null
@@ -45,11 +44,11 @@ export function RawPresets({ t, looks, current, disabled, onPick, onHover, onLis
   }
   // The comparison starts with the folder that is open, as after a click on it.
   useEffect(() => { const list = folders.find(f => f.id === open)?.list; if (list?.length) onListed(list) }, [looks])
-  const item = (look: CompareLook) => <li key={look.stock.id} className={look.stock.id === current ? 'active' : ''} onPointerEnter={() => onHover(look.stock.id)}>
+  const item = (look: CompareLook) => <li key={look.stock.id} data-look={look.stock.id} className={look.stock.id === current ? 'active' : ''} onPointerEnter={() => onHover(look.stock.id)}>
     <button type="button" disabled={disabled} aria-pressed={look.stock.id === current} onClick={() => onPick(look.stock.id)}>{look.stock.name}</button>
     <button type="button" className="raw-star" aria-pressed={favorites.ids.has(look.stock.id)} aria-label={t('즐겨찾기')} onClick={() => favorites.toggle(look.stock.id)}>{favorites.ids.has(look.stock.id) ? '★' : '☆'}</button>
   </li>
-  const own = (preset: UserPreset) => <li key={preset.id} className={isOn(preset) ? 'active' : ''} onPointerEnter={() => { if (!disabled) onHover(MY_PRESET + preset.id) }}>
+  const own = (preset: UserPreset) => <li key={preset.id} data-preset={preset.id} className={isOn(preset) ? 'active' : ''} onPointerEnter={() => { if (!disabled) onHover(MY_PRESET + preset.id) }}>
     <button type="button" disabled={disabled} aria-pressed={isOn(preset)} title={preset.name} onClick={() => onPickMine(preset)}>{preset.name}</button>
     <button type="button" className="raw-star" aria-label={t('‘{0}’ 고치기', [preset.name])} title={t('이름·설정 고치기')} onClick={() => onChange(preset)}>⋯</button>
   </li>

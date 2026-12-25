@@ -33,7 +33,7 @@ export const DEVELOP_SLIDERS: readonly { key: DevelopKey; label: string; min: nu
   { key: 'noise', label: '밝기', min: 0, max: 100, step: 1 },
   { key: 'colorNoise', label: '컬러', min: 0, max: 100, step: 1 },
 ]
-/** Preview values are stored as `linear / RANGE` in 16 bits. */
+/** Preview values are stored as `linear / RANGE` in 16 bits; a DNG can have a larger range (`RawPreview.range`). */
 export const RANGE = 4
 export const CUBE_SIZE = 33
 const LUMA = [0.2126, 0.7152, 0.0722] as const
@@ -206,7 +206,7 @@ in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`
 const FRAGMENT = `#version 300 es
 precision highp float; precision highp int; precision highp usampler2D; precision highp sampler3D;
 uniform usampler2D image; uniform sampler3D cube;
-uniform vec3 wb; uniform float gain, middle, dark, highlights, shadows, whites, whitesFrom, whitesOver, blacks, contrastDark, contrastLight, clarityUp, clarityDown, clarityPivot;
+uniform vec3 wb; uniform float range, gain, middle, dark, highlights, shadows, whites, whitesFrom, whitesOver, blacks, contrastDark, contrastLight, clarityUp, clarityDown, clarityPivot;
 uniform sampler2D textureMap, clarityMap, veilMap; uniform float texture_, clarity, dehaze, haze, photoMiddle;
 uniform sampler2D halo; uniform vec3 haloTint; uniform float haloStrength;
 out vec4 color;
@@ -244,7 +244,7 @@ float bend(float x) {
 void main() {
   ivec2 size = textureSize(image, 0);
   ivec2 here = ivec2(int(gl_FragCoord.x), size.y - 1 - int(gl_FragCoord.y));
-  vec3 c = vec3(texelFetch(image, here, 0).rgb) / 65535.0 * ${RANGE}.0;
+  vec3 c = vec3(texelFetch(image, here, 0).rgb) / 65535.0 * range;
   vec2 uv0 = (vec2(here) + 0.5) / vec2(size);
   if (dehaze != 0.0) {
     float veil = mapAt(veilMap, uv0);
@@ -360,6 +360,7 @@ export class RawRenderer {
   private finish: WebGLProgram
   private frame: WebGLFramebuffer
   private developed: WebGLTexture
+  private range = RANGE
   private tone = TYPICAL_TONE
 
   static create(canvas: HTMLCanvasElement): RawRenderer | null {
@@ -409,8 +410,9 @@ export class RawRenderer {
     gl.useProgram(program)
   }
 
-  setImage(data: Uint16Array, width: number, height: number) {
+  setImage(data: Uint16Array, width: number, height: number, range = RANGE) {
     const gl = this.gl
+    this.range = range
     gl.canvas.width = width; gl.canvas.height = height
     gl.activeTexture(gl.TEXTURE0)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, width, height, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, data)
@@ -456,7 +458,7 @@ export class RawRenderer {
     gl.uniform1f(gl.getUniformLocation(p, 'gain'), 2 ** d.exposure)
     const set = (name: string, value: number) => gl.uniform1f(gl.getUniformLocation(p, name), value)
     for (const [name, value] of Object.entries(toneStages(d, this.tone))) set(name, value)
-    set('haze', hazeOf(this.tone)); set('photoMiddle', this.tone.middle)
+    set('range', this.range); set('haze', hazeOf(this.tone)); set('photoMiddle', this.tone.middle)
     set('texture_', d.texture / 100); set('clarity', d.clarity / 100); set('dehaze', d.dehaze / 100)
     set('haloStrength', (effects?.halation ?? 0) / 100 * 3)
     const k = (effects?.halationWarmth ?? 0) / 100

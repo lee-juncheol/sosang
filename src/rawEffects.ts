@@ -66,13 +66,13 @@ function blur(map: Float32Array, width: number, height: number, sigma: number): 
 
 /** The blurred light around highlights, or null without halation. `small` is the
  *  small copy from the app (`RawPreview.small`); the light is what texture, clarity, dehaze and the tone controls make of it. */
-export function haloMap(small: { data: Uint16Array; width: number; height: number }, develop: Develop, e: Effects, detail: Detail | null = null) {
+export function haloMap(small: { data: Uint16Array; width: number; height: number; range?: number }, develop: Develop, e: Effects, detail: Detail | null = null) {
   if (!e.halation) return null
-  const { data, width, height } = small
+  const { data, width, height, range = RANGE } = small
   const spatial = detail && (develop.texture || develop.clarity || develop.dehaze) ? detail : null
   const map = new Float32Array(width * height)
   for (let i = 0; i < map.length; i++) {
-    const scene = [data[i * 3] / 65535 * RANGE, data[i * 3 + 1] / 65535 * RANGE, data[i * 3 + 2] / 65535 * RANGE]
+    const scene = [data[i * 3] / 65535 * range, data[i * 3 + 1] / 65535 * range, data[i * 3 + 2] / 65535 * range]
     const c = developPixel(develop, spatial ? applyDetail(spatial, scene, (i % width + 0.5) / width, (Math.floor(i / width) + 0.5) / height, develop) : scene, detail?.tone)
     map[i] = Math.min(1.5, Math.max(0, c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722 - 0.6))
   }

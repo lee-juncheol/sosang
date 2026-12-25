@@ -2,6 +2,7 @@
 //! along when a folder is moved. The RAW file is only read, and only files this app wrote are
 //! ever replaced or removed.
 
+use crate::dng::Dng;
 use crate::{scan, Error};
 use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
@@ -76,22 +77,34 @@ fn on_card(path: &Path) -> bool {
     parts.get(top).is_some_and(|p| p == "DCIM")
 }
 
-/// Tells a photo apart from others whatever its name: its size and parts of its content.
+/// Begins the identity of a DNG.
+const DNG: &str = "dng";
+
+/// Tells a photo apart from others whatever its name: its size and parts of its content. For a
+/// DNG only the sensor data counts, because Lightroom writes its own settings into the file.
 pub fn identity(photo: &Path) -> Result<String, Error> {
     const PART: u64 = 64 * 1024;
     let read_err = |e: std::io::Error| Error::Read(e.to_string());
     let mut file = File::open(photo).map_err(read_err)?;
     let size = file.metadata().map_err(read_err)?.len();
+    let dng = if scan::is_dng(photo) { Dng::read(std::io::BufReader::new(&file)) } else { None };
+    let parts: Vec<(u64, u64)> = match &dng {
+        Some(dng) => [0, dng.parts.len() / 2, dng.parts.len() - 1].map(|i| (dng.parts[i].0, dng.parts[i].1.min(PART))).to_vec(),
+        None => [0, size / 2, size.saturating_sub(PART)].map(|from| (from, PART)).to_vec(),
+    };
     // FNV-1a, which stays the same between versions and systems.
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut buffer = Vec::with_capacity(PART as usize);
-    for from in [0, size / 2, size.saturating_sub(PART)] {
+    for (from, len) in parts {
         file.seek(SeekFrom::Start(from)).map_err(read_err)?;
         buffer.clear();
-        (&mut file).take(PART).read_to_end(&mut buffer).map_err(read_err)?;
+        (&mut file).take(len).read_to_end(&mut buffer).map_err(read_err)?;
         for byte in &buffer {
             hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
         }
+    }
+    if let Some(dng) = dng {
+        return Ok(format!("{DNG}{}-{hash:016x}", dng.parts.iter().map(|p| p.1).sum::<u64>()));
     }
     Ok(format!("{size}-{hash:016x}"))
 }
@@ -105,7 +118,8 @@ pub fn identify(paths: &[String], known: &[String]) -> Vec<(String, String)> {
         .filter(|path| scan::is_raw(Path::new(path)))
         .filter_map(|path| {
             let size = fs::metadata(path).ok()?.len().to_string();
-            let id = if sizes.contains(size.as_str()) { identity(Path::new(path)).ok()? } else { String::new() };
+            let may = sizes.contains(size.as_str()) || scan::is_dng(Path::new(path)) && sizes.iter().any(|s| s.starts_with(DNG));
+            let id = if may { identity(Path::new(path)).ok()? } else { String::new() };
             Some((path.clone(), id))
         })
         .collect()
@@ -210,6 +224,26 @@ mod tests {
         fs::create_dir_all(root.join("sub")).unwrap();
         root
     }
+    /// Lightroom writes into a DNG; the photo stays the same one.
+    #[test]
+    fn a_dng_is_known_by_its_picture() {
+        let root = folder("dng");
+        let (one, two) = (root.join("P1.dng"), root.join("P2.DNG"));
+        let data = crate::dng::tests::mosaic(16, 12);
+        fs::write(&one, &data).unwrap();
+        let before = identity(&one).unwrap();
+        fs::write(&two, [data.clone(), vec![1; 5000]].concat()).unwrap();
+        assert_eq!(identity(&two).unwrap(), before);
+        let paths = [two.to_string_lossy().into_owned()];
+        assert_eq!(identify(&paths, &[before.clone()]), [(paths[0].clone(), before.clone())]);
+        assert_eq!(identify(&paths, &["1-0".into()]), [(paths[0].clone(), String::new())]);
+        let mut other = data;
+        *other.last_mut().unwrap() ^= 1;
+        fs::write(&one, other).unwrap();
+        assert_ne!(identity(&one).unwrap(), before);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     fn item(path: &Path, edit: Option<Value>) -> Item {
         Item { path: path.to_string_lossy().into_owned(), id: None, saved: 5.0, edit, replaces: None }
     }

@@ -239,10 +239,18 @@
 .filled .raw-stage{border:0;border-radius:0;background:transparent}
 .raw-gauge[data-picked]{border-radius:5px;background:#ffffff0f;box-shadow:0 0 0 4px #ffffff0f}
 .raw-gauge[data-picked]>span{color:var(--accent)}
-.raw-menu{position:fixed;z-index:3000;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--raised);box-shadow:0 10px 30px #0008}
-.raw-menu button{display:flex;align-items:center;min-height:30px;padding:0 14px 0 8px;border-radius:5px;font-size:13px;color:var(--text)}
-.raw-menu button:hover{background:#ffffff14}
-.raw-menu i{width:18px;font-style:normal;color:var(--accent)}
+.raw-menu-back{position:fixed;inset:0;z-index:2999}
+.raw-menu{position:fixed;z-index:3000;min-width:190px;max-height:calc(100vh - 12px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--raised);box-shadow:0 10px 30px #0008;outline:0}
+.raw-menu>button{display:flex;align-items:center;width:100%;min-height:28px;padding:0 10px 0 6px;border-radius:5px;font-size:13px;text-align:left;white-space:nowrap;color:var(--text)}
+.raw-menu button:hover:not(:disabled),.raw-menu button:focus-visible{background:#ffffff14}
+.raw-menu button:disabled{color:var(--faint);opacity:.6;cursor:default}
+.raw-menu i{width:18px;flex-shrink:0;font-style:normal;color:var(--accent)}
+.raw-menu kbd{margin-left:auto;padding-left:24px;border:0;background:none;font:inherit;font-size:12px;color:var(--faint)}
+.raw-menu hr{height:1px;margin:4px 6px;border:0;background:var(--line)}
+.raw-menu-stars{display:flex;padding:0 6px 0 20px}
+.raw-menu-stars button{width:26px;min-height:28px;padding:0;border-radius:5px;font-size:15px;color:var(--accent)}
+/* A right-click on a gauge that is off still reaches its line. */
+.raw-gauge input:disabled{pointer-events:none}
 /* The switch keeps every change in step on the chosen photos; lit while it does. */
 .raw-sync{display:flex;align-items:stretch;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--text);font-size:13px;overflow:hidden}
 .raw-sync button{min-width:0;color:inherit}

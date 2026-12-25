@@ -6,7 +6,7 @@ import { EFFECT_GROUPS, NO_EFFECTS, type EffectKey, type Effects } from './rawEf
 /** Film effects: one amount gauge each; the full mode opens into the other settings. */
 export function RawEffectsPanel({ t, effects, expert, disabled, onChange, children }: { children?: React.ReactNode; t: Translate; effects: Effects; expert: boolean; disabled: boolean; onChange: (next: Effects, tag: string) => void }) {
   const gauge = (key: EffectKey, label: string) => <RawGauge key={key} label={t(label)} min={0} neutral={NO_EFFECTS[key]} disabled={disabled} value={effects[key]} onChange={(value, settled) => onChange({ ...effects, [key]: value }, settled ? '' : key)}/>
-  return <div className="raw-sections raw-effects"><RawSection t={t} id="effects" title={t('필름 효과')}>
+  return <div className="raw-sections raw-effects"><RawSection id="effects" title={t('필름 효과')}>
     {children}
     {EFFECT_GROUPS.map(group => <div key={group.key} className="raw-effect">
       {gauge(group.key, group.label)}

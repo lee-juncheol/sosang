@@ -1,4 +1,4 @@
-//! RAW development of LUMIX RW2 files: decode, bring the sensor data to scene-linear V-Gamut,
+//! RAW development of LUMIX RW2 and DNG files: decode, bring the sensor data to scene-linear V-Gamut,
 //! adjust, encode as V-Log and apply the look's cube. The preview runs the same formulas in a
 //! WebGL shader (`src/rawDevelop.ts`); change both together.
 
@@ -6,6 +6,7 @@ use crate::denoise;
 use crate::effects::{self, Detail, Effects, Halo};
 use crate::image::{self, Rgb};
 use crate::{exif, Error};
+use crate::dng::{self, Dng};
 use rawler::decoders::RawDecodeParams;
 use rawler::rawsource::RawSource;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,10 @@ use std::sync::{Arc, Mutex};
 /// Scene-linear gain that puts the raw data where the camera's own exposure places it (18 % grey
 /// near 10 % of the white level). Measured on DC-S1M2 files.
 const BASE_GAIN: f32 = 1.8;
-/// Preview values are stored as `linear / RANGE` in 16 bits.
+/// `BaselineExposure` that Adobe gives DC-S1M2 files; a DNG is as much brighter or darker than
+/// `BASE_GAIN` as its own value differs, so the same photo looks the same as RW2 and as DNG.
+const BASE_EXPOSURE: f32 = -0.15;
+/// Preview values are stored as `linear / RANGE` in 16 bits, unless `Linear::range` is larger.
 pub const RANGE: f32 = 4.0;
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// The AI result of the last file, so changing sliders does not run the model again.
@@ -250,7 +254,10 @@ pub struct Lens {
 
 impl Lens {
     pub fn read(data: &[u8]) -> Option<Self> {
-        let info = ifd0_value(data, 0x0119)?;
+        Self::parse(ifd0_value(data, 0x0119)?)
+    }
+
+    fn parse(info: &[u8]) -> Option<Self> {
         let v = |i: usize| info.get(i * 2..i * 2 + 2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f64 / 32768.0);
         let lens = Lens { a: v(8)?, b: v(4)?, c: v(11)?, scale: 1.0 / (1.0 + v(5)?) };
         let on = info.get(14)? & 0x0f == 1;
@@ -273,6 +280,15 @@ impl Lens {
     }
 }
 
+/// Where the distortion values come from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Correction {
+    Camera(Lens),
+    /// The centre (fractions of the picture), half the diagonal it counts in (in halves of the
+    /// picture's own) and the factors of a DNG.
+    Dng { center: (f64, f64), half: f64, k: [f64; 4] },
+}
+
 /// Where each pixel of a corrected `width`×`height` picture comes from.
 struct Warp {
     center: (f64, f64),
@@ -284,15 +300,22 @@ struct Warp {
 impl Warp {
     const STEPS: usize = 1024;
 
-    fn new(lens: Lens, width: usize, height: usize) -> Self {
+    fn new(correction: Correction, width: usize, height: usize) -> Self {
         let ratio = (0..=Self::STEPS)
             .map(|i| {
                 let ru = (i.max(1)) as f64 / Self::STEPS as f64;
-                lens.source(ru) / ru
+                match correction {
+                    Correction::Camera(lens) => lens.source(ru) / ru,
+                    Correction::Dng { k, .. } => k[0] + ru * ru * (k[1] + ru * ru * (k[2] + ru * ru * k[3])),
+                }
             })
             .collect();
         let (w, h) = (width as f64, height as f64);
-        Warp { center: (w / 2.0, h / 2.0), half: (w * w + h * h).sqrt() / 2.0, ratio }
+        let (center, of) = match correction {
+            Correction::Camera(_) => ((0.5, 0.5), 1.0),
+            Correction::Dng { center, half, .. } => (center, half),
+        };
+        Warp { center: (w * center.0, h * center.1), half: (w * w + h * h).sqrt() / 2.0 * of, ratio }
     }
 
     #[inline]
@@ -435,60 +458,150 @@ pub fn embedded_jpeg(data: &[u8]) -> Option<&[u8]> {
     ifd0_value(data, 0x002e).filter(|j| j.starts_with(&[0xff, 0xd8]))
 }
 
+/// Small upright JPG of a RAW file, from the picture the camera or Lightroom put into it.
+pub fn thumbnail(data: Vec<u8>, edge: usize) -> Result<Vec<u8>, Error> {
+    let Some(dng) = Dng::read(std::io::Cursor::new(&data)) else {
+        return image::thumbnail(embedded_jpeg(&data).ok_or(Error::Unreadable)?, edge as u32);
+    };
+    let embedded = dng.picture(edge).and_then(|p| {
+        let bytes = data.get(p.at as usize..(p.at + p.len) as usize)?;
+        if p.jpeg {
+            return image::decode(bytes, Some(edge as u32)).ok().map(|d| d.image);
+        }
+        Some(Rgb { width: p.width, height: p.height, pixels: bytes.to_vec() })
+    });
+    let (picture, orientation) = match embedded {
+        Some(picture) => (picture, dng.orientation),
+        // Nothing inside: develop a small one, in plain sRGB.
+        None => {
+            let sensor = Sensor::read(data)?;
+            let (small, width, height) = shrunk(&sensor, edge, false);
+            let to_srgb = mul(&invert(&SRGB_TO_XYZ).ok_or(Error::Unsupported)?, &vgamut_to_xyz());
+            let pixels = small.iter().flat_map(|c| {
+                to_srgb.map(|m| {
+                    let v = (0..3).map(|k| m[k] * c[k] as f64).sum::<f64>().max(0.0);
+                    // Middle grey stays, highlights roll off.
+                    let v = v * 1.18 / (1.0 + v);
+                    (v.min(1.0).powf(1.0 / 2.2) * 255.0 + 0.5) as u8
+                })
+            });
+            (Rgb { width, height, pixels: pixels.collect() }, sensor.orientation)
+        }
+    };
+    image::encode_jpeg(&image::upright(&image::fit(&picture, edge), orientation), 82, None, None, None)
+}
+
 struct Sensor {
     raw: rawler::RawImage,
     x0: usize,
     y0: usize,
     width: usize,
     height: usize,
+    /// By place in the 2×2 pattern, or by colour when `mosaic` is off.
     black: [f32; 4],
     scale: [f32; 4],
     wb: [f32; 3],
     matrix: [[f32; 3]; 3],
+    gain: f32,
+    /// Off for a DNG whose pixels already have all three colours.
+    mosaic: bool,
     orientation: u16,
     exif: Option<Vec<u8>>,
-    lens: Option<Lens>,
+    lens: Option<Correction>,
     /// The AI picture (camera RGB, cropped size) and how much of it to use, 0…1.
     ai: Option<(Arc<Vec<u16>>, f32)>,
 }
 
 impl Sensor {
     fn open(path: &Path) -> Result<Self, Error> {
-        let mut data = std::fs::read(path).map_err(|e| Error::Read(e.to_string()))?;
-        if !plausible(&data) {
-            return Err(Error::Unreadable);
-        }
-        let jpeg = embedded_jpeg(&data);
-        let exif = jpeg.and_then(|j| exif::jpeg_header(j)?.exif.and_then(|r| j.get(r)).map(<[u8]>::to_vec));
-        let orientation = exif.as_deref().and_then(exif::Tiff::new).map_or(1, |t| t.orientation());
-        let lens = Lens::read(&data);
-        pixels_only(&mut data);
+        Self::read(std::fs::read(path).map_err(|e| Error::Read(e.to_string()))?)
+    }
+
+    fn read(mut data: Vec<u8>) -> Result<Self, Error> {
+        let dng = Dng::read(std::io::Cursor::new(&data));
+        let (exif, orientation, lens) = match &dng {
+            Some(dng) => {
+                let exif = exif::compact(&data);
+                dng.simplify(&mut data);
+                (exif, dng.orientation, dng.lumix_lens.as_deref().and_then(Lens::parse).map(Correction::Camera))
+            }
+            None => {
+                if !plausible(&data) {
+                    return Err(Error::Unreadable);
+                }
+                let jpeg = embedded_jpeg(&data);
+                let exif = jpeg.and_then(|j| exif::jpeg_header(j)?.exif.and_then(|r| j.get(r)).map(<[u8]>::to_vec));
+                let orientation = exif.as_deref().and_then(exif::Tiff::new).map_or(1, |t| t.orientation());
+                let lens = Lens::read(&data);
+                pixels_only(&mut data);
+                (exif, orientation, lens.map(Correction::Camera))
+            }
+        };
         // The decoder is third-party code reading untrusted files: a panic is an unsupported file.
-        let raw = std::panic::catch_unwind(move || {
+        let mut raw = std::panic::catch_unwind(move || {
             let source = RawSource::new_from_slice(&data);
             rawler::decode(&source, &RawDecodeParams::default())
         })
         .map_err(|_| Error::Unsupported)?
         .map_err(|_| Error::Unsupported)?;
-        if raw.cpp != 1 || !raw.camera.cfa.is_rgb() || raw.camera.cfa.width != 2 || raw.camera.cfa.height != 2 {
+        let mosaic = raw.cpp == 1;
+        if mosaic && (!raw.camera.cfa.is_rgb() || raw.camera.cfa.width != 2 || raw.camera.cfa.height != 2) || !mosaic && (raw.cpp != 3 || dng.is_none()) {
             return Err(Error::Unsupported);
+        }
+        if !matches!(&raw.data, rawler::RawImageData::Integer(px) if px.len() >= raw.width * raw.height * raw.cpp) {
+            return Err(Error::Unsupported);
+        }
+        let (mut black, mut white) = (raw.blacklevel.as_bayer_array(), raw.whitelevel.as_bayer_array());
+        if let Some(dng) = &dng {
+            if (dng.width, dng.height, dng.planes) != (raw.width, raw.height, raw.cpp) {
+                return Err(Error::Unsupported);
+            }
+            // The levels repeat from the active area on.
+            let b = &raw.blacklevel;
+            if b.width * b.height * b.cpp == b.levels.len() && !b.levels.is_empty() {
+                let level = |x: usize, y: usize, plane: usize| b.levels[((y % b.height) * b.width + x % b.width) * b.cpp + plane.min(b.cpp - 1)].as_f32();
+                black = [0, 1, 2, 3].map(|i| if mosaic { level((i & 1) + (dng.active.0 & 1), (i >> 1) + (dng.active.1 & 1), 0) } else { level(0, 0, i) });
+            }
+            if !mosaic {
+                let w = &raw.whitelevel.0;
+                white = [0, 1, 2, 3].map(|i| w[i.min(w.len() - 1)] as f32);
+            }
+            if !dng.changes.is_empty() {
+                change_values(&mut raw, dng, black, white);
+                (black, white) = ([0.0; 4], [65535.0; 4]);
+            }
         }
         let area = raw.crop_area.or(raw.active_area);
-        let (x0, y0, width, height) = area.map_or((0, 0, raw.width, raw.height), |r| (r.p.x, r.p.y, r.d.w, r.d.h));
-        let (x0, y0) = (x0 & !1, y0 & !1);
-        let width = width.min(raw.width.saturating_sub(x0)) & !1;
-        let height = height.min(raw.height.saturating_sub(y0)) & !1;
-        if width < 8 || height < 8 || !matches!(raw.data, rawler::RawImageData::Integer(_)) || raw.pixels_u16().len() < raw.width * raw.height {
+        let (mut x0, mut y0, mut width, mut height) = area.map_or((0, 0, raw.width, raw.height), |r| (r.p.x, r.p.y, r.d.w, r.d.h));
+        if mosaic {
+            (x0, y0) = (x0 & !1, y0 & !1);
+            if dng.is_some() {
+                // Begin on a red sample, which the AI noise reduction needs.
+                let red = (0..4).find(|i| raw.camera.cfa.color_at(i >> 1, i & 1) == 0).unwrap_or(0);
+                (x0, y0) = (x0 + (red & 1), y0 + (red >> 1));
+            }
+        }
+        width = width.min(raw.width.saturating_sub(x0)) & !1;
+        height = height.min(raw.height.saturating_sub(y0)) & !1;
+        if width < 8 || height < 8 {
             return Err(Error::Unsupported);
         }
-        let black = raw.blacklevel.as_bayer_array();
-        let white = raw.whitelevel.as_bayer_array();
+        let lens = lens.or_else(|| {
+            let (dng, w, h) = (dng.as_ref()?, width as f64, height as f64);
+            let dng::Warp { k, center } = dng.warp?;
+            let (left, top, aw, ah) = dng.active;
+            // The factors count from the centre to the farthest corner of the active area.
+            let (cx, cy) = (center.0 * aw as f64, center.1 * ah as f64);
+            let far = cx.max(aw as f64 - cx).hypot(cy.max(ah as f64 - cy));
+            Some(Correction::Dng { k, center: ((left as f64 + cx - x0 as f64) / w, (top as f64 + cy - y0 as f64) / h), half: far / (w.hypot(h) / 2.0) })
+        });
         let scale = [0, 1, 2, 3].map(|i| 1.0 / (white[i] - black[i]).max(1.0));
         let c = raw.wb_coeffs;
         let green = if c[1].is_finite() && c[1] > 0.0 { c[1] } else { 1.0 };
         let wb = [0, 1, 2].map(|i| if c[i].is_finite() && c[i] > 0.0 { c[i] / green } else { 1.0 });
         let matrix = camera_to_vgamut(&raw)?;
-        Ok(Sensor { raw, x0, y0, width, height, black, scale, wb, matrix, orientation, exif, lens, ai: None })
+        let gain = BASE_GAIN * dng.map_or(1.0, |d| (d.exposure - BASE_EXPOSURE).exp2());
+        Ok(Sensor { raw, x0, y0, width, height, black, scale, wb, matrix, gain, mosaic, orientation, exif, lens, ai: None })
     }
 
     /// One sensor value in 0…1 after white balance, clipped so blown highlights stay neutral.
@@ -501,15 +614,24 @@ impl Sensor {
         ((px[sy * self.raw.width + sx] as f32 - self.black[at]).max(0.0) * self.scale[at] * self.wb[color]).min(1.0)
     }
 
+    /// The same for a pixel that has all three colours.
+    #[inline]
+    fn full(&self, px: &[u16], x: usize, y: usize) -> [f32; 3] {
+        let at = ((self.y0 + y) * self.raw.width + self.x0 + x) * 3;
+        [0, 1, 2].map(|k| ((px[at + k] as f32 - self.black[k]).max(0.0) * self.scale[k] * self.wb[k]).min(1.0))
+    }
+
+    /// The AI noise reduction works on sensor values as the camera took them.
+    fn denoisable(&self) -> bool {
+        self.mosaic && self.color(0, 0) == 0 && self.color(1, 1) == 2
+    }
+
     /// Run the AI noise reduction (kept for the last file) and use `amount` (0…100) of it.
     fn denoise(&mut self, path: &Path, amount: f32, paths: Option<&denoise::Paths>) -> Result<(), Error> {
-        if amount <= 0.0 {
+        if amount <= 0.0 || !self.denoisable() {
             return Ok(());
         }
         let paths = paths.ok_or(Error::Unsupported)?;
-        if self.color(0, 0) != 0 || self.color(1, 1) != 2 {
-            return Err(Error::Unsupported);
-        }
         let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let mut cache = DENOISED.lock().map_err(|_| Error::Unsupported)?;
         let data = match cache.as_ref().filter(|c| c.0 == path && c.1 == stamp) {
@@ -546,11 +668,14 @@ impl Sensor {
     #[inline]
     fn scene(&self, c: [f32; 3]) -> [f32; 3] {
         let m = &self.matrix;
-        [0, 1, 2].map(|i| (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]) * BASE_GAIN)
+        [0, 1, 2].map(|i| (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]) * self.gain)
     }
 
     /// Malvar–He–Cutler demosaic of one pixel; edges mirror by two to keep the filter pattern.
     fn pixel(&self, px: &[u16], x: usize, y: usize) -> [f32; 3] {
+        if !self.mosaic {
+            return self.full(px, x, y);
+        }
         let mirror = |v: isize, n: usize| -> usize {
             let n = n as isize;
             (if v < 0 { v + 2 } else if v >= n { v - 2 } else { v }) as usize
@@ -583,6 +708,25 @@ impl Sensor {
             None => out,
         }
     }
+}
+
+/// Do what the DNG asks for on the sensor values; they fill 0…65535 afterwards.
+fn change_values(raw: &mut rawler::RawImage, dng: &Dng, black: [f32; 4], white: [f32; 4]) {
+    let (width, planes, (left, top, w, h)) = (raw.width, raw.cpp, dng.active);
+    let rawler::RawImageData::Integer(px) = &mut raw.data else { return };
+    rows(px, width * planes, |y, row| {
+        for (i, v) in row.iter_mut().enumerate() {
+            let (x, plane) = (i / planes, i % planes);
+            let at = if planes == 1 { (y & 1) * 2 + (x & 1) } else { plane };
+            let mut value = (*v as f32 - black[at]).max(0.0) / (white[at] - black[at]).max(1.0);
+            if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
+                for change in &dng.changes {
+                    value = change.apply(value, x - left, y - top, plane, (w, h));
+                }
+            }
+            *v = value.clamp(0.0, 1.0).mul_add(65535.0, 0.5) as u16;
+        }
+    });
 }
 
 fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
@@ -628,12 +772,17 @@ fn vgamut_to_xyz() -> [[f64; 3]; 3] {
 
 /// From the decoder's XYZ→camera matrix, rows normalised so white balanced white stays white.
 fn camera_to_vgamut(raw: &rawler::RawImage) -> Result<[[f32; 3]; 3], Error> {
+    // RW2 files have one for D65; a DNG may only have one for another light.
+    const LIGHTS: [&str; 10] = ["D65", "D55", "D75", "D50", "Daylight", "FineWeather", "Flash", "CloudyWeather", "Shade", "C"];
     let matrix = raw
         .color_matrix
         .iter()
-        .find(|(illuminant, _)| format!("{illuminant:?}") == "D65")
+        .filter(|(_, m)| m.len() == 9 || m.len() == 12)
+        .min_by_key(|(illuminant, _)| {
+            let name = format!("{illuminant:?}");
+            (LIGHTS.iter().position(|&l| l == name).unwrap_or(LIGHTS.len()), name)
+        })
         .map(|(_, m)| m)
-        .filter(|m| m.len() >= 9)
         .ok_or(Error::Unsupported)?;
     let xyz_to_cam = [0, 1, 2].map(|r| [0, 1, 2].map(|c| matrix[r * 3 + c] as f64));
     let mut srgb_to_cam = mul(&xyz_to_cam, &SRGB_TO_XYZ);
@@ -668,7 +817,7 @@ fn stored(x: usize, y: usize, w: usize, h: usize, orientation: u16) -> (usize, u
     }
 }
 
-/// Upright scene-linear preview pixels, `value / RANGE` in 16 bits.
+/// Upright scene-linear preview pixels in 16 bits, see `range`.
 pub struct Linear {
     pub width: usize,
     pub height: usize,
@@ -676,6 +825,10 @@ pub struct Linear {
     pub info: exif::CameraInfo,
     /// The file carries distortion values.
     pub lens: bool,
+    /// The AI noise reduction can work on it.
+    pub denoise: bool,
+    /// `data` and `small` hold `value / range`; more than `RANGE` for a DNG meant to be much brighter.
+    pub range: f32,
     /// Full upright size.
     pub full_width: usize,
     pub full_height: usize,
@@ -703,6 +856,14 @@ fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]
                 for bx in xa..xb {
                     for i in 0..4 {
                         let (sx, sy) = (bx * 2 + i % 2, by * 2 + i / 2);
+                        if !sensor.mosaic {
+                            let c = sensor.full(px, sx, sy);
+                            for k in 0..3 {
+                                sum[k] += c[k];
+                                count[k] += 1.0;
+                            }
+                            continue;
+                        }
                         let c = sensor.color(sx, sy).min(2);
                         sum[c] += sensor.value(px, sx, sy);
                         count[c] += 1.0;
@@ -744,6 +905,7 @@ fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]
 pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount: f32, paths: Option<&denoise::Paths>) -> Result<Linear, Error> {
     let mut sensor = Sensor::open(path)?;
     sensor.denoise(path, denoise_amount, paths)?;
+    let range = RANGE * (sensor.gain / BASE_GAIN).max(1.0);
     let upright = |edge: usize| {
         let (picture, w, h) = shrunk(&sensor, edge, correct_lens);
         let (uw, uh) = upright_size(w, h, sensor.orientation);
@@ -752,7 +914,7 @@ pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount:
             for x in 0..uw {
                 let (sx, sy) = stored(x, y, w, h, sensor.orientation);
                 for k in 0..3 {
-                    data[(y * uw + x) * 3 + k] = (picture[sy * w + sx][k] / RANGE).clamp(0.0, 1.0).mul_add(65535.0, 0.5) as u16;
+                    data[(y * uw + x) * 3 + k] = (picture[sy * w + sx][k] / range).clamp(0.0, 1.0).mul_add(65535.0, 0.5) as u16;
                 }
             }
         }
@@ -762,7 +924,7 @@ pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount:
     let (small, small_width, small_height) = upright(effects::HALO_EDGE);
     let info = sensor.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
     let (full_width, full_height) = upright_size(sensor.width, sensor.height, sensor.orientation);
-    Ok(Linear { lens: sensor.lens.is_some(), width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
+    Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), range, width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
 }
 
 /// Run `work` over the rows of `out` on all cores. Each core takes a few rows at a time, so the
@@ -1114,10 +1276,57 @@ mod tests {
         for ru in [0.05, 0.4, 0.8, 1.0] {
             assert!((lens.forward(lens.source(ru)) - ru).abs() < 1e-9);
         }
-        let warp = Warp::new(lens, 6000, 4000);
+        let warp = Warp::new(Correction::Camera(lens), 6000, 4000);
         let (x, y) = warp.source(2999, 1999);
         assert!((x - 2999.02).abs() < 0.1 && (y - 1999.02).abs() < 0.1, "{x} {y}");
         assert_eq!(Lens::read(b"II\x55\x00\x08\x00\x00\x00\x00\x00"), None);
+    }
+
+    /// A small DNG through the whole path: read, decode, turn upright.
+    #[test]
+    fn develops_a_small_dng() {
+        let data = crate::dng::tests::mosaic(16, 12);
+        let sensor = Sensor::read(data.clone()).unwrap();
+        assert_eq!((sensor.width, sensor.height, sensor.orientation, sensor.mosaic), (16, 12, 6, true));
+        assert!(sensor.denoisable() && sensor.lens.is_none());
+        // No BaselineExposure means 0, which is 0.15 EV above the usual LUMIX value.
+        assert!((sensor.gain / BASE_GAIN - 0.15f32.exp2()).abs() < 1e-5);
+        // Every sample is a quarter of the way to white and the balance is neutral.
+        let px = sensor.raw.pixels_u16();
+        assert!(sensor.pixel(px, 5, 5).iter().all(|v| (v - 0.25).abs() < 1e-3));
+        let jpeg = thumbnail(data, 160).unwrap();
+        let picture = image::decode(&jpeg, None).unwrap().image;
+        assert_eq!((picture.width, picture.height), (6, 8));
+    }
+
+    /// Damaged headers are refused or give some picture; nothing may hang, abort or take all memory.
+    /// SOSANG_DAMAGE runs it on a real DNG.
+    #[test]
+    fn damaged_dngs_do_no_harm() {
+        let real = std::env::var_os("SOSANG_DAMAGE").map(|p| std::fs::read(p).unwrap());
+        let runs = if real.is_some() { 200 } else { 2000 };
+        let data = real.unwrap_or_else(|| crate::dng::tests::mosaic(16, 12));
+        let parts = Dng::read(std::io::Cursor::new(&data)).unwrap().parts;
+        // The first directory and what comes after it, and the beginning of the picture data.
+        let ifd = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
+        let mut seed = 1u32;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % n
+        };
+        let mut opened = 0;
+        for _ in 0..runs {
+            let mut broken = data.clone();
+            for _ in 0..1 + next(3) {
+                let at = match next(3) {
+                    0 => parts[next(parts.len())].0 as usize + next(64),
+                    _ => ifd + next(1500.min(data.len() - ifd)),
+                };
+                broken[at] = next(256) as u8;
+            }
+            opened += usize::from(Sensor::read(broken).is_ok_and(|s| !shrunk(&s, 64, true).0.is_empty()));
+        }
+        assert!(opened > 0 && opened < runs, "{opened} of {runs}");
     }
 
     /// Set SOSANG_RW2 to a real file to check decoding end to end.
@@ -1146,7 +1355,11 @@ mod tests {
         let small = Output { webp: Some(72), long_edge: Some(1080), ..Default::default() };
         let webp = render_jpeg(path, Develop::default(), &Cube::new(vec![0.5; 33 * 33 * 33 * 3]).unwrap(), &small, None, 92, None).unwrap();
         assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
+        let t = std::time::Instant::now();
+        let thumb = thumbnail(std::fs::read(path).unwrap(), 160).unwrap();
+        eprintln!("thumbnail in {:?}, range {}, denoise {}, lens {}, {:?}", t.elapsed(), p.range, p.denoise, p.lens, p.info);
         if let Some(out) = std::env::var_os("SOSANG_OUT") {
+            std::fs::write(Path::new(&out).with_extension("thumb.jpg"), thumb).unwrap();
             std::fs::write(out, jpeg).unwrap();
         }
     }

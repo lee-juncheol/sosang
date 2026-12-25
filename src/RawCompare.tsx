@@ -40,7 +40,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
     const { canvas, renderer } = drawer.current
     if (!renderer || !(table ?? plain)) throw new Error('webgl')
     const crop = cropRect(small.width, small.height, ratio, offset)
-    renderer.setImage(small.data, small.width, small.height)
+    renderer.setImage(small.data, small.width, small.height, preview.range)
     renderer.setCube((table ?? plain)!)
     renderer.setDetail(detail)
     renderer.setHalo(table ? halo : null)

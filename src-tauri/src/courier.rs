@@ -53,7 +53,7 @@ pub async fn courier_pick_folder(app: AppHandle) -> Result<Option<String>, Comma
     .await
 }
 
-/// RAW files (RW2) in `folder`, and its subfolders when `recursive`.
+/// RAW files (RW2, DNG) in `folder`, and its subfolders when `recursive`.
 #[tauri::command]
 pub async fn raw_list(folder: String, recursive: bool) -> Result<Vec<PhotoEntry>, CommandError> {
     blocking(move || Ok(scan::list(folder.as_ref(), Kind::Raw, recursive, None)?)).await
@@ -84,13 +84,11 @@ fn read_raw(path: &str) -> Result<Vec<u8>, CommandError> {
     std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
 }
 
-/// Small upright JPEG from the camera's own JPG inside the RAW file.
+/// Small upright JPEG from the picture inside the RAW file.
 #[tauri::command]
 pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
     blocking(move || {
-        let data = read_raw(&path)?;
-        let jpeg = raw::embedded_jpeg(&data).ok_or(Error::Unreadable)?;
-        Ok(Response::new(image::thumbnail(jpeg, 160)?))
+        Ok(Response::new(raw::thumbnail(read_raw(&path)?, 160)?))
     })
     .await
 }
@@ -166,7 +164,7 @@ pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
 }
 
 /// Scene-linear preview. Body: 4-byte little-endian length of a JSON header ({width, height,
-/// fullWidth, fullHeight, info, lens, smallWidth, smallHeight}), the header, then 16-bit little-endian
+/// fullWidth, fullHeight, info, lens, denoise, range, smallWidth, smallHeight}), the header, then 16-bit little-endian
 /// RGB of the preview and of the small copy (see `raw::Linear::small`).
 #[tauri::command]
 pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
@@ -175,7 +173,7 @@ pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<b
             return Err(Error::Unsupported.into());
         }
         let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
-        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "smallWidth": p.small_width, "smallHeight": p.small_height });
+        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "range": p.range, "smallWidth": p.small_width, "smallHeight": p.small_height });
         let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
         let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);
         body.extend_from_slice(&(header.len() as u32).to_le_bytes());

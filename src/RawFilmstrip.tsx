@@ -41,7 +41,7 @@ export function RawFilmstrip({ t, photos, edits, active, selected, onSelect }: {
   }, [])
   return <ul ref={strip} className="raw-strip" aria-label={t('필름스트립')}>
     {photos.map(photo => { const edit = edits[photo.path]; return <li key={photo.path}>
-      <button type="button" title={photo.name} aria-current={photo.path === active} aria-pressed={selected.has(photo.path)} className={edit?.flag === -1 ? 'rejected' : ''}
+      <button type="button" data-photo={photo.path} title={photo.name} aria-current={photo.path === active} aria-pressed={selected.has(photo.path)} className={edit?.flag === -1 ? 'rejected' : ''}
         onClick={e => onSelect(photo.path, { toggle: e.metaKey || e.ctrlKey, range: e.shiftKey })}>
         <Thumb photo={photo}/>
         <span className="raw-marks">{edit?.flag === 1 && <b aria-label={t('채택')}>⚑</b>}{edit?.flag === -1 && <b aria-label={t('제외')}>✕</b>}{edit?.rating ? <em>{'★'.repeat(edit.rating)}</em> : null}{edit?.look && <u>LUT</u>}</span>

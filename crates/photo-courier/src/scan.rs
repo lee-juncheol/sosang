@@ -20,7 +20,7 @@ pub struct PhotoEntry {
 pub enum Kind {
     /// Photos this app can send (JPG / JPEG and HEIF: HIF / HEIC / HEIF).
     Sendable,
-    /// RAW files the app can develop (LUMIX RW2).
+    /// RAW files the app can develop (LUMIX RW2 and DNG).
     Raw,
     /// Settings files of RAW photos (`sidecar`).
     Settings,
@@ -43,7 +43,11 @@ pub fn is_sendable(path: &Path) -> bool {
 
 /// A file the RAW developing view can open.
 pub fn is_raw(path: &Path) -> bool {
-    matches!(ext(path).as_deref(), Some("rw2"))
+    matches!(ext(path).as_deref(), Some("rw2" | "dng"))
+}
+
+pub fn is_dng(path: &Path) -> bool {
+    ext(path).as_deref() == Some("dng")
 }
 
 fn ext(path: &Path) -> Option<String> {

@@ -318,8 +318,12 @@ export const courierExport = (source: string, destination: string, level: number
 
 // RAW developing (app only). Shapes match src-tauri/src/courier.rs.
 export type RawPreview = { width: number; height: number; fullWidth: number; fullHeight: number; info: CourierInfo; lens: boolean; data: Uint16Array
+  /** AI noise reduction can work on this file. */
+  denoise: boolean
+  /** `data` and `small` hold `linear / range` in 16 bits. */
+  range: number
   /** The small copy the saved photo takes its glow, clarity and brightness from. */
-  small: { data: Uint16Array; width: number; height: number } }
+  small: { data: Uint16Array; width: number; height: number; range: number } }
 export const rawList = (folder: string, recursive: boolean) => courierCall<CourierPhoto[]>('raw_list', { folder, recursive })
 /** Settings files next to the photos; `path` is null when the photo has another name now. */
 export type RawFoundEdit = { file: string; path: string | null; id: string; saved: number; newer: boolean; edit: unknown }
@@ -338,7 +342,7 @@ export async function rawPreview(path: string, edge: number, lens = true, denois
   const length = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Omit<RawPreview, 'data' | 'small'> & { smallWidth: number; smallHeight: number }
   const { smallWidth, smallHeight, ...rest } = header, from = 4 + length, middle = from + rest.width * rest.height * 6
-  return { ...rest, data: new Uint16Array(bytes.slice(from, middle).buffer), small: { data: new Uint16Array(bytes.slice(middle).buffer), width: smallWidth, height: smallHeight } }
+  return { ...rest, data: new Uint16Array(bytes.slice(from, middle).buffer), small: { data: new Uint16Array(bytes.slice(middle).buffer), width: smallWidth, height: smallHeight, range: rest.range } }
 }
 /** Fill the screen with the window and back; the Mac keeps it on the same space. The change takes
  *  the keyboard from the page there, so the page asks for it back. */

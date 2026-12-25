@@ -4,6 +4,7 @@
 
 pub mod adjust;
 pub mod denoise;
+pub mod dng;
 pub mod effects;
 pub mod exif;
 pub mod heif;

@@ -200,6 +200,73 @@ impl<'a> Tiff<'a> {
     }
 }
 
+/// The capture details of a whole DNG or TIFF file as a block of their own, small enough for a
+/// JPG: without the picture, the previews and the maker's private data.
+pub fn compact(file: &[u8]) -> Option<Vec<u8>> {
+    const IFD_GPS: u16 = 0x8825;
+    const MAIN: &[u16] = &[0x010E, 0x010F, 0x0110, TAG_ORIENTATION, 0x011A, 0x011B, 0x0128, 0x0131, 0x0132, 0x013B, 0x8298];
+    const LARGEST: usize = 4096;
+    let t = Tiff::new(file)?;
+    let ifd0 = t.ifd0()?;
+    let pick = |ifd: usize, wanted: &dyn Fn(u16) -> bool| -> Vec<(u16, u16, u32, Vec<u8>)> {
+        let mut out: Vec<_> = t.entries(ifd).into_iter().filter(|e| wanted(e.tag)).filter_map(|e| {
+            let size = match e.kind {
+                1 | 2 | 6 | 7 => 1,
+                3 | 8 => 2,
+                4 | 9 | 11 => 4,
+                5 | 10 | 12 => 8,
+                _ => return None,
+            };
+            let len = (e.count as usize).checked_mul(size).filter(|&n| n <= LARGEST)?;
+            let at = if len <= 4 { e.at + 8 } else { t.u32(e.at + 8)? as usize };
+            Some((e.tag, e.kind, e.count, file.get(at..at.checked_add(len)?)?.to_vec()))
+        }).collect();
+        out.sort_by_key(|e| e.0);
+        out.dedup_by_key(|e| e.0);
+        out
+    };
+    let main = pick(ifd0, &|tag| MAIN.contains(&tag));
+    // Not the maker's block, whose own offsets would no longer be right, nor other directories.
+    let exif = t.sub_ifd(ifd0, IFD_EXIF).map(|ifd| pick(ifd, &|tag| !matches!(tag, 0x927C | 0xA005))).unwrap_or_default();
+    let gps = t.sub_ifd(ifd0, IFD_GPS).map(|ifd| pick(ifd, &|_| true)).unwrap_or_default();
+
+    let short = |v: u16| if t.little { v.to_le_bytes() } else { v.to_be_bytes() };
+    let long = |v: u32| if t.little { v.to_le_bytes() } else { v.to_be_bytes() };
+    let size = |list: &[(u16, u16, u32, Vec<u8>)]| 2 + list.len() * 12 + 4 + list.iter().map(|e| if e.3.len() > 4 { e.3.len().next_multiple_of(2) } else { 0 }).sum::<usize>();
+    let exif_at = 8 + size(&main) + 12 * (usize::from(!exif.is_empty()) + usize::from(!gps.is_empty()));
+    let gps_at = exif_at + if exif.is_empty() { 0 } else { size(&exif) };
+    let mut main = main;
+    for (tag, list, at) in [(IFD_EXIF, &exif, exif_at), (IFD_GPS, &gps, gps_at)] {
+        if !list.is_empty() {
+            main.push((tag, 4, 1, long(at as u32).to_vec()));
+        }
+    }
+    main.sort_by_key(|e| e.0);
+    let mut out = file[..4].to_vec();
+    out.extend(long(8));
+    for list in [&main, &exif, &gps].into_iter().filter(|l| !l.is_empty()) {
+        let mut after = out.len() + 2 + list.len() * 12 + 4;
+        let mut tail = Vec::new();
+        out.extend(short(list.len() as u16));
+        for (tag, kind, count, value) in list {
+            out.extend(short(*tag));
+            out.extend(short(*kind));
+            out.extend(long(*count));
+            if value.len() <= 4 {
+                out.extend(value.iter().copied().chain([0; 4]).take(4));
+            } else {
+                out.extend(long(after as u32));
+                tail.extend(value);
+                tail.resize(tail.len().next_multiple_of(2), 0);
+                after += value.len().next_multiple_of(2);
+            }
+        }
+        out.extend(long(0));
+        out.extend(tail);
+    }
+    (out.len() < 60_000).then_some(out)
+}
+
 /// Capture details shown over the preview.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -330,6 +397,20 @@ pub(crate) mod tests {
             assert_eq!(info.exposure, Some([1, 250]));
             assert_eq!(info.f_number, Some(2.8));
             assert_eq!(info.iso, Some(800));
+        }
+    }
+
+    #[test]
+    fn the_compact_block_keeps_the_details_and_leaves_the_rest() {
+        for little in [true, false] {
+            let mut data = sample_tiff(little, 6, &[0xFF, 0xD8, 1, 2]);
+            data.extend([9; 100_000]);
+            let out = compact(&data).unwrap();
+            assert!(out.len() < 300);
+            let (all, kept) = (Tiff::new(&data).unwrap(), Tiff::new(&out).unwrap());
+            assert_eq!((kept.info(), kept.orientation()), (all.info(), 6));
+            assert_eq!(kept.thumbnail(), None);
+            assert!(normalized(&out, 10, 20).is_some());
         }
     }
 

@@ -48,8 +48,10 @@ function GaugeValue({ label, value, min, max, step, digits, text, disabled, onCh
     onPointerUp={e => { const s = scrub.current; scrub.current = null; if (s && !s.moved) e.currentTarget.focus() }}/>
 }
 
-/** Move a gauge by whole steps, or reset it, from outside: the keys of the RAW tab. */
-export const nudge = (gauge: Element, detail: { by: number } | 'reset') => gauge.dispatchEvent(new CustomEvent('raw-nudge', { detail }))
+type Nudge = { by: number } | 'reset' | 'show'
+/** Move a gauge by whole steps, or reset it, from outside: the keys and menus of the RAW tab.
+ *  `show` reports another value and then the present one, which tells what the gauge changes. */
+export const nudge = (gauge: Element, detail: Nudge) => gauge.dispatchEvent(new CustomEvent('raw-nudge', { detail }))
 
 /** One line of the panel: name, thin track, number. Double-click the name or the track to reset.
  *  `settled` is false while a drag is still going on. */
@@ -60,10 +62,11 @@ export function RawGauge({ label, value, min = -100, max = 100, step = 1, neutra
   const text = `${min < 0 && value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}${suffix}`
   const reset = () => onChange(neutral, true)
   const row = useRef<HTMLDivElement>(null)
-  const nudged = useRef<(detail: { by: number } | 'reset') => void>(() => {})
+  const nudged = useRef<(detail: Nudge) => void>(() => {})
   nudged.current = detail => {
     if (disabled) return
     if (detail === 'reset') { flushSync(reset); return }
+    if (detail === 'show') { onChange(value === min ? max : min, true); onChange(value, true); return }
     const next = typedNumber(String(value + detail.by * step), min, max, step)
     // Drawn at once, so that the next press adds to this one.
     if (next !== null && next !== value) flushSync(() => onChange(next, false))
