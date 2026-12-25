@@ -6,6 +6,9 @@ use std::io::{Read, Seek, SeekFrom};
 
 const MAX_VALUE: u64 = 16 * 1024 * 1024;
 const MAX_PIXELS: usize = 250_000_000;
+/// Larger pictures made by Lightroom's Super Resolution would need gigabytes of memory; for
+/// those the sensor picture is developed.
+const MAX_ENHANCED: usize = 110_000_000;
 /// Even a compressed empty picture has some data.
 const MOST_PER_BYTE: usize = 2000;
 /// What the decoder needs to know, from the main directory and from the sensor picture's.
@@ -295,6 +298,9 @@ pub struct Dng {
     pub planes: usize,
     /// Left, top, width and height of the part that got light.
     pub active: (usize, usize, usize, usize),
+    /// The same for the crop, where the picture itself does not say it: one that Lightroom
+    /// enhanced has neither crop nor lens values of its own, they stand with the sensor picture.
+    pub crop: Option<(usize, usize, usize, usize)>,
     /// Strips or tiles of the sensor picture: position and length.
     pub parts: Vec<(u64, u64)>,
     pub orientation: u16,
@@ -337,21 +343,31 @@ impl Dng {
                 all.push(r.ifd(at as u64)?.0);
             }
         }
-        let mut found = None;
+        // The sensor picture, and the one Lightroom made of it with Enhance (noise removed, or
+        // more detail). That one comes first: it is what such a file was saved for.
+        let (mut found, mut enhanced) = (None, None);
         let mut pictures = Vec::new();
         for ifd in &all {
             let (Some(width), Some(height), Some(compression)) = (r.int(ifd, 0x0100), r.int(ifd, 0x0101), r.int(ifd, 0x0103)) else { continue };
             let planes = r.int(ifd, 0x0115).unwrap_or(1);
+            let use_as = r.int(ifd, 0x00fe).unwrap_or(0);
+            if use_as == 16 && (width.saturating_mul(height) > MAX_ENHANCED || planes != 3 || r.int(ifd, 0x0153).unwrap_or(1) != 1) {
+                continue;
+            }
             if !(1..=65_000).contains(&width) || !(1..=65_000).contains(&height) || width * height > MAX_PIXELS || !(1..=4).contains(&planes) {
                 return None;
             }
             // 1 chunky, 2 one plane after the other.
             let separate = r.int(ifd, 0x011c) == Some(2);
-            let reduced = r.int(ifd, 0x00fe).unwrap_or(0) & 1 == 1;
+            let reduced = use_as & 1 == 1;
             let parts = r.parts(ifd, width, height, if separate { planes } else { 1 });
             if !reduced {
-                if found.is_none() && matches!(compression, 1 | 7 | 8 | 0x884c | 52546) {
-                    found = Some((ifd.clone(), width, height, planes, parts?));
+                if matches!(compression, 1 | 7 | 8 | 0x884c | 52546) {
+                    if use_as == 16 && enhanced.is_none() {
+                        enhanced = parts.map(|parts| (ifd.clone(), width, height, planes, parts));
+                    } else if use_as != 16 && found.is_none() {
+                        found = Some((ifd.clone(), width, height, planes, parts?));
+                    }
                 }
                 continue;
             }
@@ -364,11 +380,43 @@ impl Dng {
                 pictures.push(Picture { width, height, jpeg, at: *at, len: *len });
             }
         }
-        let (raw, width, height, planes, parts) = found?;
-        let active = match r.numbers(&raw, 0xc68d).as_deref() {
+        let sensor = found.as_ref().map(|f| (f.0.clone(), f.1, f.2));
+        let from_sensor = enhanced.is_some();
+        let (raw, width, height, planes, parts) = enhanced.or(found)?;
+        let mut active_of = |ifd: &Ifd, width: usize, height: usize| match r.numbers(ifd, 0xc68d).as_deref() {
             Some(&[top, left, bottom, right]) if top < bottom && left < right && bottom <= height as f64 && right <= width as f64 => (left as usize, top as usize, (right - left) as usize, (bottom - top) as usize),
             _ => (0, 0, width, height),
         };
+        let mut active = active_of(&raw, width, height);
+        let mut crop = None;
+        // Where the lens correction stands.
+        let mut lens = raw.clone();
+        if let Some((ifd, w, h)) = sensor.filter(|_| from_sensor) {
+            // Super Resolution doubles the sides.
+            let (across, down) = (width as f64 / w as f64, height as f64 / h as f64);
+            let same_shape = (across - down).abs() < 0.01;
+            let place = |(x, y, w, h): (usize, usize, usize, usize)| {
+                let [x, w] = [x, w].map(|v| (v as f64 * across).round() as usize);
+                let [y, h] = [y, h].map(|v| (v as f64 * down).round() as usize);
+                (x, y, w, h)
+            };
+            let has = |tag| raw.iter().any(|f| f.tag == tag);
+            if same_shape && !has(0xc68d) {
+                let sensor_active = active_of(&ifd, w, h);
+                active = place(sensor_active);
+                if !has(0xc620) {
+                    if let (Some(&[x, y]), Some(&[cw, ch])) = (r.numbers(&ifd, 0xc61f).as_deref(), r.numbers(&ifd, 0xc620).as_deref()) {
+                        let (left, top, aw, ah) = sensor_active;
+                        if x >= 0.0 && y >= 0.0 && cw >= 1.0 && ch >= 1.0 && x + cw <= aw as f64 && y + ch <= ah as f64 {
+                            crop = Some(place((left + x as usize, top + y as usize, cw as usize, ch as usize)));
+                        }
+                    }
+                }
+            }
+            if same_shape && !has(0xc74e) {
+                lens = ifd;
+            }
+        }
         if width * height > parts.iter().map(|p| p.1 as usize).sum::<usize>().saturating_mul(MOST_PER_BYTE) || len > u32::MAX as u64 - 4096 {
             return None;
         }
@@ -383,13 +431,14 @@ impl Dng {
             }
         }
         fields.sort_by_key(|f| f.tag);
-        let list = |r: &mut Reader<_>, tag| r.raw(&raw, tag).map(|v| v.1).unwrap_or_default();
-        let (second, third) = (list(&mut r, 0xc741), list(&mut r, 0xc74e));
+        let mut list = |ifd: &Ifd, tag| r.raw(ifd, tag).map(|v| v.1).unwrap_or_default();
+        let (second, third) = (list(&raw, 0xc741), list(&lens, 0xc74e));
         Some(Dng {
             width,
             height,
             planes,
             active,
+            crop,
             parts,
             orientation: r.int(&main, 0x0112).filter(|v| (1..=8).contains(v)).unwrap_or(1) as u16,
             exposure: r.numbers(&main, 0xc62a).and_then(|v| v.first().copied()).filter(|v| v.is_finite()).map_or(0.0, |v| v.clamp(-5.0, 5.0) as f32),
@@ -415,7 +464,8 @@ impl Dng {
             data.extend(short(f.tag));
             data.extend(short(f.kind));
             data.extend(long(f.count));
-            data.extend(f.value);
+            // The only picture that is left is the main one.
+            data.extend(if f.tag == 0x00fe { [0; 4] } else { f.value });
         }
         data.extend([0; 4]);
     }
@@ -524,6 +574,46 @@ pub(crate) mod tests {
         let at = other.windows(2).position(|w| w == [0x12, 0xc6]).unwrap();
         other[at] = 0x13;
         assert_eq!(Dng::read(Cursor::new(&other)), None);
+    }
+
+    #[test]
+    fn the_picture_lightroom_enhanced_comes_first() {
+        // A second directory with 8×6 colour pixels, as Enhance adds one.
+        let with = |use_as: u32, planes: u32, format: u32, bytes: u32| {
+            let warp: Vec<u8> = 1u32.to_be_bytes().into_iter().chain([1.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5f64].into_iter().flat_map(f64::to_be_bytes)).collect();
+            let warp = list(1, &warp);
+            let n = warp.len();
+            let mut data = sample(vec![field(0x014a, 4, &[0]), field(0xc68d, 3, &[0, 0, 6, 8]), field(0xc61f, 3, &[1, 1]), field(0xc620, 3, &[6, 4]), (0xc74e, 7, warp, n)]);
+            let link = (106..).step_by(12).find(|&i| data[i..i + 2] == [0x4a, 0x01]).unwrap();
+            let pixels = data.len() as u32;
+            data.extend(vec![1; 288]);
+            let at = data.len() as u32;
+            data[link + 8..link + 12].copy_from_slice(&at.to_le_bytes());
+            let fields = [
+                field(0x00fe, 4, &[use_as]), field(0x0100, 4, &[8]), field(0x0101, 4, &[6]), field(0x0103, 3, &[1]), field(0x0106, 3, &[34892]),
+                field(0x0111, 4, &[pixels]), field(0x0115, 3, &[planes]), field(0x0116, 4, &[6]), field(0x0117, 4, &[bytes]), field(0x0153, 3, &[format]),
+            ];
+            data.extend((fields.len() as u16).to_le_bytes());
+            for (tag, kind, bytes, count) in fields {
+                data.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+                data.extend((count as u32).to_le_bytes());
+                data.extend(bytes.into_iter().chain([0; 4]).take(4));
+            }
+            data.extend([0; 4]);
+            (data, pixels as u64)
+        };
+        let (mut data, at) = with(16, 3, 1, 288);
+        let dng = Dng::read(Cursor::new(&data)).unwrap();
+        assert_eq!((dng.planes, &dng.parts[..], dng.orientation), (3, &[(at, 288)][..], 6));
+        // The crop and the lens correction stand with the sensor picture.
+        assert_eq!((dng.crop, dng.active, dng.warp.is_some()), (Some((1, 1, 6, 4)), (0, 0, 8, 6), true));
+        dng.simplify(&mut data);
+        let alone = Dng::read(Cursor::new(&data)).unwrap();
+        assert_eq!((alone.planes, &alone.parts), (3, &dng.parts));
+        // A mask, one in floating point or one that is cut off: the sensor picture.
+        for (data, _) in [with(4, 1, 1, 288), with(16, 3, 3, 288), with(16, 3, 1, 9_000)] {
+            assert_eq!(Dng::read(Cursor::new(&data)).unwrap().planes, 1);
+        }
     }
 
     #[test]

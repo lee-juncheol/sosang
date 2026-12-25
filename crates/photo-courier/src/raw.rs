@@ -573,6 +573,9 @@ impl Sensor {
         }
         let area = raw.crop_area.or(raw.active_area);
         let (mut x0, mut y0, mut width, mut height) = area.map_or((0, 0, raw.width, raw.height), |r| (r.p.x, r.p.y, r.d.w, r.d.h));
+        if let Some(crop) = dng.as_ref().and_then(|d| d.crop) {
+            (x0, y0, width, height) = crop;
+        }
         if mosaic {
             (x0, y0) = (x0 & !1, y0 & !1);
             if dng.is_some() {
