@@ -30,10 +30,12 @@ const TITLE_STRIDE: usize = 776;
 /// DC-S9 firmware 2.0 and 2.1 put 4 more bytes in front of each 776-byte title entry (the
 /// layout numbers they sent on 2026-12-17: 41 entries 780 bytes apart, then a 192-byte block
 /// per entry laid out as on the L10, display switch included; a card file from such a body,
-/// 2026-12-18, agrees). The 4 bytes start with 1 on every used entry; what they hold is not
-/// known, so LUTs are added with those bytes left as they are, and deleting or moving entries
-/// stays off.
+/// 2026-12-18, agrees). The first of the 4 bytes is 1 on every used entry and 0 on every empty
+/// one (three card files, one with 21 empty entries, 2026-12-25), so adding a LUT sets it to
+/// [`LEAD_USED`], and emptying an entry clears all 4 bytes. The third byte differs between used
+/// entries and what it holds is not known: it moves with its LUT.
 const LONG_TITLE_LEAD: usize = 4;
+const LEAD_USED: u8 = 1;
 const TITLE_HEADER: usize = 8;
 const TITLE_NAME_BYTES: usize = 512;
 /// Link value of an empty title entry.
@@ -49,6 +51,14 @@ const SELECTED_PAYLOAD: usize = 28;
 const SELECTED_AT: usize = 4;
 /// Bytes from `SELECTED_AT` that may name an entry (byte 4 and the 13 that follow it).
 const SELECTED_BYTES: usize = 14;
+/// The same two items on DC-S9 (card files from firmware 1.4 and 2.x): stored once, as
+/// `[id u16][length u16 = 20, header included][1 u16]`, 13 selection bytes and one more byte
+/// (2 in every file). Here a byte is the entry itself, counted from 0, or `title_count` for "no
+/// LUT": one file selects entry 0, and a file with only 11 used entries holds 41. DC-S5M2 and
+/// DC-G9M2 use this form too, but only 0 was seen there, so their selection is not read.
+const S9_MODEL: &str = "DC-S9";
+const S9_SELECTED_HEADER: [u8; 4] = [20, 0, 1, 0];
+const S9_SELECTED_BYTES: usize = 13;
 /// Entries 0 (Vlog_709) and 1 (ARRI 709) came with the camera and are never changed.
 const BUILT_IN_ENTRIES: usize = 2;
 const EXTRA_STRIDE: usize = 192;
@@ -174,15 +184,6 @@ pub enum BaseStyle {
     VLog,
 }
 
-impl BaseStyle {
-    fn code(self) -> u16 {
-        match self {
-            BaseStyle::Standard => 0,
-            BaseStyle::VLog => 49,
-        }
-    }
-}
-
 /// A LUT to store with [`SettingsBlob::with_luts`].
 #[derive(Debug, Clone, Copy)]
 pub struct NewLut<'a> {
@@ -198,7 +199,8 @@ pub struct LibraryEntry {
     /// Entry index in the table (0 = built-in Vlog_709).
     pub index: usize,
     pub name: String,
-    /// Raw base-style code (0 = STD, 49 = V-Log, 37 = ARRI 709, 10 = Vlog_709).
+    /// Raw base-style code (0 = STD, 37 = ARRI 709, 10 = Vlog_709; V-Log differs by body, see
+    /// `SettingsBlob::vlog_code`).
     pub style_code: u16,
     pub in_use: bool,
 }
@@ -214,12 +216,18 @@ struct Layout {
     /// L10: after the title entries comes one 192-byte block per entry whose byte 188 is the
     /// camera menu's LUT display switch (1 = shown). The S1II has no such block.
     shown: Option<usize>,
-    /// Whether the title table has a size a tested body uses (776 bytes per entry, or 776 + 192
-    /// as on the L10). Other sizes are read but never written.
+    /// Whether the title table has a size a known body uses (776 bytes per entry, 776 + 192 as
+    /// on the L10, or 780 + 192 as on DC-S9 firmware 2.x). Other sizes are read but never written.
     writable: bool,
-    /// Whether LUTs can be added: on writable tables, and on [`LONG_TITLE_LEAD`] tables with the
-    /// 192-byte blocks, leaving each entry's leading bytes untouched.
-    addable: bool,
+}
+
+/// Offsets of the first selection byte of each selection item ([`ITEMS_SELECTED`]).
+#[derive(Debug, Clone, Copy)]
+enum Selection {
+    /// Three copies of each; a byte is entry + 1, `title_count + 1` = no LUT.
+    Copies([[usize; 3]; 2]),
+    /// DC-S9: one of each; a byte is the entry, `title_count` = no LUT.
+    Single([usize; 2]),
 }
 
 /// A validated settings blob (`[prop][len][datalen][data...][checksum]`).
@@ -228,8 +236,7 @@ pub struct SettingsBlob {
     bytes: Vec<u8>,
     layout: Layout,
     model: String,
-    /// Payload offsets of the three copies of each selection item ([`ITEMS_SELECTED`]).
-    selected_at: Option<[[usize; 3]; 2]>,
+    selected_at: Option<Selection>,
 }
 
 impl std::fmt::Debug for SettingsBlob {
@@ -408,14 +415,18 @@ impl SettingsBlob {
         // LUT section payload: [u32 0x0C][records of (u32 len + len bytes)...][8 trailing bytes on fw 1.5]
         // Card files saved by DC-S9 (fw 1.4), DC-G9M2 (fw 2.3) and DC-S5M2 (fw 3.2) number both
         // items one higher and start their payloads with 0 instead of 0x0A / 0x0C; the rest is
-        // laid out as on the S1II. Their menu-selection items were not found.
+        // laid out as on the S1II. Their menu selection has its own form, see `S9_MODEL`.
         // Bodies whose items are numbered otherwise (DC-S9 fw 2.0 failed here, 2026-12-14) are
         // found by the items' shape instead, see `items_by_shape`.
         let layout = Self::find_layout(&bytes).map_err(|e| match e {
             Error::Format(reason, detail) => Error::Layout { reason, detail, shape: layout_shape(&bytes) },
             other => other,
         })?;
-        let selected_at = Self::find_selected(&bytes);
+        let selected_at = if model == S9_MODEL {
+            Self::find_selected_s9(&bytes).map(Selection::Single)
+        } else {
+            Self::find_selected(&bytes).map(Selection::Copies)
+        };
         Ok(Self { bytes, layout, model, selected_at })
     }
 
@@ -444,9 +455,8 @@ impl SettingsBlob {
         let record_count = (llen - 4) / record_len;
         let title_count = record_count;
         let shown = (title_bytes == title_count * (stride + EXTRA_STRIDE)).then(|| t + 8 + title_count * stride + EXTRA_SHOWN_AT);
-        let writable = lead == 0 && (title_bytes == title_count * TITLE_STRIDE || shown.is_some());
-        let addable = writable || (lead == LONG_TITLE_LEAD && shown.is_some());
-        let layout = Layout { titles: t + 8 + lead, stride, title_count, records: l + 4, record_count, shown, writable, addable };
+        let writable = shown.is_some() || (lead == 0 && title_bytes == title_count * TITLE_STRIDE);
+        let layout = Layout { titles: t + 8 + lead, stride, title_count, records: l + 4, record_count, shown, writable };
         for r in 0..record_count {
             if u32_at(&bytes, layout.records + r * record_len) != LUT_RECORD_LEN {
                 return Err(Error::Format(Reason::RecordLength, format!("LUT record {r} has an unexpected length")));
@@ -508,12 +518,6 @@ impl SettingsBlob {
         self.layout.writable
     }
 
-    /// Whether LUTs can be added to this blob; true wherever [`Self::writable`] is, and on
-    /// bodies whose entries carry leading bytes of unknown meaning (see [`LONG_TITLE_LEAD`]).
-    pub fn addable(&self) -> bool {
-        self.layout.addable
-    }
-
     /// Read a settings file the camera saved to its card (`AD_LUMIX/CAMSET/CAMSETnn.DAT`). It
     /// holds the same data as a USB read without the 12-byte property header, and its last
     /// byte is the same checksum.
@@ -543,6 +547,48 @@ impl SettingsBlob {
             }
         }
         Some(at)
+    }
+
+    /// The same for DC-S9 (see [`S9_MODEL`]).
+    fn find_selected_s9(bytes: &[u8]) -> Option<[usize; 2]> {
+        let mut at = [0usize; 2];
+        for (item, slot) in ITEMS_SELECTED.iter().zip(at.iter_mut()) {
+            let id = item.to_le_bytes();
+            let mut found = (0x40..bytes.len().saturating_sub(20)).filter(|&o| bytes[o..o + 2] == id && bytes[o + 2..o + 6] == S9_SELECTED_HEADER);
+            *slot = found.next()? + 6;
+            if found.next().is_some() {
+                return None;
+            }
+        }
+        // The two items follow each other in every file read so far.
+        (at[1] == at[0] + 20).then_some(at)
+    }
+
+    /// The style code this body gives V-Log LUTs, which it also leaves on empty entries. It
+    /// depends on the body: 49 on DC-S1M2 and DC-L10, 48 on DC-S9, 47 on DC-G9M2, 46 on DC-S5M2.
+    fn vlog_code(&self) -> u16 {
+        (BUILT_IN_ENTRIES..self.layout.title_count)
+            .find(|&k| self.link(k) == EMPTY_LINK)
+            .map(|k| u16_at(&self.bytes, self.title_offset(k) + 6))
+            .filter(|&code| code != 0)
+            .unwrap_or(match self.model.as_str() {
+                S9_MODEL => 48,
+                "DC-G9M2" => 47,
+                "DC-S5M2" => 46,
+                _ => 49,
+            })
+    }
+
+    fn style_code(&self, style: BaseStyle) -> u16 {
+        match style {
+            BaseStyle::Standard => 0,
+            BaseStyle::VLog => self.vlog_code(),
+        }
+    }
+
+    /// Offset of the bytes in front of title entry `index`, on bodies that have them.
+    fn lead_offset(&self, index: usize) -> Option<usize> {
+        (self.layout.stride == TITLE_STRIDE + LONG_TITLE_LEAD).then(|| self.title_offset(index) - LONG_TITLE_LEAD)
     }
 
     pub fn model(&self) -> &str {
@@ -677,9 +723,7 @@ impl SettingsBlob {
     /// Store several LUTs in one go (one write to the camera). Each is checked as in
     /// [`Self::with_lut`]; if any one is refused, nothing changes.
     pub fn with_luts(&self, luts: &[NewLut<'_>], allow_overwrite: bool) -> Result<SettingsBlob, Error> {
-        if !self.layout.addable {
-            self.check_writable()?;
-        }
+        self.check_writable()?;
         if luts.is_empty() {
             return Err(Error::Slot("no LUTs to store".into()));
         }
@@ -707,7 +751,7 @@ impl SettingsBlob {
             let t = self.title_offset(l.index);
             b[t..t + 4].copy_from_slice(&(l.index as u32).to_le_bytes());
             b[t + 4..t + 6].copy_from_slice(&(l.index as u16).to_le_bytes());
-            b[t + 6..t + 8].copy_from_slice(&l.style.code().to_le_bytes());
+            b[t + 6..t + 8].copy_from_slice(&self.style_code(l.style).to_le_bytes());
             let name_area = t + TITLE_HEADER..t + TITLE_HEADER + TITLE_NAME_BYTES;
             b[name_area.clone()].fill(0);
             for (i, u) in l.name.encode_utf16().enumerate() {
@@ -715,7 +759,7 @@ impl SettingsBlob {
             }
             let r = self.record_offset(l.index);
             b[r + 4..r + 6].copy_from_slice(&(GRID as u16).to_le_bytes());
-            b[r + 6..r + 8].copy_from_slice(&l.style.code().to_le_bytes());
+            b[r + 6..r + 8].copy_from_slice(&self.style_code(l.style).to_le_bytes());
             for (i, px) in l.lut.values().iter().enumerate() {
                 let q = r + 8 + i * 6;
                 for c in 0..3 {
@@ -723,6 +767,11 @@ impl SettingsBlob {
                 }
             }
             debug_assert_eq!(&b[r + 8 + LUT_DATA_BYTES..r + 8 + LUT_DATA_BYTES + 2], &[0, 0]);
+            // Bodies with leading bytes also mark the entry as used there.
+            if let Some(lead) = self.lead_offset(l.index) {
+                b[lead] = LEAD_USED;
+                allowed.push(lead..lead + 1);
+            }
             // A new LUT is shown in the camera menu, as when the camera loads one from a card.
             if let Some(o) = self.shown_offset(l.index) {
                 b[o] = 1;
@@ -768,7 +817,10 @@ impl SettingsBlob {
     /// no mode uses a LUT; `None` when the selection can't be read for this layout (an item is
     /// missing, its three copies disagree, or a value is neither an entry nor "no LUT").
     pub fn selected_entries(&self) -> Option<Vec<usize>> {
-        let at = self.selected_at?;
+        let at = match self.selected_at? {
+            Selection::Copies(at) => at,
+            Selection::Single(at) => return self.selected_entries_s9(at),
+        };
         let none = self.layout.title_count + 1;
         let mut selected = Vec::new();
         for copies in at {
@@ -784,6 +836,23 @@ impl SettingsBlob {
                     // unknown value there is ignored rather than blocking deletes.
                     _ if i == 0 => return None,
                     _ => {}
+                }
+            }
+        }
+        selected.sort_unstable();
+        selected.dedup();
+        Some(selected)
+    }
+
+    fn selected_entries_s9(&self, at: [usize; 2]) -> Option<Vec<usize>> {
+        let none = self.layout.title_count;
+        let mut selected = Vec::new();
+        for o in at {
+            for &v in &self.bytes[o..o + S9_SELECTED_BYTES] {
+                match v as usize {
+                    v if v == none => {}
+                    v if v < none => selected.push(v),
+                    _ => return None,
                 }
             }
         }
@@ -835,13 +904,16 @@ impl SettingsBlob {
             let t = self.title_offset(index);
             b[t..t + 4].copy_from_slice(&(index as u32).to_le_bytes());
             b[t + 4..t + 6].copy_from_slice(&EMPTY_LINK.to_le_bytes());
-            b[t + 6..t + 8].copy_from_slice(&BaseStyle::VLog.code().to_le_bytes());
+            b[t + 6..t + 8].copy_from_slice(&self.vlog_code().to_le_bytes());
             b[t + TITLE_HEADER..t + TITLE_HEADER + TITLE_NAME_BYTES].fill(0);
+            if let Some(lead) = self.lead_offset(index) {
+                b[lead..lead + LONG_TITLE_LEAD].fill(0);
+            }
         }
         let last = b.len() - 1;
         b[last] = checksum_for(&b);
 
-        let titles: Vec<_> = unique.iter().map(|&i| self.title_offset(i)).map(|t| t..t + TITLE_STRIDE).collect();
+        let titles: Vec<_> = unique.iter().map(|&i| self.title_offset(i)).map(|t| t + TITLE_STRIDE - self.layout.stride..t + TITLE_STRIDE).collect();
         if let Some((i, _)) = b
             .iter()
             .zip(&self.bytes)
@@ -918,6 +990,8 @@ impl SettingsBlob {
         let record_len = 4 + LUT_RECORD_LEN as usize;
         let mut b = self.bytes.clone();
         let mut allowed = Vec::with_capacity(moved.len() * 2 + 1);
+        // Entries that lose their LUT take over the 192-byte blocks of the ones that were empty.
+        let mut spare = moved.iter().copied().filter(|&k| !entries[k].in_use);
         for &k in &moved {
             let t = self.title_offset(k);
             b[t..t + 4].copy_from_slice(&(k as u32).to_le_bytes());
@@ -929,7 +1003,11 @@ impl SettingsBlob {
                     let (r, src) = (self.record_offset(k), self.record_offset(self.link(s) as usize));
                     b[r..r + record_len].copy_from_slice(&self.bytes[src..src + record_len]);
                     allowed.push(r..r + record_len);
-                    if let (Some(to), Some(from)) = (self.shown_offset(k), self.shown_offset(s)) {
+                    if let (Some(to), Some(from)) = (self.lead_offset(k), self.lead_offset(s)) {
+                        b[to..to + LONG_TITLE_LEAD].copy_from_slice(&self.bytes[from..from + LONG_TITLE_LEAD]);
+                        allowed.push(to..to + LONG_TITLE_LEAD);
+                        self.move_block(&mut b, &mut allowed, s, k);
+                    } else if let (Some(to), Some(from)) = (self.shown_offset(k), self.shown_offset(s)) {
                         b[to] = self.bytes[from];
                         allowed.push(to..to + 1);
                     }
@@ -937,8 +1015,15 @@ impl SettingsBlob {
                 // Emptied the way the camera's own delete does it; the record is left as it is.
                 None => {
                     b[t + 4..t + 6].copy_from_slice(&EMPTY_LINK.to_le_bytes());
-                    b[t + 6..t + 8].copy_from_slice(&BaseStyle::VLog.code().to_le_bytes());
+                    b[t + 6..t + 8].copy_from_slice(&self.vlog_code().to_le_bytes());
                     b[t + TITLE_HEADER..t + TITLE_HEADER + TITLE_NAME_BYTES].fill(0);
+                    if let Some(lead) = self.lead_offset(k) {
+                        b[lead..lead + LONG_TITLE_LEAD].fill(0);
+                        allowed.push(lead..lead + LONG_TITLE_LEAD);
+                        if let Some(empty) = spare.next() {
+                            self.move_block(&mut b, &mut allowed, empty, k);
+                        }
+                    }
                 }
             }
             allowed.push(t..t + TITLE_STRIDE);
@@ -947,7 +1032,8 @@ impl SettingsBlob {
         b[last] = checksum_for(&b);
         allowed.push(last..last + 1);
 
-        // Guard: nothing outside the moved entries' titles, their records and the checksum.
+        // Guard: nothing outside the moved entries' titles, their blocks, their records and the
+        // checksum.
         if let Some((i, _)) = b
             .iter()
             .zip(&self.bytes)
@@ -957,6 +1043,16 @@ impl SettingsBlob {
             return Err(Error::Guard(format!("byte {i:#x} would change outside the moved slots")));
         }
         SettingsBlob::parse(b)
+    }
+
+    /// Copy entry `from`'s 192-byte block, which holds the settings the camera keeps per LUT, to
+    /// entry `to`.
+    fn move_block(&self, b: &mut [u8], allowed: &mut Vec<std::ops::Range<usize>>, from: usize, to: usize) {
+        if let (Some(from), Some(to)) = (self.shown_offset(from), self.shown_offset(to)) {
+            let (from, to) = (from - EXTRA_SHOWN_AT, to - EXTRA_SHOWN_AT);
+            b[to..to + EXTRA_STRIDE].copy_from_slice(&self.bytes[from..from + EXTRA_STRIDE]);
+            allowed.push(to..to + EXTRA_STRIDE);
+        }
     }
 }
 

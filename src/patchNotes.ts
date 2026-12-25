@@ -11,6 +11,13 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-25-1.2.1', date: '2026-12-25', app: '1.2.1', items: {
+    ko: ['LUMIX S9를 USB로 연결하면 앱에서 LUT를 지우고 순서를 바꿀 수 있어요.',
+      'LUMIX S9의 빈 칸에 LUT를 넣을 때 카메라가 저장하는 방식과 똑같이 저장해요.',
+      'S9, S5II, G9II에 V-Log용 LUT를 넣으면 기종에 맞는 V-Log 포토 스타일로 저장돼요.'],
+    en: ['Connect a LUMIX S9 over USB to delete and reorder its LUTs in the app.',
+      'LUTs added to empty slots on a LUMIX S9 are now stored the same way the camera stores them.',
+      'V-Log LUTs added to an S9, S5II or G9II are saved with that model\'s own V-Log photo style.'] } },
   { id: '2026-12-25-1.2.0', date: '2026-12-25', app: '1.2.0', items: {
     ko: ['[RAW 현상]에서 DNG 사진도 열 수 있어요. 라이트룸의 [향상됨] DNG는 노이즈를 지운 사진으로 열려요.',
       '윈도우 앱에서도 RAW에 AI 노이즈 제거를 쓸 수 있어요.',

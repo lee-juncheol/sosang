@@ -459,8 +459,7 @@ fn l10_card_file_takes_a_lut_like_the_camera_stores_it() {
 
 /// A DC-S9 card settings file published by a photographer (firmware 1.4 era, saved 2025-04):
 /// the title and LUT items are numbered one higher than on the S1II and L10 (0x02F5, 0x0520) and
-/// their payloads start with 0, and there is no display switch block. The menu selection item
-/// is not recognised, so the app keeps deletes off for it.
+/// their payloads start with 0, and there is no display switch block. It selects no LUT.
 #[test]
 fn s9_card_file_reads_its_luts_and_takes_a_new_one() {
     let Some(file) = fixture("s9_ewen_v14_pal.dat") else { return };
@@ -472,7 +471,7 @@ fn s9_card_file_reads_its_luts_and_takes_a_new_one() {
     assert_eq!(names[..3], ["Vlog_709", "ARRI 709", "Bloom"]);
     assert!((2..11).all(|k| s.lut(k).is_some()));
     assert_eq!(s.shown(2), None);
-    assert_eq!(s.selected_entries(), None);
+    assert_eq!(s.selected_entries(), Some(vec![]));
 
     let out = s.with_lut(11, "TEST01", BaseStyle::Standard, &test01(), false).unwrap();
     let back = SettingsBlob::from_card_file(out.card_file_bytes()).unwrap();
@@ -533,7 +532,7 @@ fn title_and_lut_headers(b: &[u8]) -> (usize, usize) {
     };
     let titles = header([0x02F4, 0x02F5], &|p| {
         let arr = u32_at(b, p + 4) as usize;
-        arr % 41 == 0 && [776, 968].contains(&(arr / 41))
+        arr % 41 == 0 && [776, 968, 972].contains(&(arr / 41))
     });
     let luts = header([0x051F, 0x0520], &|p| u32_at(b, p + 4) == 0x34A4C);
     (titles, luts)
@@ -597,10 +596,10 @@ fn renumbered_items_are_found_by_their_shape() {
 /// DC-S9 firmware 2.0 and 2.1 sent the same layout numbers on 2026-12-17: the S9 items, with
 /// 4 more bytes in front of each title entry (780 apart) and a 192-byte block per entry as on
 /// the L10. Rebuilt from the firmware 1.4 card file, the layout gives exactly those numbers.
-/// Its LUTs are listed and new ones can be added, leaving the 4 bytes as they were; deleting
-/// stays off.
+/// Its LUTs are listed and new ones can be added, changing only the used mark (the first of the
+/// 4 bytes); a deleted entry loses it.
 #[test]
-fn s9_firmware_2_takes_new_luts_but_keeps_the_leading_bytes() {
+fn s9_firmware_2_takes_new_luts_and_marks_them_used() {
     let Some(file) = fixture("s9_ewen_v14_pal.dat") else { return };
     let before = SettingsBlob::from_card_file(&file).unwrap();
     let b = before.as_bytes().to_vec();
@@ -609,7 +608,7 @@ fn s9_firmware_2_takes_new_luts_but_keeps_the_leading_bytes() {
     assert_eq!(arr, 41 * 776);
     let mut out = b[..p + 8].to_vec();
     for k in 0..41 {
-        out.extend_from_slice(&[1, 0, if k == 0 { 0 } else { 0x60 + k as u8 }, 0]);
+        out.extend_from_slice(&[u8::from(before.entries()[k].in_use), 0, if k == 0 { 0 } else { 0x60 + k as u8 }, 0]);
         out.extend_from_slice(&b[p + 8 + k * 776..p + 8 + (k + 1) * 776]);
     }
     for k in 0..41 {
@@ -630,7 +629,7 @@ fn s9_firmware_2_takes_new_luts_but_keeps_the_leading_bytes() {
     let s = SettingsBlob::parse(out.clone()).unwrap();
     assert_eq!(s.entries(), before.entries());
     assert!((2..11).all(|k| s.lut(k) == before.lut(k)));
-    assert!(!s.writable() && s.addable());
+    assert!(s.writable());
     assert_eq!((0..4).map(|k| s.shown(k)).collect::<Vec<_>>(), [Some(true), Some(false), Some(true), Some(false)]);
     let lead = |b: &[u8]| (0..41).map(|k| b[p + 8 + k * 780..p + 12 + k * 780].to_vec()).collect::<Vec<_>>();
 
@@ -642,12 +641,18 @@ fn s9_firmware_2_takes_new_luts_but_keeps_the_leading_bytes() {
     assert_eq!(added.lut(slot), Some(test01()));
     assert_eq!(added.shown(slot), Some(true));
     assert_eq!(added.entries()[..slot], s.entries()[..slot]);
-    assert_eq!(lead(added.as_bytes()), lead(&out));
+    let mut marked = lead(&out);
+    assert_eq!(marked[slot][0], 0);
+    marked[slot][0] = 1;
+    assert_eq!(lead(added.as_bytes()), marked);
     let changed = added.as_bytes().iter().zip(&out).filter(|(a, b)| a != b).count();
     assert!(changed > 0);
 
-    assert!(matches!(s.without_lut(2), Err(Error::Format(Reason::ReadOnly, _))));
-    assert!(matches!(s.rearranged(&(0..41).map(Some).collect::<Vec<_>>()), Err(Error::Format(Reason::ReadOnly, _))));
+    // The file selects no LUT, so any LUT may be deleted.
+    assert_eq!(s.selected_entries(), Some(vec![]));
+    let deleted = added.without_lut(slot).unwrap();
+    assert_eq!(deleted.entries(), s.entries());
+    assert_eq!(lead(deleted.as_bytes())[slot], [0; 4]);
 }
 
 /// A card file from a DC-S9 on firmware 2.x shared on Reddit (2026-12-18), all 41 entries used,
@@ -664,7 +669,7 @@ fn s9_firmware_2_card_file_lists_every_lut() {
     assert_eq!(entries[..2].iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Vlog_709", "ARRI 709"]);
     assert!((1..41).all(|k| s.lut(k).is_some()));
     assert!((0..41).all(|k| s.shown(k) == Some(true)));
-    assert!(!s.writable() && s.addable());
+    assert!(s.writable());
     assert!(s.free_slots().is_empty());
 
     let shared = s.shared_records();
@@ -680,6 +685,152 @@ fn s9_firmware_2_card_file_lists_every_lut() {
     let (t, r) = (diff[0], *diff.iter().filter(|&&i| i != end).last().unwrap());
     let outside: Vec<String> = diff.iter().filter(|&&i| !(i == back.as_bytes().len() - 1 || (i >= t && i < t + 776) || i + 0x34A50 > r)).take(8).map(|i| format!("{i:#x}")).collect();
     assert!(outside.is_empty(), "{t:#x}..{r:#x}: {outside:?} of {}", diff.len());
+}
+
+/// Card files two DC-S9 owners sent from firmware 2.1 (2026-12-23), one with 21 empty entries
+/// and one full: the first byte in front of a title entry is 1 exactly on used entries, and LUTs
+/// added to empty entries get that mark, with nothing else in front of any entry changed.
+#[test]
+fn s9_firmware_2_1_marks_used_entries_in_front_of_the_title() {
+    let lead = |s: &SettingsBlob| {
+        let (t, _) = title_and_lut_headers(s.as_bytes());
+        (0..41).map(|k| s.as_bytes()[t + 16 + k * 780..][..4].to_vec()).collect::<Vec<_>>()
+    };
+    for (name, free) in [("s9_fw21_free_slots.dat", 21), ("s9_fw21_full.dat", 0)] {
+        let Some(file) = fixture(name) else { continue };
+        let s = SettingsBlob::from_card_file(&file).unwrap();
+        assert_eq!(s.model(), "DC-S9");
+        assert_eq!(s.free_slots().len(), free, "{name}");
+        let before = lead(&s);
+        for e in s.entries() {
+            assert_eq!(before[e.index][0], u8::from(e.in_use), "{name} entry {}", e.index);
+        }
+        if free == 0 {
+            continue;
+        }
+        let slots = [s.free_slots()[0], s.free_slots()[1]];
+        let lut = test01();
+        let luts: Vec<_> = slots.iter().map(|&index| lumix_lut::NewLut { index, name: "TEST01", style: BaseStyle::Standard, lut: &lut }).collect();
+        let back = SettingsBlob::from_card_file(s.with_luts(&luts, false).unwrap().card_file_bytes()).unwrap();
+        let mut expected = before.clone();
+        for k in slots {
+            expected[k][0] = 1;
+            assert!(back.entries()[k].in_use);
+            assert_eq!(back.lut(k), Some(test01()));
+            assert_eq!(back.shown(k), Some(true));
+        }
+        assert_eq!(lead(&back), expected);
+        let others = |x: &SettingsBlob| x.entries().into_iter().filter(|e| !slots.contains(&e.index)).collect::<Vec<_>>();
+        assert_eq!(others(&back), others(&s));
+    }
+}
+
+fn s9_blob(name: &str) -> Option<SettingsBlob> {
+    fixture(name).map(|f| SettingsBlob::from_card_file(&f).unwrap())
+}
+
+/// Everything a firmware 2.x title entry holds outside its own number and link: the 4 bytes in
+/// front, style and name, and the 192-byte block.
+fn s9_entry(s: &SettingsBlob, k: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let b = s.as_bytes();
+    let t = title_and_lut_headers(b).0 + 16;
+    let e = t + k * 780;
+    let x = t + 41 * 780 + k * 192;
+    (b[e..e + 4].to_vec(), b[e + 10..e + 524].to_vec(), b[x..x + 192].to_vec())
+}
+
+/// The S9 stores its selection once per item and counts entries from 0. A file with 11 used
+/// entries holds 41 there, which can only mean "no LUT". Other bodies of that form are not read.
+#[test]
+fn s9_selection_is_read_from_its_own_form() {
+    for (name, selected) in [
+        ("s9_ewen_v14_pal.dat", vec![]),
+        ("s9_fw2x_reddit_camset01.dat", vec![]),
+        ("s9_fw21_free_slots.dat", vec![0, 2]),
+        ("s9_fw21_full.dat", vec![2, 18]),
+    ] {
+        let Some(s) = s9_blob(name) else { continue };
+        assert_eq!(s.selected_entries(), Some(selected), "{name}");
+    }
+    for name in ["g9m2_ewen_v23_pal.dat", "s5m2_ewen_v32_pal.dat"] {
+        let Some(s) = s9_blob(name) else { continue };
+        assert_eq!(s.selected_entries(), None, "{name}");
+        assert!(matches!(s.without_lut(3), Err(Error::Slot(_))), "{name}");
+    }
+}
+
+#[test]
+fn s9_delete_leaves_an_entry_like_the_cameras_empty_ones() {
+    let Some(s) = s9_blob("s9_fw21_free_slots.dat") else { return };
+    assert!(matches!(s.without_lut(2), Err(Error::Slot(_))), "selected");
+    let out = SettingsBlob::from_card_file(s.without_luts(&[7, 19]).unwrap().card_file_bytes()).unwrap();
+    for k in [7, 19] {
+        assert!(!out.entries()[k].in_use);
+        assert_eq!(s9_entry(&out, k), s9_entry(&s, 30), "entry {k}");
+    }
+    for k in (0..41).filter(|k| ![7, 19].contains(k)) {
+        assert_eq!(s9_entry(&out, k), s9_entry(&s, k));
+        assert_eq!(out.lut(k), s.lut(k));
+    }
+    // Full table: no empty entry shows the V-Log code, so the body's own is used.
+    let Some(full) = s9_blob("s9_fw21_full.dat") else { return };
+    let out = full.without_lut(40).unwrap();
+    assert_eq!(out.entries()[40].style_code, 48);
+    assert_eq!(out.lut(35), full.lut(35), "another entry's LUT is untouched");
+}
+
+#[test]
+fn s9_moves_take_everything_kept_with_a_lut_along() {
+    for name in ["s9_fw21_free_slots.dat", "s9_fw21_full.dat", "s9_fw2x_reddit_camset01.dat"] {
+        let Some(s) = s9_blob(name) else { continue };
+        let mut order = identity(&s);
+        // Entry 15 of the first file and 29 of the second hold settings of their own.
+        order.swap(15, 9);
+        order.swap(29, 12);
+        let out = SettingsBlob::from_card_file(s.rearranged(&order).unwrap().card_file_bytes()).unwrap();
+        for k in 0..41 {
+            match order[k] {
+                Some(from) => {
+                    assert_eq!(s9_entry(&out, k), s9_entry(&s, from), "{name} {k}");
+                    assert_eq!(out.lut(k), s.lut(from), "{name} {k}");
+                }
+                None => assert_eq!(s9_entry(&out, k), s9_entry(&s, 30), "{name} {k}"),
+            }
+        }
+        assert!(out.camera_reordered().is_empty() && out.shared_records().is_empty());
+        assert_eq!(out.selected_entries(), s.selected_entries());
+        // Moving back restores every entry.
+        let mut back = identity(&out);
+        back.swap(15, 9);
+        back.swap(29, 12);
+        let again = out.rearranged(&back).unwrap();
+        assert_eq!(again.entries(), s.entries(), "{name}");
+        assert!((0..41).all(|k| s9_entry(&again, k) == s9_entry(&s, k) && again.lut(k) == s.lut(k)), "{name}");
+    }
+    let Some(s) = s9_blob("s9_fw21_full.dat") else { return };
+    let mut order = identity(&s);
+    order.swap(18, 20);
+    assert!(matches!(s.rearranged(&order), Err(Error::Slot(_))), "entry 18 is selected");
+}
+
+/// Each body has its own V-Log style code, the one on its empty entries.
+#[test]
+fn vlog_luts_get_the_bodys_own_style_code() {
+    for (name, code) in [
+        ("l10_camset_original.dat", 49),
+        ("s9_ewen_v14_pal.dat", 48),
+        ("s9_fw21_free_slots.dat", 48),
+        ("g9m2_ewen_v23_pal.dat", 47),
+        ("s5m2_ewen_v32_pal.dat", 46),
+    ] {
+        let Some(s) = s9_blob(name) else { continue };
+        let slot = s.free_slots()[0];
+        let out = s.with_lut(slot, "TEST01", BaseStyle::VLog, &test01(), false).unwrap();
+        assert_eq!(out.entries()[slot].style_code, code, "{name}");
+    }
+    let Some(full) = s9_blob("s9_fw21_full.dat") else { return };
+    let vlog = full.entries().into_iter().filter(|e| e.name.contains("V-LOG")).map(|e| e.style_code).collect::<Vec<_>>();
+    assert!(!vlog.is_empty() && vlog.iter().all(|&c| c == 48));
 }
 
 /// Title entries followed by per-entry data of a size no tested body uses are listed, but
