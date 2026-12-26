@@ -11,6 +11,17 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-26-1.4.0', date: '2026-12-26', app: '1.4.0', items: {
+    ko: ['[RAW 현상]의 가져오기에서 카드나 폴더의 사진을 날짜별로 보고 고를 수 있어요. 고른 사진은 날짜별 폴더로 복사해요.',
+      '가져오면서 내 프리셋이나 즐겨찾는 LUT를 바로 입힐 수 있어요. 이미 가져온 사진은 다시 복사하지 않아요.',
+      '[사진 보내기]에서도 사진 크기를 줄이고 프레임을 넣을 수 있어요.',
+      '[사진 보내기]의 저장 형식을 원본 그대로, JPG, WebP 중에서 골라요. HEIF도 바로 WebP로 저장돼요.',
+      'USB로 LUT를 넣거나 지운 뒤 카메라가 늦게 답하면 몇 번 더 확인해요.'],
+    en: ['Import in the [RAW] tab shows the photos of a card or folder by day. The ones you pick are copied into folders by date.',
+      'Apply your own preset or a favorite LUT as you import. Photos you already imported are not copied again.',
+      'Resize photos and add a frame in [Send photos] too.',
+      'Choose Original, JPG or WebP as the output format in [Send photos]. HEIF goes straight to WebP.',
+      'When the camera answers late after adding or deleting LUTs over USB, the app checks a few more times.'] } },
   { id: '2026-12-26-1.3.1', date: '2026-12-26', app: '1.3.1', items: {
     ko: ['macOS 13처럼 이전 버전의 macOS에서 맥 앱이 바로 꺼지던 문제를 고쳤어요.',
       '맥 앱이 켜지지 않으면 자동으로 업데이트되지 않아요. sosang.app에서 새로 받아 다시 설치해 주세요.'],
