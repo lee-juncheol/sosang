@@ -336,9 +336,22 @@ async function hashedAsset(request, env) {
   return missing;
 }
 
+// The first address of the site. Search engines listed it instead of sosang.app, so its pages move
+// there for good. Only pages: installed desktop apps read updates, LUTs and pictures from this host.
+const FIRST_HOST = 'sosang.film-lab-jc.workers.dev';
+const PAGES = /^\/(?:index\.html|(?:ko|en)(?:\/.*)?)?$/;
+function movedPage(request, { hostname, pathname, search }) {
+  if (hostname !== FIRST_HOST || !PAGES.test(pathname) || !['GET', 'HEAD'].includes(request.method)) return null;
+  const target = pathname === '/index.html' ? '/' : pathname;
+  return new Response(null, { status: 301, headers: { Location: `https://sosang.app${target}${search}`, 'Cache-Control': 'public, max-age=3600' } });
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const { pathname, hostname } = new URL(request.url);
+    const url = new URL(request.url);
+    const moved = movedPage(request, url);
+    if (moved) return moved;
+    const { pathname, hostname } = url;
     if (!isPreviewHost(hostname)) return productionFetch(request, env, ctx, pathname);
     const response = await previewFetch(request, env, ctx, pathname);
     const marked = new Response(response.body, response);
