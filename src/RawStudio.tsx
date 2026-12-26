@@ -458,9 +458,9 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const savedSize = useMemo(() => {
     if (!preview || !plan) return null
     const inner = outputSize(preview.fullWidth, preview.fullHeight, plan.ratio, plan.longEdge, plan.size)
-    const borders = saving.frame.on ? frameBorders(inner.width, inner.height, saving.frame) : { side: 0, bottom: 0 }
+    const borders = saving.frame.on ? frameBorders(inner.width, inner.height, plan.frame ?? saving.frame) : { side: 0, bottom: 0 }
     return { width: inner.width + borders.side * 2, height: inner.height + borders.side + borders.bottom }
-  }, [preview, plan?.ratio, plan?.longEdge, plan?.size, saving.frame])
+  }, [preview, plan?.ratio, plan?.longEdge, plan?.size, plan?.frame?.side, plan?.frame?.bottom, saving.frame])
 
   /** The open photo as it will be saved, for the export preview: drawn again and copied at
    *  once, then levelled and cropped. */
@@ -510,7 +510,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const key = JSON.stringify([cam, known.rendered, choice.look, choice.paper, choice.strength, grading])
           let made = tables.get(key)
           if (!made) { made = tableFor(choice, adapterAsset, known.rendered, lookFile, grading); tables.set(key, made) }
-          const frame = saving.frame
+          const frame: Frame = { ...saving.frame, ...cut.frame }
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,

@@ -59,11 +59,16 @@ test('the frame shows only the chosen details', () => {
 
 test('a sent photo and its frame together have the chosen long edge', () => {
   const on = { ...DEFAULT_FRAME, on: true }
-  assert.deepEqual(framedPlan(6000, 4000, 0, DEFAULT_FRAME), { longEdge: 0, picture: { width: 6000, height: 4000 }, borders: { side: 0, bottom: 0 }, width: 6000, height: 4000 })
+  assert.deepEqual(framedPlan(6000, 4000, 0, DEFAULT_FRAME), { longEdge: 0, frame: DEFAULT_FRAME, picture: { width: 6000, height: 4000 }, borders: { side: 0, bottom: 0 }, width: 6000, height: 4000 })
   assert.deepEqual(framedPlan(6000, 4000, 2048, DEFAULT_FRAME).picture, { width: 2048, height: 1365 })
-  for (const [w, h] of [[6000, 4000], [4000, 6000], [3000, 3000]]) {
-    const plan = framedPlan(w, h, 2048, on)
-    assert.ok(Math.max(plan.width, plan.height) <= 2048 && Math.max(plan.width, plan.height) >= 2046, `${plan.width}×${plan.height}`)
+  for (const [w, h] of [[6000, 4000], [4000, 6000], [3000, 3000], [5776, 4336], [3024, 4032], [4100, 4000]]) for (const edge of [4096, 2048, 1080]) {
+    for (const [side, bottom] of [[4, 13], [0, 13], [7.3, 0], [20, 40], [1.1, 5.7]]) {
+      const plan = framedPlan(w, h, edge, { ...on, side, bottom }), short = Math.min(plan.picture.width, plan.picture.height)
+      if (Math.max(w, h) >= edge) assert.equal(Math.max(plan.width, plan.height), edge, `${w}×${h} ${side} ${bottom}`)
+      // The borders stay as chosen, to the pixel.
+      assert.ok(Math.abs(plan.borders.side - short * side / 100) <= 1.5 && Math.abs(plan.borders.bottom - short * bottom / 100) <= 1.5)
+      assert.ok(Math.abs(plan.picture.width / plan.picture.height - w / h) < 0.002)
+    }
   }
   // Never enlarged.
   assert.deepEqual(framedPlan(800, 600, 2048, DEFAULT_FRAME).picture, { width: 800, height: 600 })
@@ -183,9 +188,8 @@ test('a chosen long edge includes the frame', () => {
   for (const [w, h] of [[6000, 4000], [4000, 6000]]) {
     const plan = exportPlan({ ratio: '', offset: 0 }, '', 2048, false, frame, w, h)
     const inner = outputSize(w, h, plan.ratio, plan.longEdge), short = Math.min(inner.width, inner.height)
-    const side = Math.round(short * 0.04), bottom = Math.round(short * 0.13)
-    const total = Math.max(inner.width + side * 2, inner.height + side + bottom)
-    assert.ok(total <= 2048 && total >= 2046, `${total}`)
+    const side = Math.round(short * plan.frame!.side / 100), bottom = Math.round(short * plan.frame!.bottom / 100)
+    assert.equal(Math.max(inner.width + side * 2, inner.height + side + bottom), 2048)
   }
   assert.equal(exportPlan({ ratio: '', offset: 0 }, '', 0, false, frame, 6000, 4000).longEdge, 0)
 })

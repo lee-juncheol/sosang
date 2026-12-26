@@ -50,17 +50,20 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
     let level = job.level.clamp(-image::LEVEL_LIMIT, image::LEVEL_LIMIT);
     let adjust = job.adjust.clamped();
     let heif = crate::heif::sniff(&data);
-    // A re-encoded HEIF becomes a JPG; a JPG keeps its own extension spelling.
-    let jpeg_ext = if heif { "jpg".to_string() } else { source_ext.to_string() };
+    // A JPG keeps its own spelling of the extension; everything else becomes "jpg".
+    let named_jpeg = ["jpg", "jpeg"].iter().any(|e| source_ext.eq_ignore_ascii_case(e));
+    let jpeg_ext = if named_jpeg { source_ext } else { "jpg" }.to_string();
+    // Some phones and apps name a JPG ".heic". When JPG was asked for, its copy gets the right name.
+    let copy_ext = if job.heif_to_jpeg && data.starts_with(&[0xFF, 0xD8]) { jpeg_ext.clone() } else { source_ext.to_string() };
     let long_edge = job.long_edge.filter(|&e| e >= 64);
     let same = level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) && job.frame.is_none();
     let (bytes, ext) = if same && long_edge.is_none() {
         image::check(&data)?;
-        (data, source_ext.to_string())
+        (data, copy_ext)
     } else {
         let mut decoded = image::decode(&data, None)?;
         if same && long_edge.is_some_and(|e| decoded.full_width.max(decoded.full_height) <= e) {
-            return write_new(&job.destination, stem, source_ext, &data);
+            return write_new(&job.destination, stem, &copy_ext, &data);
         }
         drop(data);
         adjust::apply(&mut decoded.image, &adjust);
@@ -299,6 +302,30 @@ mod tests {
         assert!(image::own_colour(&photo, [255; 3]).iter().all(|&v| v >= 254));
         let plain = image::decode(&image::encode_jpeg(&Rgb::new(16, 16), 90, None, None, None).unwrap(), None).unwrap();
         assert_eq!(image::own_colour(&plain, [200, 30, 30]), [200, 30, 30]);
+    }
+
+    #[test]
+    fn a_jpg_named_heic_is_copied_as_jpg() {
+        let dir = temp_dir("jpg-heic");
+        let (src, dst) = (dir.join("in"), dir.join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let original = sample_jpeg(1);
+        fs::write(src.join("A.heic"), &original).unwrap();
+        fs::write(src.join("B.JPEG"), &original).unwrap();
+        let base = |name: &str| Job { source: src.join(name), destination: dst.clone(), heif_to_jpeg: true, ..Job::default() };
+        for (job, name) in [
+            (base("A.heic"), "A.jpg"),
+            (Job { long_edge: Some(4096), ..base("A.heic") }, "A_1.jpg"),
+            (Job { heif_to_jpeg: false, ..base("A.heic") }, "A.heic"),
+            (base("B.JPEG"), "B.JPEG"),
+        ] {
+            let saved = export(&job).unwrap();
+            assert_eq!((saved.clone(), fs::read(saved).unwrap()), (dst.join(name), original.clone()));
+        }
+        // Changed, it is written as a JPG, so it is named one.
+        assert_eq!(export(&Job { level: 2.0, heif_to_jpeg: false, ..base("A.heic") }).unwrap(), dst.join("A_2.jpg"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -252,8 +252,8 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
       const plan = framedPlan(known.width, known.height, output.longEdge, frame)
       return {
         longEdge: plan.longEdge || null,
-        frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom },
-        caption: await captionMask(frame, captionLines(known.info, null, frame.items), plan.picture.width, plan.picture.height),
+        frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: plan.frame.side, bottom: plan.frame.bottom },
+        caption: await captionMask(plan.frame, captionLines(known.info, null, frame.items), plan.picture.width, plan.picture.height),
       }
     }
     for (const path of items) {

@@ -171,24 +171,37 @@ export type Use = '' | keyof typeof USES
 /** The photo has a crop ratio of its own that `use` would replace. */
 export const ownRatio = (edit: { ratio: Ratio }, use: Use) => !!use && !!edit.ratio && edit.ratio !== USES[use].ratio
 
-/** The long side of the picture that, with its frame around it, is `longEdge` long. */
-function edgeInside(width: number, height: number, ratio: string, size: number, longEdge: number, frame: { side: number; bottom: number }): number {
-  const total = (edge: number) => {
-    const inner = outputSize(width, height, ratio, edge, size), short = Math.min(inner.width, inner.height)
-    const side = Math.round(short * frame.side / 100), bottom = Math.round(short * frame.bottom / 100)
-    return Math.max(inner.width + side * 2, inner.height + side + bottom)
+type Borders = { side: number; bottom: number }
+/** A picture size and borders in pixels, with the borders as percent of the picture's short side. */
+const inPercent = (width: number, height: number, { side, bottom }: Borders): Borders => ({ side: side / Math.min(width, height) * 100, bottom: bottom / Math.min(width, height) * 100 })
+const inPixels = (short: number, { side, bottom }: Borders): Borders => ({ side: Math.round(short * side / 100), bottom: Math.round(short * bottom / 100) })
+
+/** The long side of the picture that, with its frame around it, is `longEdge` long, and the frame
+ *  for it. Picture and borders round on their own, so a pixel or two that is left over goes to the
+ *  picture and the borders keep their pixels. */
+function edgeInside(width: number, height: number, ratio: string, size: number, longEdge: number, frame: Borders): { longEdge: number; frame: Borders } {
+  const inner = (edge: number) => outputSize(width, height, ratio, edge, size)
+  const total = (edge: number, borders?: Borders) => {
+    const picture = inner(edge), { side, bottom } = borders ?? inPixels(Math.min(picture.width, picture.height), frame)
+    return Math.max(picture.width + side * 2, picture.height + side + bottom)
   }
   let edge = longEdge
   while (edge > 64 && total(edge) > longEdge) edge--
-  return edge
+  const picture = inner(edge), borders = inPixels(Math.min(picture.width, picture.height), frame)
+  const first = edge
+  while (edge < longEdge && total(edge + 1, borders) <= longEdge) edge++
+  if (edge === first) return { longEdge: edge, frame: { side: frame.side, bottom: frame.bottom } }
+  const grown = inner(edge)
+  return { longEdge: edge, frame: inPercent(grown.width, grown.height, borders) }
 }
 
 /** Crop and size of one saved photo of `width`×`height`; the photo's settings stay as they are.
  *  With a `use` the picture and its frame together have that size. A photo with another ratio
- *  of its own keeps it, at the same width, unless `all` is set. */
-export function exportPlan(edit: Crop & { ratio: Ratio }, use: Use, longEdge: number, all: boolean, frame: { side: number; bottom: number } | null, width: number, height: number): Required<Crop> & { longEdge: number } {
+ *  of its own keeps it, at the same width, unless `all` is set. A returned `frame`
+ *  replaces the chosen one: the same borders, for a picture a pixel or two larger. */
+export function exportPlan(edit: Crop & { ratio: Ratio }, use: Use, longEdge: number, all: boolean, frame: Borders | null, width: number, height: number): Required<Crop> & { longEdge: number; frame?: Borders } {
   const { ratio: own, offset, size = 100, across = 0 } = edit
-  if (!use) return { ratio: own, offset, size, across, longEdge: frame && longEdge ? edgeInside(width, height, own, size, longEdge, frame) : longEdge }
+  if (!use) return { ratio: own, offset, size, across, longEdge, ...(frame && longEdge ? edgeInside(width, height, own, size, longEdge, frame) : {}) }
   const goal = USES[use]
   if (ownRatio(edit, use) && !all) {
     const crop = cropRect(width, height, edit)

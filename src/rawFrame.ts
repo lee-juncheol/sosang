@@ -31,12 +31,14 @@ export function frameBorders(width: number, height: number, frame: { side: numbe
 }
 
 /** A whole photo of `width`×`height` saved with its longer side at most `longEdge` (0 = full size),
- *  the frame included: the size of the picture itself, its borders and the finished file. */
+ *  the frame included: the size of the picture itself, the frame to save it with, its borders and
+ *  the finished file. */
 export function framedPlan(width: number, height: number, longEdge: number, frame: Frame) {
   const plan = exportPlan({ ratio: '', offset: 0 }, '', longEdge, false, frame.on ? frame : null, width, height)
   const picture = outputSize(width, height, '', plan.longEdge)
-  const borders = frame.on ? frameBorders(picture.width, picture.height, frame) : { side: 0, bottom: 0 }
-  return { longEdge: plan.longEdge, picture, borders, width: picture.width + borders.side * 2, height: picture.height + borders.side + borders.bottom }
+  const exact: Frame = { ...frame, ...plan.frame }
+  const borders = frame.on ? frameBorders(picture.width, picture.height, exact) : { side: 0, bottom: 0 }
+  return { longEdge: plan.longEdge, frame: exact, picture, borders, width: picture.width + borders.side * 2, height: picture.height + borders.side + borders.bottom }
 }
 
 export const rgb = (hex: string): [number, number, number] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) || 0) as [number, number, number]

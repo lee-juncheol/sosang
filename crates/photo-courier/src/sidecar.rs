@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn settings_follow_a_renamed_photo_and_the_raw_stays_untouched() {
         let root = folder("rename");
-        let photo = root.join("sub/P1.RW2");
+        let photo = root.join("sub").join("P1.RW2");
         let raw: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
         fs::write(&photo, &raw).unwrap();
         fs::write(root.join("P2.RW2"), vec![7u8; 300_000]).unwrap();

@@ -17,7 +17,7 @@ const FIRST_USER_ENTRY: usize = 2;
 #[serde(rename_all = "camelCase")]
 pub struct CardFile {
     path: String,
-    /// Card name as the computer shows it ("LUMIX", "E:").
+    /// Card name as the computer shows it ("LUMIX", "LUMIX (E:)").
     volume: String,
     /// File name on the card ("CAMSET01.DAT").
     file: String,
@@ -70,6 +70,30 @@ pub(crate) fn card_roots() -> Vec<PathBuf> {
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         Vec::new()
+    }
+}
+
+/// Name of a card as the computer shows it: "LUMIX" on a Mac, "LUMIX (E:)" on Windows, where a
+/// card without a name is "E:".
+pub(crate) fn card_name(root: &Path) -> String {
+    #[cfg(windows)]
+    {
+        use windows::{core::HSTRING, Win32::Storage::FileSystem::GetVolumeInformationW};
+        let shown = root.display().to_string();
+        let drive = shown.trim_end_matches('\\');
+        let mut label = [0u16; 261];
+        // The root ends in a backslash, as the call asks for. An unreadable name leaves the letter.
+        let read = unsafe { GetVolumeInformationW(&HSTRING::from(root.as_os_str()), Some(&mut label), None, None, None, None) };
+        let end = label.iter().position(|&c| c == 0).unwrap_or(label.len());
+        let name = String::from_utf16_lossy(&label[..end]);
+        match (read, name.trim()) {
+            (Ok(()), name) if !name.is_empty() => format!("{name} ({drive})"),
+            _ => drive.to_string(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned())
     }
 }
 
@@ -128,7 +152,7 @@ pub async fn card_find_settings() -> Result<Vec<CardFile>, CommandError> {
         let mut found = Vec::new();
         for root in card_roots() {
             let Some(dir) = camset_dir(&root) else { continue };
-            let volume = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| root.display().to_string());
+            let volume = card_name(&root);
             for p in std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default() {
                 if !is_settings_file(&p) {
                     continue;

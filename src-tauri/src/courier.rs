@@ -79,8 +79,7 @@ pub async fn raw_cards() -> Result<Vec<PhotoCard>, CommandError> {
     blocking(|| {
         let photos = |root: PathBuf| {
             let path = root.join("DCIM");
-            let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
-            path.is_dir().then(|| PhotoCard { name, path: path.display().to_string() })
+            path.is_dir().then(|| PhotoCard { name: crate::card::card_name(&root), path: path.display().to_string() })
         };
         Ok(crate::card::card_roots().into_iter().filter_map(photos).collect())
     })
