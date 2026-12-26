@@ -1,4 +1,4 @@
-// Static introduction pages for search engines and AI readers: about, LUMIX S9 and Fuji recipes in
+// Static introduction pages for search engines and AI readers: about, LUMIX LUTs and Fuji recipes in
 // Korean and English, plus sitemap.xml, robots.txt, llms.txt and the structured data in index.html. The studio itself is drawn by JavaScript, so its HTML holds almost no text.
 // Counts, film names and cameras come from public/catalog.json; tests/intro-pages.test.mjs fails
 // when the committed files no longer match. Rewrite them with `npm run intro:pages`.
@@ -28,17 +28,16 @@ export function introFacts(catalog) {
   };
 }
 
-const S9_MANUAL = { ko: 'https://eww.pavc.panasonic.co.jp/dscoi/DC-S9/html/DC-S9_DVQP3153_kor/0074.html', en: 'https://eww.pavc.panasonic.co.jp/dscoi/DC-S9/html/DC-S9_DVQP3138_eng/0074.html' };
 /** Page topics; the address is /<locale>/<topic>/, and the introduction itself is /<locale>/. */
-export const TOPICS = ['', 'lumix-s9-lut', 'fuji-recipe-lut'];
+export const TOPICS = ['', 'lumix-lut', 'fuji-recipe-lut'];
 export const pagePath = (locale, topic) => `/${locale}/${topic ? `${topic}/` : ''}`;
 /** Tab labels at the top of every page, in TOPICS order. */
-const TABS = { ko: ['sosang 소개', 'S9 LUT', '후지 레시피 변환'], en: ['About', 'S9 LUTs', 'Fuji recipe LUTs'] };
+const TABS = { ko: ['sosang 소개', 'LUMIX LUT', '후지 레시피 변환'], en: ['About', 'LUMIX LUTs', 'Fuji recipe LUTs'] };
 
 // [file, Korean caption, English caption]. All are LUMIX S1II Standard photos through our own LUTs.
 const PHOTOS = {
   '': ['/easy/img/std_orange_taxi__', ['주황색 택시', 'an orange taxi'], [['orig'], ['kodak_portra_400', 'Portra 400'], ['kodak_gold_200', 'Gold 200'], ['kodak_vision3_500t', 'Vision3 500T'], ['fuji_sim_classic_chrome', 'CLASSIC CHROME'], ['ricoh_gr_positive', 'RICOH Positive Film']]],
-  'lumix-s9-lut': ['/easy/img/std_maple_colors__', ['단풍', 'autumn maple leaves'], [['orig'], ['kodak_portra_400', 'Portra 400'], ['kodak_ektar_100', 'Ektar 100'], ['kodak_gold_200', 'Gold 200'], ['kodak_ultramax_400', 'Ultramax 400'], ['fuji_sim_classic_neg', 'CLASSIC Neg']]],
+  'lumix-lut': ['/easy/img/std_maple_colors__', ['단풍', 'autumn maple leaves'], [['orig'], ['kodak_portra_400', 'Portra 400'], ['kodak_ektar_100', 'Ektar 100'], ['kodak_gold_200', 'Gold 200'], ['kodak_ultramax_400', 'Ultramax 400'], ['fuji_sim_classic_neg', 'CLASSIC Neg']]],
   'fuji-recipe-lut': ['/intro/recipe_', ['교토의 강', 'a river in Kyoto'], [['orig'], ['kodachrome64', 'Kodachrome 64'], ['portra400v2', 'Kodak Portra 400 v2'], ['kodakgold200', 'Kodak Gold 200'], ['reggiessuperia', 'Reggie’s Superia'], ['pacificblues', 'Pacific Blues']]],
 };
 
@@ -52,30 +51,31 @@ function copy(locale, topic, f) {
   const films = f.filmNames.map(([brand, names]) => `<tr><th scope="row">${escape(brand)}</th><td>${escape(names.join(', '))}</td></tr>`).join('');
   const n = key => f.digital[key].length;
   const list = items => `<ul>${items.map(item => `<li>${item}</li>`).join('')}</ul>`;
-  const s9 = pagePath(locale, 'lumix-s9-lut'), recipes = pagePath(locale, 'fuji-recipe-lut'), manual = S9_MANUAL[locale];
+  const luts = pagePath(locale, 'lumix-lut'), recipes = pagePath(locale, 'fuji-recipe-lut');
   if (locale === 'ko') {
     const common = {
       other: 'English', photos: '같은 사진에 LUT를 입힌 모습', original: '원본 (LUMIX 표준)', alt: (what, name) => name ? `${what} 사진에 ${name} 색을 입힌 모습` : `${what} 사진 원본`,
       footer: 'sosang은 Panasonic, Fujifilm과 관계없는 개인 프로젝트예요. 필름과 카메라 이름은 각 회사의 상표예요.',
     };
     const formats = `<p><b>사진은 Standard용(STD)</b>을 받아요. 카메라의 사진 스타일을 ‘표준’에 맞춘 색이에요.</p><p><b>영상은 V-Log용(VLOG)</b>을 받아요. 카메라를 V-Log로 두고 찍을 때 쓰고, 필름 색에서 받을 수 있어요.</p>`;
-    if (topic === 'lumix-s9-lut') return { ...common,
-      title: 'LUMIX S9 LUT 무료 다운로드 — 필름 색감 실시간 LUT',
-      description: `파나소닉 LUMIX S9에 넣는 필름 색감 LUT를 무료로 받으세요. Portra 400, Ektar 100 같은 필름 ${f.films}종과 후지 색을 S9 실시간 LUT용 .cube 파일로 받아요.`,
-      heading: 'LUMIX S9에 넣는 무료 필름 LUT', open: 'S9용 색 고르기', href: '/#easy',
-      lead: 'sosang은 Portra 400, Ektar 100 같은 필름 색과 후지 레시피를 파나소닉 LUMIX S9의 실시간 LUT용 .cube 파일로 만들어 주는 무료 웹 앱이에요.',
+    if (topic === 'lumix-lut') return { ...common,
+      title: 'LUMIX LUT 무료 다운로드 — 필름 색감 실시간 LUT',
+      description: `파나소닉 LUMIX 카메라에 넣는 필름 색감 LUT를 무료로 받으세요. Portra 400, Ektar 100 같은 필름 ${f.films}종과 후지 색을 실시간 LUT용 .cube 파일로 받아요.`,
+      heading: 'LUMIX에 넣는 무료 필름 LUT', open: '내 카메라용 색 고르기', href: '/#easy',
+      lead: 'sosang은 Portra 400, Ektar 100 같은 필름 색과 후지 레시피를 파나소닉 LUMIX 카메라의 실시간 LUT용 .cube 파일로 만들어 주는 무료 웹 앱이에요.',
       note: '사진은 LUMIX S1II로 찍었어요.',
       sections: [
-        ['download', 'S9 실시간 LUT용 .cube는 어디서 받나요?', `<p><a href="/#easy">쉬운 모드</a>에서 색을 고르고 카메라를 S9로 맞춘 뒤 파일을 받아요. 무료이고 회원 가입도 없어요.</p>`],
+        ['cameras', '어떤 LUMIX에 넣을 수 있나요?', `<p>LUMIX ${f.inCamera.join(', ')}에 넣어 찍을 수 있어요. 필름 색은 기종마다 맞춘 파일로 받고, 나머지 색은 모든 기종이 같은 파일을 써요.</p><p>${f.postOnly.join(', ')}용 파일은 컴퓨터 편집 프로그램에서 써요.</p>`],
+        ['download', '실시간 LUT용 .cube는 어디서 받나요?', `<p><a href="/#easy">쉬운 모드</a>에서 색과 내 카메라를 고르고 파일을 받아요. 무료이고 회원 가입도 없어요.</p>`],
         ['looks', '어떤 색부터 써 보면 좋나요?', `<p>필름 색은 Portra 400, Ektar 100, Gold 200부터 비교해 보세요. 후지 색은 CLASSIC CHROME과 CLASSIC Neg가 있어요.</p><p>쉬운 모드에서 무엇을 찍는지 고르면 어울리는 색을 모아 보여 줘요. 샘플 사진이나 내 사진으로 원본과 비교할 수 있어요.</p>`],
-        ['install', 'S9에는 어떻게 넣나요?', list(['<b>LUMIX Lab으로:</b> S9와 휴대폰을 블루투스로 연결해요. LUMIX Lab에 .cube 파일을 가져온 뒤 LUT 전송 화면에서 카메라로 보내요.', '<b>SD 카드로:</b> 카드를 열면 바로 보이는 곳에 .cube 파일을 복사해요. S9에서 MENU/SET → 사용자 → 이미지 품질 → LUT 라이브러리를 열고, 칸을 고른 뒤 로드로 불러와요.']) + `<p>S9에는 LUT를 39개까지 넣을 수 있어요. 카드가 FAT32라면 파일 이름을 영문·숫자 8자 이내로 줄여 주세요. <a href="${manual}">파나소닉 S9 설명서</a></p>`],
-        ['use', '넣은 LUT로 어떻게 찍나요?', `<p>S9의 LUT 버튼을 누르고 색을 고르면 돼요. JPG로 찍어야 사진에 색이 남아요.</p>`],
+        ['install', '카메라에는 어떻게 넣나요?', list(['<b>LUMIX Lab으로:</b> 휴대폰과 카메라를 연결해요. LUMIX Lab에 .cube 파일을 가져온 뒤 카메라로 전송해요.', '<b>SD 카드로:</b> 카드를 열면 바로 보이는 곳에 .cube 파일을 복사해요. 카메라에서 MENU/SET → 사용자 → 이미지 품질 → LUT 라이브러리를 열고, 칸을 고른 뒤 로드로 불러와요.']) + `<p>카드가 FAT32라면 파일 이름을 영문·숫자 8자 이내로 줄여 주세요.</p>`],
+        ['use', '넣은 LUT로 어떻게 찍나요?', `<p>사진 스타일 → 실시간 LUT에서 색을 고르면 돼요. JPG로 찍어야 사진에 색이 남아요.</p>`],
         ['formats', 'V-Log와 Standard 중 무엇을 받나요?', formats],
-        ['fuji', 'S9에서 후지 색을 낼 수 있나요?', `<p>네. 후지 필름 시뮬레이션 ${n('suppliedFuji')}가지를 바로 받거나, 좋아하는 <a href="${recipes}">후지 레시피를 LUT로 바꿔</a> S9에 넣어요. 후지 카메라의 색에 맞춘 근사치예요.</p>`],
+        ['fuji', 'LUMIX에서 후지 색을 낼 수 있나요?', `<p>네. 후지 필름 시뮬레이션 ${n('suppliedFuji')}가지를 바로 받거나, 좋아하는 <a href="${recipes}">후지 레시피를 LUT로 바꿔</a> 카메라에 넣어요. 후지 카메라의 색에 맞춘 근사치예요.</p>`],
       ] };
     if (topic === 'fuji-recipe-lut') return { ...common,
       title: '후지 레시피를 LUMIX LUT로 바꾸기 — 무료 변환',
-      description: '후지 필름 시뮬레이션 레시피를 파나소닉 LUMIX용 .cube LUT로 무료로 바꾸세요. FUJISTYLE 링크나 레시피 설정 글을 붙여 넣으면 S9, S5II, S1II 등에 넣을 파일이 나와요.',
+      description: '후지 필름 시뮬레이션 레시피를 파나소닉 LUMIX용 .cube LUT로 무료로 바꾸세요. FUJISTYLE 링크나 레시피 설정 글을 붙여 넣으면 LUMIX 카메라에 넣을 파일이 나와요.',
       heading: '후지 레시피를 LUMIX에서', open: '레시피 바꾸기', href: '/#recipes',
       lead: 'sosang은 후지 필름 시뮬레이션 레시피의 설정을 파나소닉 LUMIX의 Standard용 .cube LUT로 바꿔 주는 무료 웹 앱이에요.',
       note: '교토에서 LUMIX S1II로 찍은 사진에 Fuji X Weekly 레시피의 설정을 옮긴 LUT를 입혔어요.',
@@ -83,12 +83,12 @@ function copy(locale, topic, f) {
         ['how', '레시피를 어떻게 LUT로 바꾸나요?', `<ol><li><a href="/#recipes">후지 레시피</a>에서 ‘레시피 가져오기’를 눌러요.</li><li>FUJISTYLE 레시피 링크를 붙여 넣어요. Fuji X Weekly 같은 다른 곳의 레시피는 설정 글을 복사해 붙여 넣어요.</li><li>샘플 사진이나 내 사진으로 색을 보고 .cube 파일을 받아요.</li></ol><p>추천 레시피 ${f.recipes}가지나 필름 시뮬레이션 ${n('suppliedFuji')}가지에서 시작해 직접 만들 수도 있어요.</p>`],
         ['included', '어떤 설정이 LUT에 들어가나요?', `<p>필름 시뮬레이션, 하이라이트와 섀도우, 컬러, 다이내믹 레인지, 컬러 크롬 이펙트와 FX 블루, 화이트 밸런스가 들어가요.</p><p>그레인, 샤프니스, 노이즈 감소, 명료도, 노출 보정은 카메라에서 맞춰요.</p>`],
         ['match', '후지 카메라와 색이 똑같나요?', `<p>후지 카메라의 색에 맞춘 근사치예요. 카메라의 센서와 화이트 밸런스에 따라 조금 달라 보일 수 있어요.</p>`],
-        ['cameras', '어떤 카메라에서 쓰나요?', `<p>LUMIX ${f.inCamera.join(', ')}에 넣어 써요. 사진 스타일은 ‘표준’에 맞춰요. <a href="${s9}">S9에 넣는 방법</a></p>`],
+        ['cameras', '어떤 카메라에서 쓰나요?', `<p>LUMIX ${f.inCamera.join(', ')}에 넣어 써요. 사진 스타일은 ‘표준’에 맞춰요. <a href="${luts}">카메라에 넣는 방법</a></p>`],
         ['free', '무료인가요?', `<p>네. 레시피 변환과 LUT 다운로드가 모두 무료이고, 회원 가입도 없어요.</p>`],
       ] };
     return { ...common,
-      title: 'LUMIX 무료 필름 LUT — S9·S5II·S1II용 필름 색감 | sosang 소개',
-      description: `파나소닉 LUMIX용 필름 색감 LUT를 무료로 받으세요. 필름 ${f.films}종과 후지·리코·니콘·소니·라이카 색을 내 사진으로 비교하고, S9·S5II·S1II·GH7 등에 넣을 .cube 파일로 받아요.`,
+      title: 'LUMIX 무료 필름 LUT — 필름 색감 .cube 받기 | sosang 소개',
+      description: `파나소닉 LUMIX용 필름 색감 LUT를 무료로 받으세요. 필름 ${f.films}종과 후지·리코·니콘·소니·라이카 색을 내 사진으로 비교하고, LUMIX 카메라에 넣을 .cube 파일로 받아요.`,
       heading: 'LUMIX로 찍는 사진에 필름 색을', open: '스튜디오 열기', href: '/#studio',
       lead: 'sosang은 파나소닉 LUMIX 카메라에 넣는 필름 색감 LUT를 만들어 .cube 파일로 받는 무료 웹 앱이에요. 색을 고르고 내 사진으로 미리 본 뒤 받아서, 카메라에 넣고 그 색으로 찍어요.',
       sections: [
@@ -97,7 +97,7 @@ function copy(locale, topic, f) {
         ['cameras', '어떤 카메라에서 되나요?', `<p>LUMIX ${f.inCamera.join(', ')}에 넣어 찍을 수 있어요. 필름 색은 기종마다 맞춘 파일로 받아요.</p><p>${f.postOnly.join(', ')}용 파일은 컴퓨터 편집 프로그램에서 써요. LUMIX의 Standard나 V-Log로 찍은 파일이라면 DaVinci Resolve나 Premiere Pro에서도 쓸 수 있어요.</p>`],
         ['looks', '어떤 색이 있나요?', `<p>색은 모두 ${f.looks}가지예요. 필름이 ${f.films}종, 카메라 회사의 색과 sosang 색감이 ${f.digitalCount}가지예요. 필름은 인화지까지 골라 조합할 수 있어서, 조합으로는 ${f.combinations}가지예요.</p><h3>필름 ${f.films}종</h3><table><tbody>${films}</tbody></table><h3>디지털 색감 ${f.digitalCount}가지</h3>${list([`후지 필름 시뮬레이션 ${n('suppliedFuji')}가지: ${escape(f.sims.join(', '))}`, `니콘 이미징 레시피와 픽처 컨트롤 ${n('nikonRecipes')}가지`, `라이카 룩 ${n('leicaLooks')}가지`, `소니 크리에이티브 룩 ${n('sonyLooks')}가지`, `리코 GR 이미지 컨트롤 ${n('ricohLooks')}가지`, `sosang 색감 ${n('sosangLooks')}가지`])}<p>다른 카메라 회사의 색은 원래 색에 맞춘 근사치예요.</p>`],
         ['formats', 'V-Log와 Standard 중 무엇을 받나요?', formats + '<p>둘 다 33×33×33 격자의 .cube 파일이에요.</p>'],
-        ['install', '카메라에 어떻게 넣나요?', list(['<b>휴대폰으로:</b> LUMIX Lab 앱의 LUT 탭에서 받은 .cube 파일을 가져와 카메라로 전송해요.', '<b>SD 카드로:</b> 카드를 열면 바로 보이는 곳에 .cube 파일을 복사해요. 카메라의 MENU/SET → 사용자 → 이미지 품질 → LUT 라이브러리에서 칸을 고르고 불러와요.', '<b>sosang 앱으로:</b> 카메라를 USB로 연결하고 Mac이나 Windows에서 바로 넣어요. S1II와 L10에서 확인했어요.']) + `<p>넣은 뒤에는 사진 스타일 → 실시간 LUT에서 골라요. <a href="${s9}">S9에 넣는 방법</a></p>`],
+        ['install', '카메라에 어떻게 넣나요?', list(['<b>휴대폰으로:</b> LUMIX Lab 앱의 LUT 탭에서 받은 .cube 파일을 가져와 카메라로 전송해요.', '<b>SD 카드로:</b> 카드를 열면 바로 보이는 곳에 .cube 파일을 복사해요. 카메라의 MENU/SET → 사용자 → 이미지 품질 → LUT 라이브러리에서 칸을 고르고 불러와요.', '<b>sosang 앱으로:</b> 카메라를 USB로 연결하고 Mac이나 Windows에서 바로 넣어요. S1II와 L10에서 확인했어요.']) + `<p>넣은 뒤에는 사진 스타일 → 실시간 LUT에서 골라요.</p>`],
         ['recipes', '후지 레시피도 쓸 수 있나요?', `<p>네. FUJISTYLE 링크나 레시피 설정 글을 붙여 넣으면 LUMIX Standard용 LUT로 바꿔요. <a href="${recipes}">후지 레시피를 LUT로 바꾸는 방법</a></p>`],
         ['app', '데스크톱 앱은 무엇이 다른가요?', `<p>USB로 카메라에 LUT를 넣고 지우고 순서를 바꿔요. SD 카드의 사진을 골라 보내고, 파나소닉 RAW에 LUT를 입혀 현상할 수도 있어요. Apple Silicon 맥(macOS 13.3 이상)과 64비트 Windows에서 써요. <a href="${RELEASES}">앱 받기</a></p>`],
       ] };
@@ -107,23 +107,24 @@ function copy(locale, topic, f) {
     footer: 'sosang is an independent project and is not affiliated with Panasonic or Fujifilm. Film and camera names are trademarks of their owners.',
   };
   const formats = `<p><b>For photos, get the Standard (STD) file.</b> It is made for the camera’s Standard Photo Style.</p><p><b>For video, get the V-Log (VLOG) file.</b> Use it when you shoot in V-Log. It is available for the film looks.</p>`;
-  if (topic === 'lumix-s9-lut') return { ...common,
-    title: 'Free LUMIX S9 LUTs — film looks for Real Time LUT (.cube)',
-    description: `Download free film LUTs for the Panasonic LUMIX S9. Get Portra 400, Ektar 100 and more of our ${f.films} film stocks, plus Fujifilm looks, as .cube files for in-camera Real Time LUT.`,
-    heading: 'Free film LUTs for the LUMIX S9', open: 'Pick a look for your S9', href: '/#easy',
-    lead: 'sosang is a free web app that creates film-look LUTs for the Panasonic LUMIX S9, including Portra 400, Ektar 100 and Fujifilm recipe conversions, downloadable as .cube files for in-camera Real Time LUT.',
+  if (topic === 'lumix-lut') return { ...common,
+    title: 'Free LUMIX LUTs — film looks for Real Time LUT (.cube)',
+    description: `Download free film LUTs for Panasonic LUMIX cameras. Get Portra 400, Ektar 100 and more of our ${f.films} film stocks, plus Fujifilm looks, as .cube files for in-camera Real Time LUT.`,
+    heading: 'Free film LUTs for your LUMIX', open: 'Pick a look for your camera', href: '/#easy',
+    lead: 'sosang is a free web app that creates film-look LUTs for Panasonic LUMIX cameras, including Portra 400, Ektar 100 and Fujifilm recipe conversions, downloadable as .cube files for in-camera Real Time LUT.',
     note: 'Shot on a LUMIX S1II.',
     sections: [
-      ['download', 'Where can I download .cube files for S9 Real Time LUT?', `<p>Pick a look in <a href="/#easy">Easy mode</a>, choose the S9 as your camera and download the file. It’s free, with no account needed.</p>`],
+      ['cameras', 'Which LUMIX cameras can load them?', `<p>The LUMIX ${f.inCamera.join(', ')}. Film looks come as a file matched to each model, and the other looks share one file across all models.</p><p>Files for the ${f.postOnly.join(', ')} are for editing software on a computer.</p>`],
+      ['download', 'Where can I download .cube files for Real Time LUT?', `<p>Pick a look and your camera in <a href="/#easy">Easy mode</a>, then download the file. It’s free, with no account needed.</p>`],
       ['looks', 'Which looks should I try first?', `<p>For film color, compare Portra 400, Ektar 100 and Gold 200. For Fujifilm color, try CLASSIC CHROME and CLASSIC Neg.</p><p>Easy mode suggests looks for what you shoot, and you can compare each one with the original on sample photos or your own.</p>`],
-      ['install', 'How do I load a LUT into the S9?', list(['<b>With LUMIX Lab:</b> connect the S9 to your phone by Bluetooth. Import the .cube file into LUMIX Lab, then send it to the camera from the LUT Transfer screen.', '<b>With an SD card:</b> copy the .cube file to the top level of the card. On the S9, open MENU/SET → Custom → Image Quality → LUT Library, pick a slot and choose Load.']) + `<p>The S9 holds up to 39 LUTs. On a FAT32 card, keep the file name to 8 letters and numbers. <a href="${manual}">Panasonic S9 manual</a></p>`],
-      ['use', 'How do I shoot with it?', `<p>Press the LUT button on the S9 and pick the look. Shoot JPEG so the color is saved in the photo.</p>`],
+      ['install', 'How do I load a LUT into the camera?', list(['<b>With LUMIX Lab:</b> connect your phone to the camera. Import the .cube file into LUMIX Lab, then transfer it to the camera.', '<b>With an SD card:</b> copy the .cube file to the top level of the card. On the camera, open MENU/SET → Custom → Image Quality → LUT Library, pick a slot and choose Load.']) + `<p>On a FAT32 card, keep the file name to 8 letters and numbers.</p>`],
+      ['use', 'How do I shoot with it?', `<p>Choose the look under Photo Style → Real Time LUT. Shoot JPEG so the color is saved in the photo.</p>`],
       ['formats', 'Should I download V-Log or Standard?', formats],
-      ['fuji', 'Can I get Fujifilm colors on the S9?', `<p>Yes. Download any of ${n('suppliedFuji')} Fujifilm film simulations, or <a href="${recipes}">turn a Fujifilm recipe into a LUT</a>. They are approximations of Fujifilm camera color.</p>`],
+      ['fuji', 'Can I get Fujifilm colors on a LUMIX?', `<p>Yes. Download any of ${n('suppliedFuji')} Fujifilm film simulations, or <a href="${recipes}">turn a Fujifilm recipe into a LUT</a>. They are approximations of Fujifilm camera color.</p>`],
     ] };
   if (topic === 'fuji-recipe-lut') return { ...common,
     title: 'Convert Fujifilm recipes to LUMIX LUTs — free .cube converter',
-    description: 'Turn Fujifilm film simulation recipes into free .cube LUTs for Panasonic LUMIX. Paste a FUJISTYLE link or the recipe settings and get a file for the S9, S5II, S1II and more.',
+    description: 'Turn Fujifilm film simulation recipes into free .cube LUTs for Panasonic LUMIX. Paste a FUJISTYLE link or the recipe settings and get a file for your LUMIX.',
     heading: 'Fujifilm recipes on your LUMIX', open: 'Convert a recipe', href: '/#recipes',
     lead: 'sosang is a free web app that converts Fujifilm film simulation recipes into .cube LUTs for the Standard Photo Style on Panasonic LUMIX cameras.',
     note: 'Shot in Kyoto on a LUMIX S1II, with LUTs made from the settings of Fuji X Weekly recipes.',
@@ -131,12 +132,12 @@ function copy(locale, topic, f) {
       ['how', 'How do I turn a recipe into a LUT?', `<ol><li>Open <a href="/#recipes">Fuji recipes</a> and choose Import recipe.</li><li>Paste a FUJISTYLE recipe link. For Fuji X Weekly and other sites, copy and paste the settings text.</li><li>Check the color on a sample photo or your own, then download the .cube file.</li></ol><p>You can also start from ${f.recipes} featured recipes or ${n('suppliedFuji')} film simulations and make your own.</p>`],
       ['included', 'Which settings go into the LUT?', `<p>Film simulation, highlights and shadows, color, dynamic range, Color Chrome Effect and FX Blue, and white balance.</p><p>Set grain, sharpness, noise reduction, clarity and exposure compensation on the camera.</p>`],
       ['match', 'Does it match a Fujifilm camera exactly?', `<p>It is an approximation of Fujifilm camera color. Results can look slightly different depending on the sensor and white balance.</p>`],
-      ['cameras', 'Which cameras does it work with?', `<p>Load it into the LUMIX ${f.inCamera.join(', ')} and use the Standard Photo Style. <a href="${s9}">How to load a LUT into the S9</a></p>`],
+      ['cameras', 'Which cameras does it work with?', `<p>Load it into the LUMIX ${f.inCamera.join(', ')} and use the Standard Photo Style. <a href="${luts}">How to load a LUT into the camera</a></p>`],
       ['free', 'Is it free?', `<p>Yes. Converting recipes and downloading LUTs are both free, with no account needed.</p>`],
     ] };
   return { ...common,
-    title: 'Free film LUTs for Panasonic LUMIX S9, S5II, S1II | About sosang',
-    description: `Free film-look LUTs for Panasonic LUMIX. Compare ${f.films} film stocks plus Fujifilm, Ricoh, Nikon, Sony and Leica looks on your own photo, then download .cube files for the S9, S5II, S1II, GH7 and more.`,
+    title: 'Free film LUTs for Panasonic LUMIX | About sosang',
+    description: `Free film-look LUTs for Panasonic LUMIX. Compare ${f.films} film stocks plus Fujifilm, Ricoh, Nikon, Sony and Leica looks on your own photo, then download .cube files for your LUMIX.`,
     heading: 'Film color for your LUMIX', open: 'Open the studio', href: '/#studio',
     lead: 'sosang is a free web app that makes film-look LUTs for Panasonic LUMIX cameras, downloadable as .cube files. Pick a look, preview it on your own photo, load it into the camera and shoot in that color.',
     sections: [
@@ -145,7 +146,7 @@ function copy(locale, topic, f) {
       ['cameras', 'Which cameras does it work with?', `<p>You can load the LUTs into the LUMIX ${f.inCamera.join(', ')}. Film looks come as a file matched to each model.</p><p>Files for the ${f.postOnly.join(', ')} are for editing software on a computer. You can also use the LUTs in DaVinci Resolve or Premiere Pro on files shot in LUMIX Standard or V-Log.</p>`],
       ['looks', 'Which looks are there?', `<p>There are ${f.looks} looks: ${f.films} film stocks and ${f.digitalCount} looks based on camera brands or made by sosang. Films can be paired with different print papers, which brings the total to ${f.combinations} combinations.</p><h3>${f.films} film stocks</h3><table><tbody>${films}</tbody></table><h3>${f.digitalCount} digital looks</h3>${list([`${n('suppliedFuji')} Fujifilm film simulations: ${escape(f.sims.join(', '))}`, `${n('nikonRecipes')} Nikon Imaging Recipes and Picture Controls`, `${n('leicaLooks')} Leica Looks`, `${n('sonyLooks')} Sony Creative Looks`, `${n('ricohLooks')} Ricoh GR Image Controls`, `${n('sosangLooks')} sosang looks`])}<p>Looks from other camera brands are approximations of the originals.</p>`],
       ['formats', 'Should I download V-Log or Standard?', formats + '<p>Both are .cube files with a 33×33×33 grid.</p>'],
-      ['install', 'How do I load a LUT into the camera?', list(['<b>With your phone:</b> import the .cube file in the LUT tab of the LUMIX Lab app, then transfer it to the camera.', '<b>With an SD card:</b> copy the .cube file to the top level of the card, not into a folder. On the camera, open MENU/SET → Custom → Image Quality → LUT Library, pick a slot and load the file.', '<b>With the sosang app:</b> connect the camera by USB and add the LUT from a Mac or Windows PC. Confirmed on the S1II and L10.']) + `<p>Then choose it under Photo Style → Real Time LUT. <a href="${s9}">How to load a LUT into the S9</a></p>`],
+      ['install', 'How do I load a LUT into the camera?', list(['<b>With your phone:</b> import the .cube file in the LUT tab of the LUMIX Lab app, then transfer it to the camera.', '<b>With an SD card:</b> copy the .cube file to the top level of the card, not into a folder. On the camera, open MENU/SET → Custom → Image Quality → LUT Library, pick a slot and load the file.', '<b>With the sosang app:</b> connect the camera by USB and add the LUT from a Mac or Windows PC. Confirmed on the S1II and L10.']) + `<p>Then choose it under Photo Style → Real Time LUT.</p>`],
       ['recipes', 'Can I use Fujifilm recipes on a LUMIX?', `<p>Yes. Paste a FUJISTYLE link or the recipe settings to get a LUT for LUMIX Standard. <a href="${recipes}">How to convert a Fujifilm recipe</a></p>`],
       ['app', 'What does the desktop app add?', `<p>It adds, deletes and reorders LUTs in the camera over USB. It also sends photos from an SD card and develops Panasonic RAW files with any LUT. It runs on Apple Silicon Macs (macOS 13.3 or later) and 64-bit Windows. <a href="${RELEASES}">Get the app</a></p>`],
     ] };

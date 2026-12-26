@@ -114,8 +114,8 @@ export function useLocale() {
     document.documentElement.lang = locale
     document.title = locale === 'ko' ? 'sosang — LUMIX용 무료 필름 LUT' : 'sosang — Free film LUTs for Panasonic LUMIX'
     document.querySelector('meta[name="description"]')?.setAttribute('content', locale === 'ko'
-      ? '필름과 후지·리코·니콘·소니·라이카 색을 내 사진으로 미리 보고, LUMIX S9·S5II·S1II 등에 넣는 필름 색감 LUT를 무료로 받으세요.'
-      : 'Preview film stocks and Fujifilm, Ricoh, Nikon, Sony and Leica looks on your own photo, then download free LUTs for the Panasonic LUMIX S9, S5II, S1II and more.')
+      ? '필름과 후지·리코·니콘·소니·라이카 색을 내 사진으로 미리 보고, LUMIX 카메라에 넣는 필름 색감 LUT를 무료로 받으세요.'
+      : 'Preview film stocks and Fujifilm, Ricoh, Nikon, Sony and Leica looks on your own photo, then download free LUTs for Panasonic LUMIX cameras.')
   }, [locale, ready])
   return useMemo(() => ({ locale, ready, setLocale, t, message }), [locale, ready, setLocale, t, message])
 }
