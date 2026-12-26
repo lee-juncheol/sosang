@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { RawGauge } from './RawGauge'
-import { DEFAULT_FRAME, drawFramed, FRAME_COLORS, FRAME_ITEMS, FRAME_LIMITS, frameBorders, type Align, type Frame } from './rawFrame.ts'
+import { FrameControls } from './FrameControls'
+import { drawFramed, FRAME_LIMITS, frameBorders, type Frame } from './rawFrame.ts'
 import type { Translate } from './i18n'
 import { keyLabel, SHORTCUTS } from './rawShortcuts.ts'
 import type { UserPreset } from './rawStore.ts'
@@ -8,7 +8,8 @@ import { counted, LONG_EDGES, USES, type PasteParts, type Use } from './rawOutpu
 
 export type Saving = { use: Use; longEdge: number; frame: Frame; format: 'jpg' | 'webp'; quality: 72 | 100 }
 
-function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/** `locked` keeps it open while something runs in it. */
+export function Dialog({ title, onClose, children, wide, locked = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'import'; locked?: boolean }) {
   const box = useRef<HTMLDialogElement>(null)
   const confirm = () => box.current?.querySelector<HTMLButtonElement>('.raw-save')
   // autoFocus runs while the dialog is still closed, and showModal then takes the first control.
@@ -18,7 +19,7 @@ function Dialog({ title, onClose, children, wide }: { title: string; onClose: ()
     if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest('button,select,input[type=color]')) return
     event.preventDefault(); confirm()?.click()
   }
-  return <dialog ref={box} className={`raw-dialog${wide ? ' wide' : ''}`} onClose={onClose} onKeyDown={onKeyDown} onClick={e => { if (e.target === box.current) onClose() }}>
+  return <dialog ref={box} className={`raw-dialog${wide ? ' wide' : ''}${wide === 'import' ? ' import' : ''}`} onClose={onClose} onCancel={e => { if (locked) e.preventDefault() }} onKeyDown={onKeyDown} onClick={e => { if (e.target === box.current && !locked) onClose() }}>
     <div tabIndex={-1}><h2>{title}</h2>{children}</div>
   </dialog>
 }
@@ -127,8 +128,6 @@ export function ExportDialog({ t, count, folder, saving, photo, size, own, cutAl
   onSaving: (next: Saving) => void; onFolder: () => void; onExport: () => void; onClose: () => void
 }) {
   const frame = saving.frame
-  const set = (next: Partial<Frame>) => onSaving({ ...saving, frame: { ...frame, ...next } })
-  const gauge = (key: 'side' | 'bottom' | 'text', label: string) => <RawGauge label={t(label)} min={FRAME_LIMITS[key][0]} max={FRAME_LIMITS[key][1]} step={0.1} neutral={DEFAULT_FRAME[key]} value={frame[key]} onChange={value => set({ [key]: value })}/>
   return <Dialog title={t(counted('{0}장 내보내기', count), [count])} onClose={onClose} wide>
     <div className="raw-export">
       <FramePreview t={t} photo={photo} frame={frame} lines={lines(frame)} onFrame={next => onSaving({ ...saving, frame: next })}/>
@@ -140,21 +139,7 @@ export function ExportDialog({ t, count, folder, saving, photo, size, own, cutAl
         {size && <div className="raw-field raw-size"><span>{count > 1 ? t('저장 크기 (지금 사진)') : t('저장 크기')}</span><output>{size.width} × {size.height}</output></div>}
         <div className="courier-segmented" role="group" aria-label={t('파일 형식')}>{([['jpg', 'JPG'], ['webp', 'WebP']] as const).map(([id, label]) => <button key={id} type="button" className={saving.format === id ? 'active' : ''} aria-pressed={saving.format === id} onClick={() => onSaving({ ...saving, format: id })}>{label}</button>)}</div>
         {saving.format === 'webp' && <div className="courier-segmented" role="group" aria-label={t('WebP 품질')}>{([72, 100] as const).map(quality => <button key={quality} type="button" className={saving.quality === quality ? 'active' : ''} aria-pressed={saving.quality === quality} onClick={() => onSaving({ ...saving, quality })}>{quality}%</button>)}</div>}
-        <label className="courier-check"><input type="checkbox" checked={frame.on} onChange={e => set({ on: e.target.checked })}/>{t('프레임 넣기')}</label>
-        {frame.on && <>
-          <h3>{t('프레임 색')}</h3>
-          <div className="raw-swatches" role="group" aria-label={t('프레임 색')}>
-            {FRAME_COLORS.map(color => <button key={color} type="button" style={{ background: color }} aria-label={color} aria-pressed={frame.color === color} onClick={() => set({ color })}/>)}
-            <input type="color" value={frame.color} aria-label={t('직접 고르기')} title={t('직접 고르기')} onChange={e => set({ color: e.target.value })}/>
-          </div>
-          <h3>{t('크기')}</h3>
-          {gauge('side', '테두리')}
-          {gauge('bottom', '아래 여백')}
-          {gauge('text', '글자')}
-          <h3>{t('넣을 내용')}</h3>
-          <div className="raw-parts">{FRAME_ITEMS.map(item => <label key={item.key} className="courier-check"><input type="checkbox" checked={frame.items[item.key]} onChange={e => set({ items: { ...frame.items, [item.key]: e.target.checked } })}/>{t(item.label)}</label>)}</div>
-          <div className="courier-segmented" role="group" aria-label={t('정렬')}>{([['left', '좌측'], ['center', '중앙'], ['right', '우측']] as const).map(([id, label]) => <button key={id} type="button" className={frame.align === id ? 'active' : ''} onClick={() => set({ align: id as Align })}>{t(label)}</button>)}</div>
-        </>}
+        <FrameControls t={t} frame={frame} lut onFrame={next => onSaving({ ...saving, frame: next })}/>
       </div>
     </div>
     <footer><span/>

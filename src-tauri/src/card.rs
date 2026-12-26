@@ -58,7 +58,7 @@ fn io(e: std::io::Error) -> CommandError {
 }
 
 /// Folders where memory cards appear.
-fn card_roots() -> Vec<PathBuf> {
+pub(crate) fn card_roots() -> Vec<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         std::fs::read_dir("/Volumes").map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default()

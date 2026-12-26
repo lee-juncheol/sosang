@@ -139,9 +139,9 @@ fn version(value: &Value) -> u64 {
     value["sosang"].as_u64().unwrap_or(u64::MAX)
 }
 
-/// Every settings file in `folder` and below it. Files that are not ours are passed over.
-pub fn find(folder: &Path) -> Result<Vec<Found>, Error> {
-    Ok(scan::list(folder, scan::Kind::Settings, true, None)?
+/// Every settings file in `folder`, and below it when `recursive`. Files that are not ours are passed over.
+pub fn find(folder: &Path, recursive: bool) -> Result<Vec<Found>, Error> {
+    Ok(scan::list(folder, scan::Kind::Settings, recursive, None)?
         .into_iter()
         .filter_map(|entry| {
             let value = open(Path::new(&entry.path))?;
@@ -258,13 +258,13 @@ mod tests {
         let first = save(&item(&photo, Some(json!({ "rating": 3 }))));
         assert_eq!(first.state, State::Written);
         assert_eq!(fs::read(&photo).unwrap(), raw);
-        let found = find(&root).unwrap();
+        let found = find(&root, true).unwrap();
         assert_eq!((found.len(), found[0].edit["rating"].as_u64(), found[0].saved), (1, Some(3), 5.0));
         assert_eq!(found[0].path.as_deref(), Some(photo.to_str().unwrap()));
 
         let renamed = root.join("beach.RW2");
         fs::rename(&photo, &renamed).unwrap();
-        let orphan = find(&root).unwrap().remove(0);
+        let orphan = find(&root, true).unwrap().remove(0);
         assert_eq!(orphan.path, None);
         let paths = [root.join("P2.RW2"), renamed.clone()].map(|p| p.to_string_lossy().into_owned());
         let known = identify(&paths, &[orphan.id.clone()]);
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(moved.state, State::Written);
         assert!(!Path::new(&orphan.file).exists() && file_for(&renamed).is_file());
         assert_eq!(save(&item(&renamed, None)).state, State::Written);
-        assert!(find(&root).unwrap().is_empty());
+        assert!(find(&root, true).unwrap().is_empty());
         assert_eq!(fs::read(&renamed).unwrap(), raw);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 3);
         fs::remove_dir_all(root).unwrap();
@@ -292,7 +292,7 @@ mod tests {
             assert_eq!(save(&item(&photo, None)).state, State::Failed);
             assert_eq!(fs::read_to_string(file_for(&photo)).unwrap(), text);
         }
-        assert!(find(&root).unwrap()[0].newer);
+        assert!(find(&root, true).unwrap()[0].newer);
         assert_eq!(save(&item(&root.join("notes.txt"), Some(json!({})))).state, State::Failed);
         fs::remove_dir_all(root).unwrap();
     }

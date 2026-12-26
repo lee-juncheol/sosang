@@ -2,7 +2,8 @@
 //! The work itself lives in the `photo-courier` crate; these run it off the UI thread.
 
 use crate::camera::CommandError;
-use photo_courier::{adjust::Adjust, denoise, export, image, raw, scan, sidecar, Error, Format, Job, Kind, PhotoEntry};
+use photo_courier::{adjust::Adjust, denoise, export, image, import, raw, scan, sidecar, Error, Format, Job, Kind, PhotoEntry};
+use std::io::Read;
 use std::path::PathBuf;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
@@ -59,10 +60,49 @@ pub async fn raw_list(folder: String, recursive: bool) -> Result<Vec<PhotoEntry>
     blocking(move || Ok(scan::list_developable(folder.as_ref(), recursive)?)).await
 }
 
-/// Settings files next to the RAW photos in `folder` and below it.
+/// Settings files next to the RAW photos in `folder`, and below it unless `recursive` is false.
 #[tauri::command]
-pub async fn raw_find_edits(folder: String) -> Result<Vec<sidecar::Found>, CommandError> {
-    blocking(move || Ok(sidecar::find(folder.as_ref())?)).await
+pub async fn raw_find_edits(folder: String, recursive: Option<bool>) -> Result<Vec<sidecar::Found>, CommandError> {
+    blocking(move || Ok(sidecar::find(folder.as_ref(), recursive.unwrap_or(true))?)).await
+}
+
+#[derive(serde::Serialize)]
+pub struct PhotoCard {
+    name: String,
+    /// Its folder of photos (DCIM).
+    path: String,
+}
+
+/// Memory cards with photos that are in the computer now.
+#[tauri::command]
+pub async fn raw_cards() -> Result<Vec<PhotoCard>, CommandError> {
+    blocking(|| {
+        let photos = |root: PathBuf| {
+            let path = root.join("DCIM");
+            let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
+            path.is_dir().then(|| PhotoCard { name, path: path.display().to_string() })
+        };
+        Ok(crate::card::card_roots().into_iter().filter_map(photos).collect())
+    })
+    .await
+}
+
+/// Photos to choose from before an import.
+#[tauri::command]
+pub async fn raw_import_list(folder: String) -> Result<Vec<import::Candidate>, CommandError> {
+    blocking(move || Ok(import::candidates(folder.as_ref())?)).await
+}
+
+/// Which photos (path and folder below `destination`) were brought there before.
+#[tauri::command]
+pub async fn raw_import_known(items: Vec<(String, String)>, destination: String) -> Result<Vec<String>, CommandError> {
+    blocking(move || Ok(import::known(&items, destination.as_ref()))).await
+}
+
+/// Copy one photo and the files that belong to it into the folder `sub` of `destination`.
+#[tauri::command]
+pub async fn raw_import(path: String, destination: String, sub: String) -> Result<import::Imported, CommandError> {
+    blocking(move || Ok(import::import(path.as_ref(), destination.as_ref(), &sub)?)).await
 }
 
 /// Which of `paths` are photos the app knows by `known` identities, under whatever name.
@@ -88,6 +128,14 @@ fn read_raw(path: &str) -> Result<Vec<u8>, CommandError> {
 #[tauri::command]
 pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
     blocking(move || {
+        // The picture inside an RW2 comes before the sensor data, which a card takes long to read.
+        if path.to_ascii_lowercase().ends_with(".rw2") {
+            let mut head = Vec::new();
+            let read = std::fs::File::open(&path).and_then(|file| file.take(4 * 1024 * 1024).read_to_end(&mut head));
+            if let (Ok(_), Ok(small)) = (read, raw::thumbnail(head, 160)) {
+                return Ok(Response::new(small));
+            }
+        }
         Ok(Response::new(raw::thumbnail(read_raw(&path)?, 160)?))
     })
     .await
@@ -128,7 +176,6 @@ pub async fn raw_denoise_status(app: AppHandle) -> Result<DenoiseStatus, Command
 #[tauri::command]
 pub async fn raw_denoise_install(app: AppHandle) -> Result<(), CommandError> {
     use sha2::{Digest, Sha256};
-    use std::io::Read;
     let target = model_path(&app).ok_or_else(|| CommandError::new("internal", "no data folder"))?;
     blocking(move || {
         let fail = |e: String| CommandError::new("download", e);
@@ -253,9 +300,11 @@ pub async fn courier_preview(path: String, edge: u32) -> Result<Response, Comman
 
 /// Send one photo; returns the saved path. `webp` = WebP quality, null keeps the JPG format.
 /// `adjust` = slider values (missing ones count as 0). `heifToJpeg` (default true) saves
-/// unchanged HEIF photos as JPG instead of copying them.
+/// unchanged HEIF photos as JPG instead of copying them. `long_edge` shrinks the picture to that
+/// size and `frame` puts a border around it, with `caption` as its text mask.
 #[tauri::command]
-pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>) -> Result<String, CommandError> {
+#[allow(clippy::too_many_arguments)]
+pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>, long_edge: Option<u32>, frame: Option<raw::Frame>, caption: Option<Vec<u8>>) -> Result<String, CommandError> {
     blocking(move || {
         if !scan::is_sendable(source.as_ref()) && !scan::is_webp(source.as_ref()) {
             return Err(Error::Unsupported.into());
@@ -267,6 +316,9 @@ pub async fn courier_export(source: String, destination: String, level: f64, adj
             adjust: adjust.unwrap_or_default(),
             format: webp.map_or(Format::Original, Format::WebP),
             heif_to_jpeg: heif_to_jpeg.unwrap_or(true),
+            long_edge,
+            frame,
+            caption,
         };
         Ok(photo_courier::export(&job)?.display().to_string())
     })

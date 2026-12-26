@@ -1084,7 +1084,7 @@ fn cut(image: &Rgb, (x, y, w, h): (usize, usize, usize, usize)) -> Rgb {
 }
 
 /// The picture on the frame colour. `mask` covers the lower border: white where the caption is.
-fn framed(image: &Rgb, frame: &Frame, mask: Option<&Rgb>) -> Rgb {
+pub(crate) fn framed(image: &Rgb, frame: &Frame, mask: Option<&Rgb>) -> Rgb {
     let (side, bottom) = frame_borders(image.width, image.height, frame);
     let (w, h) = (image.width + side * 2, image.height + side + bottom);
     let mut out = Rgb { width: w, height: h, pixels: frame.color.repeat(w * h) };

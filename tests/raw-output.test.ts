@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { keyLabel, SHORTCUTS } from '../src/rawShortcuts.ts'
 import { english } from '../src/translations/en.ts'
-import { captionLines, DEFAULT_FRAME, frameBorders, frameFrom, textColor } from '../src/rawFrame.ts'
+import { captionLines, DEFAULT_FRAME, frameBorders, framedPlan, frameFrom, textColor } from '../src/rawFrame.ts'
 import assert from 'node:assert/strict'
 import { complete, cropRect, dragPicture, exportPlan, pullCrop, moveCrop, hiddenCount, NEW_EDIT, newHistory, outputSize, paste, record, redo, select, typedNumber, undo, counted, carry, keepsFile, lean } from '../src/rawOutput.ts'
 
@@ -50,10 +50,23 @@ test('filmstrip selection with command and shift', () => {
 test('the frame shows only the chosen details', () => {
   const info = { make: 'Panasonic', model: 'DC-S1M2', lens: 'LUMIX S 24-60', exposure: [1, 640] as [number, number], fNumber: 2.8, focalLength: 59, iso: 100, taken: null }
   assert.deepEqual(captionLines(info, 'Portra 400', { camera: true, lens: false, focal: false, aperture: true, shutter: false, iso: true, lut: true }), ['LUMIX S1II  ·  Portra 400', 'f/2.8   ISO 100'])
+  assert.equal(captionLines({ ...info, make: 'Apple', model: 'iPhone 15 Pro' }, null, { ...DEFAULT_FRAME.items, lens: false })[0], 'iPhone 15 Pro')
   assert.equal(textColor('#ffffff'), '#111111')
   assert.equal(textColor('#000000'), '#f2f2f2')
   assert.equal(frameFrom(true).on, true)
   assert.equal(frameFrom({ side: 7 }).items.iso, true)
+})
+
+test('a sent photo and its frame together have the chosen long edge', () => {
+  const on = { ...DEFAULT_FRAME, on: true }
+  assert.deepEqual(framedPlan(6000, 4000, 0, DEFAULT_FRAME), { longEdge: 0, picture: { width: 6000, height: 4000 }, borders: { side: 0, bottom: 0 }, width: 6000, height: 4000 })
+  assert.deepEqual(framedPlan(6000, 4000, 2048, DEFAULT_FRAME).picture, { width: 2048, height: 1365 })
+  for (const [w, h] of [[6000, 4000], [4000, 6000], [3000, 3000]]) {
+    const plan = framedPlan(w, h, 2048, on)
+    assert.ok(Math.max(plan.width, plan.height) <= 2048 && Math.max(plan.width, plan.height) >= 2046, `${plan.width}×${plan.height}`)
+  }
+  // Never enlarged.
+  assert.deepEqual(framedPlan(800, 600, 2048, DEFAULT_FRAME).picture, { width: 800, height: 600 })
 })
 
 test('full-mode settings are counted for the simple mode', () => {

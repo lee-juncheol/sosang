@@ -26,6 +26,8 @@ import { FAVORITE_FILMS_KEY, useFavorites } from './favorites'
 import { allLooks, lookLabel, RawPresets } from './RawPresets'
 import { RawFilmstrip } from './RawFilmstrip'
 import { DenoiseDialog, ExportDialog, PartsDialog, PresetDialog, ShortcutsDialog, type Saving } from './RawDialogs'
+import { RawImportDialog, type ImportResult } from './RawImport'
+import { parentOf } from './importDays.ts'
 import { RawCompare, type CompareLook } from './RawCompare'
 import type { Cube } from './lut'
 import './photoCourier.css'
@@ -120,7 +122,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [cropping, setCropping] = useState(false)
   const [atLeast, setAtLeast] = useState(0)
-  const [dialog, setDialog] = useState<'copy' | 'sync' | 'export' | 'denoise' | 'keys' | 'preset' | null>(null)
+  const [dialog, setDialog] = useState<'copy' | 'sync' | 'export' | 'denoise' | 'keys' | 'preset' | 'import' | null>(null)
   const [presets, setPresets] = useState<UserPreset[]>(() => { try { return readPresets(localStorage.getItem(PRESETS_KEY)) } catch { return [] } })
   /** The preset whose name or settings are being changed; null while a new one is saved. */
   const [presetOpen, setPresetOpen] = useState<UserPreset | null>(null)
@@ -138,7 +140,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const [job, setJob] = useState<{ done: number; total: number; failed: number; running: boolean } | null>(null)
   /** The settings right after a reset, so undo is offered until something else changes. */
   const [cleared, setCleared] = useState<{ present: History['present']; count: number } | null>(null)
-  const [recent] = useState(() => read<{ folder: string }>(FOLDER_KEY, { folder: '' }).folder)
+  /** The folder that was open last, and which of its photos when they were chosen. */
+  const [recent] = useState(() => { const { folder, only } = read<{ folder: string; only: unknown }>(FOLDER_KEY, { folder: '', only: null }); return { folder, only: Array.isArray(only) && only.length ? only.filter(p => typeof p === 'string') : null } })
   const [denoiser, setDenoiser] = useState({ supported: false, installed: false })
   const [installing, setInstalling] = useState(false)
   const [developing, setDeveloping] = useState(false)
@@ -236,16 +239,31 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const fail = (e: unknown, name: string) => setError(e instanceof CourierError && e.code === 'courier_unsupported' ? note('이 사진은 아직 열 수 없습니다: {0}', [name]) : e instanceof CourierError ? note('처리 중 오류가 났습니다: {0}', [name]) : note(e instanceof Error ? e.message : String(e)))
 
   async function openRecent() {
-    try { await openFolder(recent) } catch { setSource(null); setStatus(null); setError(note('최근 폴더를 열 수 없어요. [가져오기]로 다시 골라 주세요')) }
+    try { await openFolder(recent.folder, recent.only) } catch { setSource(null); setStatus(null); setError(note('최근 폴더를 열 수 없어요. [가져오기]로 다시 골라 주세요')) }
   }
   async function chooseSource() {
     try { const folder = await courierPickFolder(); if (folder) await openFolder(folder) } catch (e) { setSource(null); fail(e, '') }
   }
-  async function openFolder(folder: string) {
+  /** Show the photos that were imported and give them the preset, unless they have settings. */
+  async function openImported({ folder, paths, preset, copied, failed }: ImportResult) {
+    setDialog(null)
+    try { await openFolder(folder, paths) } catch (e) { setSource(null); fail(e, folderName(folder)); return }
+    const own = preset.startsWith(MY_PRESET) ? presets.find(p => p.id === preset.slice(MY_PRESET.length)) : null
+    if (preset && (own || !preset.startsWith(MY_PRESET))) setHistory(h => {
+      const fresh = paths.filter(path => !leanOne(h.present[path] && complete(h.present[path])))
+      return record(h, { ...h.present, ...Object.fromEntries(fresh.map(path => [path, own ? applyPreset(NEW_EDIT, own) : { ...NEW_EDIT, look: preset }])) }, '', performance.now())
+    })
+    if (copied) say(note(counted('{0}장을 가져왔어요', paths.length), [paths.length]))
+    if (failed) setError(note(counted('{0}장을 가져오지 못했어요', failed), [failed]))
+  }
+  /** Open the photos in a folder and below it, or only some of them. */
+  async function openFolder(folder: string, only: string[] | null = null) {
     setSource(folder); setPhotos([]); setActive(null); setSelected(new Set()); say(null); setListing(true)
     const turn = ++opening.current
     try {
-      const [found, notes] = await Promise.all([rawList(folder, true), rawFindEdits(folder).catch(() => [])])
+      const wanted = only && new Set(only), folders = only ? [...new Set(only.map(parentOf))] : [folder]
+      const [lists, settings] = await Promise.all([Promise.all(folders.map(f => rawList(f, !only))), Promise.all(folders.map(f => rawFindEdits(f, !only).catch(() => [])))])
+      const found = lists.flat().filter(p => !wanted || wanted.has(p.path)), notes = settings.flat()
       if (turn !== opening.current) return
       found.sort((a, b) => a.name.localeCompare(b.name))
       const paths = found.map(p => p.path)
@@ -264,13 +282,13 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       // Settings from before this photo had a file.
       for (const { path, replaces } of pending) { files.current[path] ??= { saved: Date.now() }; waiting.current.set(path, replaces) }
       if (pending.length) writeFiles()
-      showPhotos(folder, found)
+      showPhotos(folder, found, only)
     } finally { if (turn === opening.current) setListing(false) }
   }
-  function showPhotos(folder: string, found: CourierPhoto[]) {
+  function showPhotos(folder: string, found: CourierPhoto[], only: string[] | null) {
     setPhotos(found); setActive(found[0]?.path ?? null); setSelected(new Set(found.length ? [found[0].path] : []))
     setStatus(null)
-    if (found.length) store(FOLDER_KEY, { folder })
+    if (found.length) store(FOLDER_KEY, { folder, only })
   }
   async function chooseDestination() {
     try { const folder = await courierPickFolder(); if (folder) setDestination(folder) } catch (e) { fail(e, '') }
@@ -719,7 +737,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         'shift+s': () => { if (targets.length > 1) setDialog('sync') }, 'alt+s': () => { if (targets.length > 1) sync(syncParts) },
         'shift+alt+a': () => setAutoSync(v => !v),
         'shift+r': reset, 'alt+r': resetCrop,
-        'shift+i': () => { if (!busy) void chooseSource() },
+        'shift+i': () => { if (!busy) setDialog('import') },
         'shift+e': () => { if (targets.length && catalog && !busy) openExport() }, 'shift+alt+e': () => void save(),
         'arrowleft': () => step(-1, false), 'arrowright': () => step(1, false),
         'shift+n': () => { if (active) openPreset(null) },
@@ -802,10 +820,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       <div className="courier-card raw-source">
         <div className="courier-card-head"><div><h2>{t('사진')}</h2><p>{source ? folderName(source) : t('폴더를 선택하세요')}</p></div></div>
         <div className="raw-pair">
-          <button type="button" className="courier-folder" disabled={busy} onClick={() => void chooseSource()}>{t('가져오기')}</button>
+          <button type="button" className="courier-folder" disabled={busy} onClick={() => setDialog('import')}>{t('가져오기')}</button>
           <button type="button" className={photos.length ? 'raw-save raw-export-open' : 'courier-folder'} disabled={!targets.length || !catalog || busy} title={keyLabel('mod+shift+E', isMac)} onClick={openExport}>{t('내보내기…')}</button>
         </div>
-        {!source && recent && <button type="button" className="courier-folder raw-recent" title={recent} disabled={busy} onClick={() => void openRecent()}><span>{t('최근 폴더 열기')}</span><small>{folderName(recent)}</small></button>}
+        {!source && recent.folder && <button type="button" className="courier-folder raw-recent" title={recent.folder} disabled={busy} onClick={() => void openRecent()}><span>{t('최근 폴더 열기')}</span><small>{folderName(recent.folder)}</small></button>}
       </div>
       <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change({ look: id, paper: null })} onHover={setHover} onListed={setListed} favorites={favorites}
         mine={presets} isOn={preset => !!active && hasPreset(edit, preset)} onPickMine={pickPreset} onNew={() => openPreset(null)} onChange={openPreset}/>
@@ -841,7 +859,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {active && !preview && !error && <p>{t('사진을 여는 중…')}</p>}
         {!photos.length && (listing ? <p>{t('사진 목록을 읽는 중…')}</p> : <div className="raw-start">
           {source && <p>{t('이 폴더에는 열 수 있는 사진이 없어요')}</p>}
-          <div><button type="button" className="raw-save" disabled={busy} onClick={() => void chooseSource()}>{source ? t('다른 폴더 고르기') : t('사진 폴더 열기')}</button>
+          <div><button type="button" className="raw-save" disabled={busy} onClick={() => setDialog('import')}>{t('가져오기')}</button>
+            <button type="button" className="courier-folder" disabled={busy} onClick={() => void chooseSource()}>{source ? t('다른 폴더 고르기') : t('사진 폴더 열기')}</button>
             {source && <button type="button" className="courier-folder" onClick={() => onTab('send')}>{t('사진 보내기로 가기')}</button>}</div>
         </div>)}
         {(before || pair) && <p className="raw-note">{pair ? t('원본 · 보정') : t('원본')}</p>}
@@ -938,6 +957,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       onConfirm={parts => { setDialog(null); setSyncParts(parts); sync(parts) }}/>}
     {dialog === 'preset' && <PresetDialog t={t} preset={presetOpen} name={presetOpen?.name ?? (lutName(edit.look) || t('내 프리셋 {0}', [presets.length + 1]))} initial={presetOpen?.parts ?? COPIED} canUse={!!active} onSave={savePreset} onClose={() => setDialog(null)}
       onDelete={() => { setDialog(null); if (presetOpen) removePreset(presetOpen) }}/>}
+    {dialog === 'import' && <RawImportDialog t={t} recent={recent.folder} onClose={() => setDialog(null)} onDone={result => void openImported(result)}
+      presets={[...presets.map(p => ({ value: MY_PRESET + p.id, label: p.name, own: true })), ...looks.filter(l => favorites.ids.has(l.stock.id)).map(l => ({ value: l.stock.id, label: lookLabel(l), own: false }))]}/>}
     {dialog === 'keys' && <ShortcutsDialog t={t} mac={isMac} onClose={() => setDialog(null)}/>}
     {dialog === 'denoise' && <DenoiseDialog t={t} onClose={() => setDialog(null)} onConfirm={() => void installDenoiser()}/>}
     {dialog === 'export' && <ExportDialog t={t} count={targets.length} folder={destination && folderName(destination)} saving={saving} onSaving={setSaving} photo={shot} size={savedSize} own={targets.filter(path => ownRatio(complete(edits[path]), saving.use)).length} cutAll={cutAll} onCutAll={setCutAll} lines={(frame: Frame) => info ? captionLines(info, lutName(edit.look), frame.items) : []} onFolder={() => void chooseDestination()} onExport={() => void save()} onClose={() => setDialog(null)}/>}

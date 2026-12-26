@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Locale, Translate } from './i18n'
-import { courierExport, CourierError, courierList, courierListSaved, courierPickFolder, courierPreview, levelZoom, type CourierInfo, type CourierPhoto } from './platform.ts'
+import { courierExport, CourierError, courierList, courierListSaved, courierPickFolder, courierPreview, levelZoom, type CourierFinish, type CourierInfo, type CourierPhoto } from './platform.ts'
 import { inTextField, shortcutKey, folderName, formatExposure, formatLevel, requestThumbnail, roundLevel, sortPhotos, type SortOrder } from './courierUtils.ts'
 import './photoCourier.css'
 import { FeatureGuide } from './FeatureGuide'
 import { AdjustRenderer, changed, isNeutral, NEUTRAL, SLIDERS, type Adjust, type AdjustKey } from './courierAdjust.ts'
 import { RawGauge } from './RawGauge'
+import { FrameControls } from './FrameControls'
+import { captionLines, captionMask, drawCaption, framedPlan, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
+import { LONG_EDGES } from './rawOutput.ts'
 
 const PREVIEW_EDGE = 2560
 /** Room around the photo, as in the RAW tab. */
 const STAGE_MARGIN = 12
 const SUBFOLDERS_KEY = 'sosang-send-subfolders'
+const OUTPUT_KEY = 'sosang-send-output'
+/** Up to 1.3.1 the format was these two switches. */
 const WEBP_KEY = 'sosang-send-webp'
 const HEIF_JPEG_KEY = 'sosang-send-heif-jpeg'
 const isMac = typeof navigator === 'object' && /Mac/i.test(navigator.platform || navigator.userAgent)
@@ -29,6 +34,21 @@ function readSetting<T>(key: string, fallback: T): T {
 }
 function writeSetting(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Settings are a convenience only. */ }
+}
+
+/** How every sent photo is saved. `original` keeps each file's own format, `jpg` turns HEIF into
+ *  JPG, `webp` turns everything into WebP. */
+type Output = { format: 'original' | 'jpg' | 'webp'; quality: 72 | 100; longEdge: number; frame: Frame }
+function readOutput(): Output {
+  const webp = readSetting<{ on?: boolean; quality?: number } | null>(WEBP_KEY, null)
+  const before = webp?.on ? 'webp' : readSetting(HEIF_JPEG_KEY, true) ? 'jpg' : 'original'
+  const stored = readSetting<Partial<Output> | null>(OUTPUT_KEY, null)
+  return {
+    format: stored?.format === 'original' || stored?.format === 'jpg' || stored?.format === 'webp' ? stored.format : before,
+    quality: (stored?.quality ?? webp?.quality) === 100 ? 100 : 72,
+    longEdge: LONG_EDGES.find(edge => edge === stored?.longEdge) ?? 0,
+    frame: frameFrom(stored?.frame),
+  }
 }
 
 type Shown = { path: string; url: string; width: number; height: number; info: CourierInfo }
@@ -101,6 +121,20 @@ function AdjustedImage({ url, alt, adjust, style }: { url: string; alt: string; 
   </>
 }
 
+/** The frame's text over the lower border of the preview, `width`×`height` on screen. */
+function FrameCaption({ frame, lines, width, height, short, style }: { frame: Frame; lines: string[]; width: number; height: number; short: number; style: React.CSSProperties }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const text = lines.join('\n')
+  useEffect(() => {
+    const g = canvas.current?.getContext('2d')
+    if (!g || !canvas.current) return
+    const dense = window.devicePixelRatio || 1
+    canvas.current.width = Math.max(1, Math.round(width * dense)); canvas.current.height = Math.max(1, Math.round(height * dense))
+    drawCaption(g, 0, 0, width * dense, height * dense, short * dense, frame, text.split('\n'), textColor(frame.color))
+  }, [frame, text, width, height, short])
+  return <canvas ref={canvas} className="courier-frame-text" role="img" aria-label={lines.filter(Boolean).join(', ')} style={{ ...style, width, height }}/>
+}
+
 export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Translate; active: boolean }) {
   const [source, setSource] = useState<string | null>(null)
   const [destination, setDestination] = useState<string | null>(null)
@@ -116,8 +150,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
   const [adjusts, setAdjusts] = useState<Record<string, Adjust>>({})
   const [copied, setCopied] = useState<Adjust | null>(null)
   const [grid, setGrid] = useState(true)
-  const [webp, setWebp] = useState<{ on: boolean; quality: 72 | 100 }>(() => readSetting(WEBP_KEY, { on: false, quality: 72 }))
-  const [heifJpeg, setHeifJpeg] = useState(() => readSetting(HEIF_JPEG_KEY, true))
+  const [output, setOutput] = useState(readOutput)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [sending, setSending] = useState(false)
   const [status, say] = useState<{ line: Line } | null>(null)
@@ -147,8 +180,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
   const adjust = selected ? adjusts[selected.path] ?? NEUTRAL : NEUTRAL
 
   useEffect(() => writeSetting(SUBFOLDERS_KEY, subfolders), [subfolders])
-  useEffect(() => writeSetting(WEBP_KEY, webp), [webp])
-  useEffect(() => writeSetting(HEIF_JPEG_KEY, heifJpeg), [heifJpeg])
+  useEffect(() => writeSetting(OUTPUT_KEY, output), [output])
 
   const loadSource = useCallback(async (folder: string, recursive: boolean, exclude: string | null) => {
     const id = ++loadId.current
@@ -213,12 +245,23 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
     setSending(true); setError(null); setProgress({ done: 0, total: items.length })
     let done = 0
     const failed: { name: string; error: unknown }[] = []
+    const { frame } = output
+    const finish = async (path: string): Promise<CourierFinish> => {
+      if (!frame.on) return { longEdge: output.longEdge || null, frame: null, caption: null }
+      const known = shown?.path === path ? shown : await courierPreview(path, 256)
+      const plan = framedPlan(known.width, known.height, output.longEdge, frame)
+      return {
+        longEdge: plan.longEdge || null,
+        frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom },
+        caption: await captionMask(frame, captionLines(known.info, null, frame.items), plan.picture.width, plan.picture.height),
+      }
+    }
     for (const path of items) {
       const name = byPath.get(path)?.name || folderName(path)
       const place = done + failed.length + 1
       setStatus(t => t("전송 중 · {0}/{1} · {2}", [place, items.length, name]))
       try {
-        await courierExport(path, destination, levels[path] ?? 0, adjusts[path] ? changed(adjusts[path]) : null, webp.on ? webp.quality : null, heifJpeg)
+        await courierExport(path, destination, levels[path] ?? 0, adjusts[path] ? changed(adjusts[path]) : null, output.format === 'webp' ? output.quality : null, output.format === 'jpg', await finish(path))
       } catch (e) {
         failed.push({ name, error: e })
         // The folder itself cannot be written, so the rest would end the same way.
@@ -243,7 +286,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
     setError(reasons.size ? t => [...reasons.values()].map(r => errorText(t, r.error, r.names.join(', '))).join(' ') : null)
     setSending(false)
     void loadSaved(destination)
-  }, [sending, queue, destination, byPath, levels, adjusts, webp, heifJpeg, setStatus, setError, loadSaved])
+  }, [sending, queue, destination, byPath, levels, adjusts, output, shown, setStatus, setError, loadSaved])
 
   function copyAdjust() {
     if (!selected) return
@@ -316,10 +359,13 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
   // While the next photo loads the previous one stays up, to avoid flicker when stepping
   // quickly; once its preview has failed, the previous photo must not stand in for it.
   const visible = selected && shown && (shown.path === selected.path || !previewError) ? shown : null
-  const frame = visible && box.width && box.height ? (() => {
-    const aspect = visible.width / visible.height
-    const width = Math.min(box.width, box.height * aspect)
-    return { width: Math.floor(width), height: Math.floor(width / aspect) }
+  // The whole saved picture, frame included, fitted to the stage.
+  const plan = visible ? framedPlan(visible.width, visible.height, output.longEdge, output.frame) : null
+  const mat = plan && box.width && box.height ? (() => {
+    const scale = Math.min(box.width / plan.width, box.height / plan.height)
+    const side = Math.round(plan.borders.side * scale)
+    const width = Math.floor(plan.picture.width * scale), height = Math.floor(plan.picture.height * scale)
+    return { side, width, height, bottom: Math.round(plan.borders.bottom * scale) }
   })() : null
   const shownLevel = visible ? levels[visible.path] ?? 0 : 0
   const zoom = visible ? levelZoom(visible.width, visible.height, shownLevel) : 1
@@ -404,17 +450,19 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
         </> : <p>{t("→ 키로 선택한 사진을 대기열에 넣으세요")}</p>}
       </div>}
       <div ref={stage} className="courier-stage">
-        {visible && frame ? <div className="courier-frame" style={{ width: frame.width, height: frame.height }}>
+        {visible && mat ? <div className="courier-mat" style={{ padding: `${mat.side}px ${mat.side}px ${mat.bottom}px`, background: output.frame.on ? output.frame.color : undefined }}><div className="courier-frame" style={{ width: mat.width, height: mat.height }}>
           <AdjustedImage url={visible.url} alt={selected?.name || ''} adjust={adjusts[visible.path] ?? NEUTRAL} style={{ transform: shownLevel ? `rotate(${-shownLevel}deg) scale(${zoom})` : undefined }}/>
           {grid && shownLevel !== 0 && <div className="courier-grid" aria-hidden="true"/>}
           {(camera || exposure || info?.taken) && <div className="courier-exif">
             {camera && <span>{camera}</span>}{exposure && <span>{exposure}</span>}{info?.taken && <span>{info.taken.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1.$2.$3')}</span>}
           </div>}
+        </div>
+          {output.frame.on && mat.bottom >= 4 && <FrameCaption frame={output.frame} lines={captionLines(visible.info, null, output.frame.items)} width={mat.width} height={mat.bottom} short={Math.min(mat.width, mat.height)} style={{ left: mat.side, bottom: 0 }}/>}
         </div> : <p className="courier-placeholder">{selected ? '' : source ? t("목록에서 사진을 고르세요") : t("왼쪽에서 원본 폴더를 먼저 고르세요")}</p>}
         {previewError && <p className="courier-preview-error">{previewError.line(t)}</p>}
         {keycast && pressed && <kbd key={pressed.at} className="courier-keycast" aria-hidden="true">{KEY_LABELS[pressed.key]}</kbd>}
       </div>
-      <div className="courier-caption">{selected ? <><strong>{selected.name}</strong><span>{selectedIndex + 1} / {sorted.length}{visible ? ` · ${visible.width}×${visible.height}` : ''}</span></> : null}</div>
+      <div className="courier-caption">{selected ? <><strong>{selected.name}</strong><span>{selectedIndex + 1} / {sorted.length}{visible && plan ? ` · ${visible.width}×${visible.height}${plan.width !== visible.width || plan.height !== visible.height ? ` → ${plan.width}×${plan.height}` : ''}` : ''}</span></> : null}</div>
       <ul className="courier-keys" aria-label={t("키보드 단축키")}>
         {([[['ArrowUp', 'ArrowDown'], t("사진 넘기기")], [['ArrowRight'], t("대기열에 넣기")], [['ArrowLeft'], t("대기 취소")], [['send'], t("모두 보내기")]] as [ShortcutKey[], string][]).map(([keys, label]) => <li key={label}>
           {keys.map(key => <kbd key={key} className={pressed?.key === key ? 'pressed' : undefined}>{KEY_LABELS[key]}</kbd>)}<span>{label}</span>
@@ -446,12 +494,23 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
           </div>
         </div>
         <div className="courier-card">
+          <h2>{t("크기")}</h2>
+          <select aria-label={t("크기 (긴 변)")} value={output.longEdge} disabled={sending} onChange={e => setOutput(o => ({ ...o, longEdge: Number(e.target.value) }))}>
+            {LONG_EDGES.map(edge => <option key={edge} value={edge}>{edge ? t("긴 변 {0}px", [edge]) : t("원본 크기")}</option>)}
+          </select>
+        </div>
+        <div className="courier-card">
+          <h2>{t("프레임")}</h2>
+          <FrameControls t={t} frame={output.frame} lut={false} disabled={sending} onFrame={frame => setOutput(o => ({ ...o, frame }))}/>
+        </div>
+        <div className="courier-card">
           <h2>{t("저장 형식")}</h2>
-          <label className="courier-check"><input type="checkbox" checked={webp.on} disabled={sending} onChange={e => setWebp(w => ({ ...w, on: e.target.checked }))}/>{t("WebP로 변환")}</label>
-          <div className="courier-segmented" role="group" aria-label={t("WebP 품질")}>
-            {([72, 100] as const).map(q => <button key={q} disabled={!webp.on || sending} aria-pressed={webp.on && webp.quality === q} className={webp.on && webp.quality === q ? 'active' : ''} onClick={() => setWebp(w => ({ ...w, quality: q }))}>{q}%</button>)}
+          <div className="courier-segmented" role="group" aria-label={t("파일 형식")}>
+            {([['original', t("원본 그대로")], ['jpg', 'JPG'], ['webp', 'WebP']] as const).map(([id, label]) => <button key={id} disabled={sending} aria-pressed={output.format === id} className={output.format === id ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, format: id }))}>{label}</button>)}
           </div>
-          {!webp.on && <label className="courier-check"><input type="checkbox" checked={heifJpeg} disabled={sending} onChange={e => setHeifJpeg(e.target.checked)}/>{t("HEIF는 JPG로 바꿔 저장")}</label>}
+          {output.format === 'webp' && <div className="courier-segmented" role="group" aria-label={t("WebP 품질")}>
+            {([72, 100] as const).map(q => <button key={q} disabled={sending} aria-pressed={output.quality === q} className={output.quality === q ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, quality: q }))}>{q}%</button>)}
+          </div>}
         </div>
       </div>
       <div className="courier-send">

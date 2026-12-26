@@ -116,16 +116,31 @@ fn decode_webp(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
     })
 }
 
+/// The photo's own colour profile, if it has one that can be read.
+fn own_profile(photo: &Decoded) -> Option<moxcms::ColorProfile> {
+    use moxcms::ColorProfile;
+    match &photo.icc {
+        Some(icc) => ColorProfile::new_from_slice(icc).ok(),
+        // Cameras mark Adobe RGB in the Exif data only.
+        None => photo.exif.as_deref().and_then(Tiff::new).filter(Tiff::is_adobe_rgb).map(|_| ColorProfile::new_adobe_rgb()),
+    }
+}
+
+/// An sRGB colour as the photo's own profile writes it, to paint next to its pixels.
+pub fn own_colour(photo: &Decoded, colour: [u8; 3]) -> [u8; 3] {
+    use moxcms::{ColorProfile, Layout, TransformOptions};
+    let mut out = colour;
+    let turned = own_profile(photo)
+        .and_then(|own| ColorProfile::new_srgb().create_transform_8bit(Layout::Rgb, &own, Layout::Rgb, TransformOptions::default()).ok())
+        .is_some_and(|t| t.transform(&colour, &mut out).is_ok());
+    if turned { out } else { colour }
+}
+
 /// Bring a photo with a colour profile of its own (Display P3 from phones, Adobe RGB) to sRGB.
 /// One that is sRGB already, or whose profile cannot be used, stays as it is.
 pub fn to_srgb(photo: &mut Decoded) {
     use moxcms::{ColorProfile, Layout, TransformOptions};
-    let profile = match &photo.icc {
-        Some(icc) => ColorProfile::new_from_slice(icc).ok(),
-        // Cameras mark Adobe RGB in the Exif data only.
-        None => photo.exif.as_deref().and_then(Tiff::new).filter(Tiff::is_adobe_rgb).map(|_| ColorProfile::new_adobe_rgb()),
-    };
-    let Some(profile) = profile else { return };
+    let Some(profile) = own_profile(photo) else { return };
     let Ok(transform) = profile.create_transform_8bit(Layout::Rgb, &ColorProfile::new_srgb(), Layout::Rgb, TransformOptions::default()) else { return };
     let sample: Vec<u8> = (0..125usize).flat_map(|i| [i % 5, i / 5 % 5, i / 25].map(|v| (v * 255 / 4) as u8)).collect();
     let mut turned = vec![0; sample.len()];

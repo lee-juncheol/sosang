@@ -10,6 +10,7 @@ pub mod exif;
 pub mod heif;
 pub mod export;
 pub mod image;
+pub mod import;
 pub mod raw;
 pub mod scan;
 pub mod sidecar;

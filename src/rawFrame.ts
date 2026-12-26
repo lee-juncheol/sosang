@@ -3,6 +3,7 @@
 import type { CourierInfo } from './platform.ts'
 import { formatExposure } from './courierUtils.ts'
 import { cameraForSample } from './lookSelection.ts'
+import { exportPlan, outputSize } from './rawOutput.ts'
 
 export const FRAME_ITEMS = [
   { key: 'camera', label: '기기' }, { key: 'lens', label: '렌즈' }, { key: 'focal', label: '화각' }, { key: 'aperture', label: '조리개' },
@@ -29,6 +30,15 @@ export function frameBorders(width: number, height: number, frame: { side: numbe
   return { side: Math.round(short * frame.side / 100), bottom: Math.round(short * frame.bottom / 100) }
 }
 
+/** A whole photo of `width`×`height` saved with its longer side at most `longEdge` (0 = full size),
+ *  the frame included: the size of the picture itself, its borders and the finished file. */
+export function framedPlan(width: number, height: number, longEdge: number, frame: Frame) {
+  const plan = exportPlan({ ratio: '', offset: 0 }, '', longEdge, false, frame.on ? frame : null, width, height)
+  const picture = outputSize(width, height, '', plan.longEdge)
+  const borders = frame.on ? frameBorders(picture.width, picture.height, frame) : { side: 0, bottom: 0 }
+  return { longEdge: plan.longEdge, picture, borders, width: picture.width + borders.side * 2, height: picture.height + borders.side + borders.bottom }
+}
+
 export const rgb = (hex: string): [number, number, number] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) || 0) as [number, number, number]
 /** Dark words on a light frame, light words on a dark one. */
 export function textColor(frame: string): string {
@@ -39,7 +49,8 @@ export function textColor(frame: string): string {
 const SECOND = 0.6
 
 export function captionLines(info: CourierInfo, lut: string | null, items: Frame['items']): string[] {
-  const body = info.model && `LUMIX ${(cameraForSample({ cameraName: info.model }) ?? info.model).replace(/^DC-/, '')}`
+  // Photos of other makers (a phone, another camera) keep the name in the file.
+  const body = info.model && (info.make && !/panasonic|lumix/i.test(info.make) ? info.model : `LUMIX ${(cameraForSample({ cameraName: info.model }) ?? info.model).replace(/^DC-/, '')}`)
   const names = [items.camera && body, items.lens && info.lens, items.lut && lut].filter(Boolean).join('  ·  ')
   const settings = [items.focal && info.focalLength && `${Math.round(info.focalLength)}mm`, items.aperture && info.fNumber && `f/${info.fNumber}`,
     items.shutter && info.exposure && formatExposure(info.exposure), items.iso && info.iso && `ISO ${info.iso}`].filter(Boolean).join('   ')

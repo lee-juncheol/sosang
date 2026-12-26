@@ -4,21 +4,23 @@
 use crate::adjust::{self, Adjust};
 use crate::exif;
 use crate::image::{self, Rgb};
+use crate::raw::{self, Frame};
 use crate::Error;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Format {
-    /// Unchanged photos are copied byte for byte; leveled ones are re-encoded as JPG.
+    /// Unchanged photos are copied byte for byte; changed ones are re-encoded as JPG.
+    #[default]
     Original,
     /// Lossy WebP at this quality (1–100).
     WebP(u8),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Job {
     pub source: PathBuf,
     pub destination: PathBuf,
@@ -29,6 +31,12 @@ pub struct Job {
     pub format: Format,
     /// Save HEIF photos as JPG even when nothing about them changed.
     pub heif_to_jpeg: bool,
+    /// Longest side of the picture without its frame; smaller photos keep their size.
+    pub long_edge: Option<u32>,
+    /// Border around the picture, its colours in sRGB.
+    pub frame: Option<Frame>,
+    /// The frame's text as a mask (see `raw::framed`).
+    pub caption: Option<Vec<u8>>,
 }
 
 /// Quality of re-encoded JPGs.
@@ -44,14 +52,28 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
     let heif = crate::heif::sniff(&data);
     // A re-encoded HEIF becomes a JPG; a JPG keeps its own extension spelling.
     let jpeg_ext = if heif { "jpg".to_string() } else { source_ext.to_string() };
-    let (bytes, ext) = if level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) {
+    let long_edge = job.long_edge.filter(|&e| e >= 64);
+    let same = level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) && job.frame.is_none();
+    let (bytes, ext) = if same && long_edge.is_none() {
         image::check(&data)?;
         (data, source_ext.to_string())
     } else {
         let mut decoded = image::decode(&data, None)?;
+        if same && long_edge.is_some_and(|e| decoded.full_width.max(decoded.full_height) <= e) {
+            return write_new(&job.destination, stem, source_ext, &data);
+        }
         drop(data);
         adjust::apply(&mut decoded.image, &adjust);
-        let upright: Rgb = image::level(&image::upright(&decoded.image, decoded.orientation), level);
+        let mut upright: Rgb = image::level(&image::upright(&decoded.image, decoded.orientation), level);
+        if let Some(edge) = long_edge {
+            upright = image::fit(&upright, edge as usize);
+        }
+        if let Some(frame) = &job.frame {
+            let mask = job.caption.as_deref().and_then(|c| image::decode(c, None).ok()).map(|d| d.image);
+            // The file keeps the photo's profile, so the frame's colours are written in it too.
+            let frame = Frame { color: image::own_colour(&decoded, frame.color), text: image::own_colour(&decoded, frame.text), ..*frame };
+            upright = raw::framed(&upright, &frame, mask.as_ref());
+        }
         let tiff = decoded.exif.as_deref().and_then(|t| exif::normalized(t, upright.width as u32, upright.height as u32));
         let xmp = decoded.xmp.as_deref().map(exif::xmp_upright);
         let (icc, xmp) = (decoded.icc.as_deref(), xmp.as_deref());
@@ -133,7 +155,7 @@ mod tests {
         let whole = image::encode_webp(&Rgb::new(40, 30), 80, None, None, None).unwrap();
         let send = |name: &str, bytes: &[u8]| {
             fs::write(dir.join(name), bytes).unwrap();
-            export(&Job { source: dir.join(name), destination: dir.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: false })
+            export(&Job { source: dir.join(name), destination: dir.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: false, ..Job::default() })
         };
         let saved = send("a.webp", &whole).unwrap();
         assert_eq!((saved.clone(), fs::read(saved).unwrap()), (dir.join("a_1.webp"), whole.clone()));
@@ -162,7 +184,7 @@ mod tests {
         fs::create_dir_all(&dst).unwrap();
         let original = sample_jpeg(6);
         fs::write(src.join("P100.JPG"), &original).unwrap();
-        let job = |level, format| Job { source: src.join("P100.JPG"), destination: dst.clone(), level, adjust: Adjust::default(), format, heif_to_jpeg: true };
+        let job = |level, format| Job { source: src.join("P100.JPG"), destination: dst.clone(), level, adjust: Adjust::default(), format, heif_to_jpeg: true, ..Job::default() };
 
         let copied = export(&job(0.0, Format::Original)).unwrap();
         assert_eq!(fs::read(&copied).unwrap(), original);
@@ -197,7 +219,7 @@ mod tests {
         fs::write(src.join("A.JPG"), &whole[..whole.len() / 2]).unwrap();
         fs::write(src.join("B.JPG"), b"abc").unwrap();
         for name in ["A.JPG", "B.JPG"] {
-            let job = Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: true };
+            let job = Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: true, ..Job::default() };
             assert!(matches!(export(&job), Err(Error::Unreadable)), "{name}");
         }
         assert_eq!(fs::read_dir(&dst).unwrap().count(), 0);
@@ -212,7 +234,7 @@ mod tests {
         fs::create_dir_all(&dst).unwrap();
         fs::write(src.join("P1.JPG"), sample_jpeg(1)).unwrap();
         let brighter = Adjust { exposure: 1.0, ..Adjust::default() };
-        let job = |name: &str, adjust, heif_to_jpeg| Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust, format: Format::Original, heif_to_jpeg };
+        let job = |name: &str, adjust, heif_to_jpeg| Job { source: src.join(name), destination: dst.clone(), level: 0.0, adjust, heif_to_jpeg, ..Job::default() };
         let saved = export(&job("P1.JPG", brighter, true)).unwrap();
         assert_eq!(saved, dst.join("P1.JPG"));
         let before = image::decode(&sample_jpeg(1), None).unwrap().image;
@@ -231,6 +253,66 @@ mod tests {
         assert_eq!(jpg, dst.join("P2.jpg"));
         let back = image::decode(&fs::read(&jpg).unwrap(), None).unwrap().image;
         assert_eq!((back.width, back.height), (64, 48));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn photos_are_shrunk_and_framed() {
+        let dir = temp_dir("frame");
+        let (src, dst) = (dir.join("in"), dir.join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        // Stored 120×80 and turned: 80×120 upright.
+        let original = sample_jpeg(6);
+        fs::write(src.join("P1.JPG"), &original).unwrap();
+        let base = Job { source: src.join("P1.JPG"), destination: dst.clone(), heif_to_jpeg: true, ..Job::default() };
+        let open = |path: PathBuf| image::decode(&fs::read(path).unwrap(), None).unwrap();
+
+        // A photo that is small enough already is still copied as it is.
+        let kept = export(&Job { long_edge: Some(120), ..base.clone() }).unwrap();
+        assert_eq!(fs::read(kept).unwrap(), original);
+        let small = open(export(&Job { long_edge: Some(90), ..base.clone() }).unwrap());
+        assert_eq!((small.image.width, small.image.height, small.orientation), (60, 90, 1));
+        assert_eq!(crate::exif::Tiff::new(small.exif.as_deref().unwrap()).unwrap().info().iso, Some(800));
+
+        let mut mask = Rgb::new(80, 20);
+        mask.pixels[(10 * 80 + 36) * 3..(10 * 80 + 44) * 3].fill(255);
+        let frame = Frame { color: [255, 255, 255], text: [0, 0, 0], side: 10.0, bottom: 25.0 };
+        for format in [Format::Original, Format::WebP(100)] {
+            let caption = Some(image::encode_jpeg(&mask, 95, None, None, None).unwrap());
+            let saved = open(export(&Job { frame: Some(frame), caption, format, ..base.clone() }).unwrap()).image;
+            assert_eq!((saved.width, saved.height), (96, 148), "{format:?}");
+            let at = |x: usize, y: usize| saved.pixels[(y * saved.width + x) * 3];
+            assert!(at(2, 2) > 245 && at(90, 140) > 245, "{format:?}");
+            assert!(at(48, 138) < 120, "{format:?}: the text is on the lower border");
+        }
+        assert_eq!(fs::read(src.join("P1.JPG")).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_frame_colour_follows_the_photos_profile() {
+        let icc = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let photo = image::decode(&image::encode_jpeg(&Rgb::new(16, 16), 90, None, Some(&icc), None).unwrap(), None).unwrap();
+        let red = image::own_colour(&photo, [200, 30, 30]);
+        assert!(red[0] < 195 && red[1] > 35, "sRGB red is less saturated in Display P3 numbers: {red:?}");
+        assert!(image::own_colour(&photo, [255; 3]).iter().all(|&v| v >= 254));
+        let plain = image::decode(&image::encode_jpeg(&Rgb::new(16, 16), 90, None, None, None).unwrap(), None).unwrap();
+        assert_eq!(image::own_colour(&plain, [200, 30, 30]), [200, 30, 30]);
+    }
+
+    #[test]
+    fn heif_goes_straight_to_webp() {
+        let dir = temp_dir("heif-webp");
+        let heic = heic_rs::encode(&heic_rs::Image { data: vec![120; 64 * 48 * 3], width: 64, height: 48, layout: heic_rs::PixelLayout::Rgb8 }, &heic_rs::EncodeOptions::lossy(90)).unwrap();
+        fs::write(dir.join("P3.HIF"), &heic).unwrap();
+        let job = Job { source: dir.join("P3.HIF"), destination: dir.clone(), format: Format::WebP(72), ..Job::default() };
+        let saved = export(&job).unwrap();
+        assert_eq!(saved, dir.join("P3.webp"));
+        let bytes = fs::read(&saved).unwrap();
+        assert!(image::is_webp(&bytes));
+        assert_eq!(image::decode(&bytes, None).unwrap().image.width, 64);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "no JPG in between");
         fs::remove_dir_all(dir).unwrap();
     }
 }

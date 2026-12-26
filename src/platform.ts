@@ -320,8 +320,11 @@ export async function courierPreview(path: string, edge: number): Promise<Courie
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Omit<CourierPreview, 'jpeg'>
   return { ...header, jpeg: new Blob([bytes.subarray(4 + length)], { type: 'image/jpeg' }) }
 }
+/** Size (longest side of the picture without its frame) and frame of a sent photo. */
+export type CourierFinish = { longEdge: number | null; frame: RawOutput['frame']; caption: Uint8Array | null }
 /** Send one photo; returns the saved path. `webp` = WebP quality, null keeps JPG. */
-export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, webp: number | null, heifToJpeg: boolean) => courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg })
+export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, webp: number | null, heifToJpeg: boolean, finish?: CourierFinish) =>
+  courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg, longEdge: finish?.longEdge ?? null, frame: finish?.frame ?? null, caption: finish?.caption ? Array.from(finish.caption) : null })
 
 // RAW developing (app only). Shapes match src-tauri/src/courier.rs.
 export type RawPreview = { width: number; height: number; fullWidth: number; fullHeight: number; info: CourierInfo; lens: boolean; data: Uint16Array
@@ -334,10 +337,20 @@ export type RawPreview = { width: number; height: number; fullWidth: number; ful
   /** The small copy the saved photo takes its glow, clarity and brightness from. */
   small: { data: Uint16Array; width: number; height: number; range: number } }
 export const rawList = (folder: string, recursive: boolean) => courierCall<CourierPhoto[]>('raw_list', { folder, recursive })
+/** A memory card in the computer; `path` is its folder of photos. */
+export type PhotoCard = { name: string; path: string }
+export const rawCards = () => courierCall<PhotoCard[]>('raw_cards')
+/** A photo to import; `bytes` counts the files that go along with it, `taken` is "YYYY:MM:DD HH:MM:SS". */
+export type ImportPhoto = CourierPhoto & { bytes: number; taken: string | null }
+export const rawImportList = (folder: string) => courierCall<ImportPhoto[]>('raw_import_list', { folder })
+/** Paths of the photos that are at the destination already; items are path and folder below it. */
+export const rawImportKnown = (items: [string, string][], destination: string) => courierCall<string[]>('raw_import_known', { items, destination })
+/** Copy one photo into the folder `sub` of the destination; `copied` is false when it was there. */
+export const rawImport = (path: string, destination: string, sub: string) => courierCall<{ path: string; copied: boolean }>('raw_import', { path, destination, sub })
 /** Settings files next to the photos; `path` is null when the photo has another name now. */
 export type RawFoundEdit = { file: string; path: string | null; id: string; saved: number; newer: boolean; edit: unknown }
 export type RawSaveEdit = { path: string; id: string | null; saved: number; edit: unknown; replaces: string | null }
-export const rawFindEdits = (folder: string) => courierCall<RawFoundEdit[]>('raw_find_edits', { folder })
+export const rawFindEdits = (folder: string, recursive = true) => courierCall<RawFoundEdit[]>('raw_find_edits', { folder, recursive })
 /** Pairs of path and identity; the identity is empty for a photo that is none of `known`. */
 export const rawIdentify = (paths: string[], known: string[]) => courierCall<[string, string][]>('raw_identify', { paths, known })
 /** `edit` null removes the file. On a memory card nothing is written. */

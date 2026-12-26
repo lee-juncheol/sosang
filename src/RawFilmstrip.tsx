@@ -5,7 +5,18 @@ import type { Edit } from './rawOutput.ts'
 
 const isRawFile = (name: string) => /\.(rw2|dng)$/i.test(name)
 
-function Thumb({ photo }: { photo: CourierPhoto }) {
+/** Thumbnails being read; a few at a time, so a card is not asked for hundreds at once. */
+let running = 0
+const queue: (() => void)[] = []
+function thumbnail(path: string, wanted: () => boolean): Promise<Blob | null> {
+  return new Promise((resolve, reject) => {
+    const next = () => { running--; queue.shift()?.() }
+    const start = () => { running++; if (wanted()) rawThumbnail(path).then(resolve, reject).finally(next); else { resolve(null); next() } }
+    if (running < 6) start(); else queue.push(start)
+  })
+}
+
+export function Thumb({ photo }: { photo: CourierPhoto }) {
   const box = useRef<HTMLSpanElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
@@ -15,8 +26,8 @@ function Thumb({ photo }: { photo: CourierPhoto }) {
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(e => e.isIntersecting)) return
       observer.disconnect()
-      rawThumbnail(photo.path).then(blob => { if (live) setUrl(made = URL.createObjectURL(blob)) }, () => {})
-    }, { rootMargin: '0px 400px' })
+      thumbnail(photo.path, () => live).then(blob => { if (live && blob) setUrl(made = URL.createObjectURL(blob)) }, () => {})
+    }, { rootMargin: '400px' })
     observer.observe(element)
     return () => { live = false; observer.disconnect(); if (made) URL.revokeObjectURL(made) }
   }, [photo])
