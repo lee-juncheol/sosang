@@ -64,3 +64,13 @@ test('Wrangler invokes the Worker first only for locale lookup and app updates a
   assert.deepEqual(configuration.assets.run_worker_first, ['/api/locale', '/api/contact', '/api/usage', '/app/latest.json', '/app/v2/latest.json']);
   assert.equal(configuration.assets.not_found_handling, 'none');
 });
+
+test('a missing hashed asset is never kept by the browser, an existing one keeps its long cache', async () => {
+  const cache = 'public, max-age=31536000, immutable';
+  const ask = (status, pathname) => worker.fetch(requestWithCountry('KR', {}, `https://film-lab.example${pathname}`),
+    { ASSETS: { fetch: () => new Response(status === 404 ? null : 'file', { status, headers: { 'Cache-Control': cache } }) } });
+  const missing = await ask(404, '/assets/index-gone.js');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await ask(200, '/assets/index-here.js')).headers.get('Cache-Control'), cache);
+});

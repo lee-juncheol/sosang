@@ -30,7 +30,7 @@ test('a report from the app is stored as one row without anything about the send
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'tauri://localhost');
   const insert = env.USAGE.statements.find(s => s.sql.startsWith('INSERT'));
   assert.match(insert.values[0], /^\d{4}-\d\d-\d\dT/);
-  assert.deepEqual(insert.values.slice(1), ['register', 'DC-S1M2', '1.5', 'supported', 'ok', 24810, '0.1.9', 'macOS', '', '', '']);
+  assert.deepEqual(insert.values.slice(1), ['register', 'DC-S1M2', '1.5', 'supported', 'ok', 24810, '0.1.9', 'macOS', '', '', '', '']);
   assert(!JSON.stringify(insert.values).includes('203.0.113.7'));
 });
 
@@ -45,9 +45,9 @@ test('only the desktop app may report', async () => {
 });
 
 test('reports outside the fixed shape are refused', () => {
-  assert.deepEqual(usageRow(good), { ...good, seen: '', reason: '', shape: '' });
-  assert.deepEqual(usageRow({ ...good, event: 'card_register', model: 'DC-L10', firmware: '' }), { ...good, event: 'card_register', model: 'DC-L10', firmware: '', seen: '', reason: '', shape: '' });
-  assert.deepEqual(usageRow({ event: 'status', result: 'no_camera', ms: 900, version: '0.1.9' }), { event: 'status', model: '', firmware: '', support: '', result: 'no_camera', ms: 900, version: '0.1.9', os: '', seen: '', reason: '', shape: '' });
+  assert.deepEqual(usageRow(good), { ...good, seen: '', reason: '', shape: '', step: '' });
+  assert.deepEqual(usageRow({ ...good, event: 'card_register', model: 'DC-L10', firmware: '' }), { ...good, event: 'card_register', model: 'DC-L10', firmware: '', seen: '', reason: '', shape: '', step: '' });
+  assert.deepEqual(usageRow({ event: 'status', result: 'no_camera', ms: 900, version: '0.1.9' }), { event: 'status', model: '', firmware: '', support: '', result: 'no_camera', ms: 900, version: '0.1.9', os: '', seen: '', reason: '', shape: '', step: '' });
   assert.deepEqual(usageRow({ event: 'list', result: 'no_camera', ms: 5020, version: '0.1.16', seen: 'storage' }).seen, 'storage');
   assert.equal(usageRow({ event: 'list', model: 'DC-S9', firmware: '2.0', result: 'unknown_layout', ms: 7000, version: '0.1.17', reason: 'no_titles' }).reason, 'no_titles');
   const shape = 'n41.l1.611.0_p0.41.968.h301.0.39704.0.39688_i2f6.0.39704';
@@ -56,6 +56,11 @@ test('reports outside the fixed shape are refused', () => {
   // Layout numbers come only with unreadable settings data, and only as numbers.
   assert.equal(usageRow({ ...good, shape }), null);
   for (const bad of ['n41 MY LUT', 'n41.l1.<b>', 'x'.repeat(201), 41]) assert.equal(usageRow({ ...layout, shape: bad }), null, String(bad));
+  // Failed steps come only with a failure, and only as fixed words and codes.
+  const failed = { ...good, result: 'unconfirmed', step: 'verify-2019.verify-usbm9900' };
+  assert.equal(usageRow(failed).step, failed.step);
+  assert.equal(usageRow({ ...failed, result: 'ok' }), null);
+  for (const bad of ['MY LUT NAME', 'verify-', 'verify-2019.', 'other-2019', 'verify-Jane', 'x'.repeat(200), 2019]) assert.equal(usageRow({ ...failed, step: bad }), null, String(bad));
   for (const change of [
     { event: 'photo' }, { result: 'OK!' }, { ms: -1 }, { ms: 1.5 }, { ms: 4_000_000 }, { version: 'dev' },
     { model: 'x'.repeat(41) }, { model: 'serial\n123' }, { firmware: 7 }, { support: 'maybe' }, { os: '<script>' }, { seen: 'Jane iPhone' }, { reason: 'item 0x02f6 not found' },

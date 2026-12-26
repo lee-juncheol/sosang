@@ -163,11 +163,14 @@ const USAGE_REASONS = ['short', 'not_settings', 'length', 'no_luts', 'luts_ambig
 // (lumix-lut `layout_shape`: counts, item numbers, lengths, small header words). Only digits, a
 // few letters and separators; never names, LUT values or the serial.
 const USAGE_SHAPE = /^[0-9a-fhilnpx._-]{1,200}$/;
+// For a camera operation that failed: which steps failed and the code each one gave, such as
+// verify-2019 (same pattern as STEP in src/platform.ts). Never a name or the serial.
+const USAGE_STEP = /^(read|write|verify|restore)-[0-9a-z]{1,16}(\.(read|write|verify|restore)-[0-9a-z]{1,16}){0,5}$/;
 
 /** The row kept from a usage report, or null when it is not acceptable. */
 export function usageRow(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  const { event, model = '', firmware = '', support = '', result, ms, version, os = '', seen = '', reason = '', shape = '' } = input;
+  const { event, model = '', firmware = '', support = '', result, ms, version, os = '', seen = '', reason = '', shape = '', step = '' } = input;
   if (!USAGE_EVENTS.includes(event)) return null;
   if (typeof result !== 'string' || !/^[a-z_]{1,40}$/.test(result)) return null;
   if (!Number.isInteger(ms) || ms < 0 || ms > 3_600_000) return null;
@@ -177,7 +180,8 @@ export function usageRow(input) {
   if (seen && !USAGE_SEEN.includes(seen)) return null;
   if (reason && !USAGE_REASONS.includes(reason)) return null;
   if (shape && (typeof shape !== 'string' || result !== 'unknown_layout' || !USAGE_SHAPE.test(shape))) return null;
-  return { event, model, firmware, support, result, ms, version, os, seen, reason, shape };
+  if (step && (typeof step !== 'string' || result === 'ok' || !USAGE_STEP.test(step))) return null;
+  return { event, model, firmware, support, result, ms, version, os, seen, reason, shape, step };
 }
 
 let usageTableReady = false;
@@ -202,15 +206,16 @@ async function usage(request, env) {
   try { row = usageRow(JSON.parse(raw)); } catch { row = null; }
   if (!row) return json({ error: 'bad_request' }, 400, headers);
   if (!usageTableReady) {
-    await env.USAGE.prepare('CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, received TEXT NOT NULL, event TEXT NOT NULL, model TEXT, firmware TEXT, support TEXT, result TEXT NOT NULL, ms INTEGER, version TEXT, os TEXT, seen TEXT, reason TEXT, shape TEXT)').run();
+    await env.USAGE.prepare('CREATE TABLE IF NOT EXISTS usage (id INTEGER PRIMARY KEY, received TEXT NOT NULL, event TEXT NOT NULL, model TEXT, firmware TEXT, support TEXT, result TEXT NOT NULL, ms INTEGER, version TEXT, os TEXT, seen TEXT, reason TEXT, shape TEXT, step TEXT)').run();
     // Tables made before `seen` existed get the column here; it fails once it is there.
     try { await env.USAGE.prepare('ALTER TABLE usage ADD COLUMN seen TEXT').run(); } catch { /* already added */ }
     try { await env.USAGE.prepare('ALTER TABLE usage ADD COLUMN reason TEXT').run(); } catch { /* already added */ }
     try { await env.USAGE.prepare('ALTER TABLE usage ADD COLUMN shape TEXT').run(); } catch { /* already added */ }
+    try { await env.USAGE.prepare('ALTER TABLE usage ADD COLUMN step TEXT').run(); } catch { /* already added */ }
     usageTableReady = true;
   }
-  await env.USAGE.prepare('INSERT INTO usage (received, event, model, firmware, support, result, ms, version, os, seen, reason, shape) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(new Date().toISOString(), row.event, row.model, row.firmware, row.support, row.result, row.ms, row.version, row.os, row.seen, row.reason, row.shape).run();
+  await env.USAGE.prepare('INSERT INTO usage (received, event, model, firmware, support, result, ms, version, os, seen, reason, shape, step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(new Date().toISOString(), row.event, row.model, row.firmware, row.support, row.result, row.ms, row.version, row.os, row.seen, row.reason, row.shape, row.step).run();
   return json({ ok: true }, 200, headers);
 }
 
@@ -316,7 +321,19 @@ function productionFetch(request, env, ctx, pathname) {
   if (pathname === DOWNLOAD_PATH) return download(request, env);
   if (APP_UPDATE_PATHS.includes(pathname)) return appUpdate(request, env, pathname);
   if (pathname === RECIPE_IMPORT_PATH) return recipeImport(request, env, ctx);
+  if (pathname.startsWith(HASHED_ASSETS)) return hashedAsset(request, env);
   return env.ASSETS.fetch(request);
+}
+
+// _headers lets browsers keep /assets/* for a year, and that rule also covers its 404s. A file
+// asked for in the moments before a new version has spread must not stay missing for a year.
+const HASHED_ASSETS = '/assets/';
+async function hashedAsset(request, env) {
+  const response = await env.ASSETS.fetch(request);
+  if (response.status !== 404) return response;
+  const missing = new Response(response.body, response);
+  missing.headers.set('Cache-Control', 'no-store');
+  return missing;
 }
 
 export default {
