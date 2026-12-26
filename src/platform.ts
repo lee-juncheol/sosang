@@ -89,6 +89,11 @@ export type CameraSeen = 'nothing' | 'other' | 'storage'
 /** For `unknown_layout`: which check the camera's settings data failed (a fixed word). */
 export type LayoutReason = 'short' | 'not_settings' | 'length' | 'no_luts' | 'luts_ambiguous' | 'record_length' | 'no_titles' | 'titles_ambiguous' | 'count' | 'read_only'
 
+/** Failures after which the camera's Library may differ from the list on screen, so the list has to
+ *  be read again before the next change. */
+const LIST_OUTDATED: readonly CameraErrorCode[] = ['camera_error', 'timeout', 'session', 'unconfirmed', 'slot_changed', 'reordered', 'verify_failed', 'rolled_back']
+export const listOutdated = (error: unknown): boolean => error instanceof CameraError && LIST_OUTDATED.includes(error.code)
+
 export class CameraError extends Error {
   readonly code: CameraErrorCode
   readonly seen: CameraSeen | null
@@ -111,23 +116,25 @@ export function usageSupport(camera: Pick<CameraStatus, 'writeSupported' | 'writ
   return camera.writeSupported ? 'supported' : camera.writeExperimental ? 'experimental' : 'unsupported'
 }
 
-/** The report for one camera call, or null for calls that are not reported. */
 /** Layout numbers from lumix_lut::layout_shape: digits, a few letters and separators only. */
 const SHAPE = /^[0-9a-fhilnpx._-]{1,200}$/
-export function usageReport(cmd: string, result: string, ms: number, camera: CameraStatus | null, version: string, os: string | undefined, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null) {
+/** Where a camera call failed and with which code (lumix_ptp `Camera::faults`), like `verify-2019.verify-usbm9900`. */
+const STEP = /^(read|write|verify|restore)-[0-9a-z]{1,16}(\.(read|write|verify|restore)-[0-9a-z]{1,16}){0,5}$/
+/** The report for one camera call, or null for calls that are not reported. */
+export function usageReport(cmd: string, result: string, ms: number, camera: CameraStatus | null, version: string, os: string | undefined, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null, step: string | null = null) {
   const event = USAGE_EVENTS[cmd]
   if (!event) return null
-  return { event, model: camera?.model ?? '', firmware: camera?.firmware ?? '', support: camera ? usageSupport(camera) : '', result, ms: Math.round(ms), version, ...(os ? { os } : {}), ...(seen ? { seen } : {}), ...(reason ? { reason } : {}), ...(shape && SHAPE.test(shape) ? { shape } : {}) }
+  return { event, model: camera?.model ?? '', firmware: camera?.firmware ?? '', support: camera ? usageSupport(camera) : '', result, ms: Math.round(ms), version, ...(os ? { os } : {}), ...(seen ? { seen } : {}), ...(reason ? { reason } : {}), ...(shape && SHAPE.test(shape) ? { shape } : {}), ...(step && STEP.test(step) ? { step } : {}) }
 }
 
 let appVersion: Promise<string> | null = null
-async function reportUsage(cmd: string, result: string, ms: number, camera: CameraStatus | null, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null) {
+async function reportUsage(cmd: string, result: string, ms: number, camera: CameraStatus | null, seen: CameraSeen | null = null, reason: LayoutReason | null = null, shape: string | null = null, step: string | null = null) {
   try {
     appVersion ??= import('@tauri-apps/api/app').then(m => m.getVersion())
-    const report = usageReport(cmd, result, ms, camera, await appVersion, typeof navigator === 'object' ? osName(navigator.userAgent) : undefined, seen, reason, shape)
+    const report = usageReport(cmd, result, ms, camera, await appVersion, typeof navigator === 'object' ? osName(navigator.userAgent) : undefined, seen, reason, shape, step)
     if (!report) return
     const today = new Date().toISOString().slice(0, 10)
-    const key = [report.event, report.model, report.firmware, report.support, report.result, report.seen ?? '', report.reason ?? '', report.shape ?? '', report.version].join('|')
+    const key = [report.event, report.model, report.firmware, report.support, report.result, report.seen ?? '', report.reason ?? '', report.shape ?? '', report.step ?? '', report.version].join('|')
     let sent: Record<string, string> = {}
     try { sent = JSON.parse(localStorage.getItem(USAGE_SENT_KEY) || '{}') } catch { /* start over */ }
     if (sent[key] === today) return
@@ -150,13 +157,13 @@ async function cameraCall<T>(cmd: string, args?: Record<string, unknown>): Promi
     void reportUsage(cmd, 'ok', performance.now() - started, lastCamera)
     return value
   } catch (e) {
-    const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus; seen?: CameraSeen; reason?: LayoutReason; shape?: string } | string
+    const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus; seen?: CameraSeen; reason?: LayoutReason; shape?: string; step?: string } | string
     const error = typeof err === 'object' && err && err.code ? new CameraError(err.code, err.message || err.code, err.seen ?? null, err.reason ?? null) : new CameraError('internal', String(typeof err === 'object' ? err?.message : err))
     // A call that failed after the camera opened still names the body, so the report does too.
     // One that failed before (no camera found) names none: an earlier camera may be gone.
     const opened = typeof err === 'object' && err?.camera?.model ? err.camera : null
     if (opened) remember(opened)
-    if (error.code !== 'busy') void reportUsage(cmd, error.code, performance.now() - started, opened, error.seen, error.reason, typeof err === 'object' && typeof err?.shape === 'string' ? err.shape : null)
+    if (error.code !== 'busy') void reportUsage(cmd, error.code, performance.now() - started, opened, error.seen, error.reason, typeof err === 'object' && typeof err?.shape === 'string' ? err.shape : null, typeof err === 'object' && typeof err?.step === 'string' ? err.step : null)
     throw error
   }
 }

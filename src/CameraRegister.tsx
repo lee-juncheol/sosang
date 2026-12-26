@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
-import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CameraSeen, type CardFile, type CardLibrary } from './platform.ts'
+import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, listOutdated, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CameraSeen, type CardFile, type CardLibrary } from './platform.ts'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { NoCameraHelp } from './NoCameraHelp'
 import './cameraRegister.css'
@@ -144,7 +144,15 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
       // Move on to the next empty slot so the panel does not offer to overwrite what was just added.
       setSlot(freeSlots[0] ?? null)
       setConfirmOverwrite(false)
-    } catch (e) { fail(e) }
+    } catch (e) {
+      fail(e)
+      if (!card && listOutdated(e)) {
+        // The LUT may be in the camera after all: show what is there now, so the next try does
+        // not start from an old list. Without a list the first button reads it again.
+        setPhase('reading'); setStep(null); setConfirmOverwrite(false)
+        try { adopt(await cameraListLuts()) } catch { setLibrary(null) }
+      }
+    }
     finally { setPhase('idle'); setStep(null) }
   }
 

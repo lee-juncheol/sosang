@@ -5,7 +5,7 @@ import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { FeatureGuide } from './FeatureGuide'
 import { SdCardManager } from './SdCardManager'
 import { NoCameraHelp } from './NoCameraHelp'
-import { CameraError, type CameraSeen, cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, type CameraLibrary, type CameraProgress } from './platform.ts'
+import { CameraError, type CameraSeen, cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, listOutdated, type CameraLibrary, type CameraProgress } from './platform.ts'
 import './lutManager.css'
 
 type Busy = null | { kind: 'reading' } | { kind: 'deleting'; indices: number[] } | { kind: 'adding'; indices: number[] } | { kind: 'restoring'; indices: number[] } | { kind: 'moving'; indices: number[] }
@@ -64,6 +64,18 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
 
   const fail = (e: unknown) => setError({ text: errorText(t, e), detail: e instanceof Error ? e.message : String(e), ...(e instanceof CameraError && e.code === 'no_camera' ? { noCamera: { seen: e.seen } } : {}) })
 
+  /** A change failed. The camera may hold it anyway, so show what is there now; the next try would
+   *  otherwise start from an old list. Pending choices stay only if the camera is as it was. */
+  async function failChange(e: unknown) {
+    fail(e)
+    if (!listOutdated(e)) return
+    setBusy({ kind: 'reading' }); setStep(null); setConfirmOverwrite(false)
+    const slots = (l: CameraLibrary | null) => JSON.stringify(l?.entries.map(x => [x.inUse, x.name]))
+    const next = await cameraListLuts().catch(() => null)
+    if (!next || slots(next) !== slots(library)) { setChecked(new Set()); setArrange(null) }
+    setLibrary(next)
+  }
+
   async function read() {
     setBusy({ kind: 'reading' }); setError(null); setDone(null); setConfirmDelete(null); setConfirmBulk(false); setChecked(new Set()); setArrange(null)
     try {
@@ -88,7 +100,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
         freeSlots: [...library.freeSlots, ...[...gone].filter(x => !library.locked.includes(x))].sort((a, b) => a - b),
       })
       setChecked(new Set())
-    } catch (e) { fail(e) }
+    } catch (e) { await failChange(e) }
     finally { setBusy(null); setStep(null) }
   }
 
@@ -166,7 +178,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
       })
       setQueue(current => current.filter(q => q.error))
       setConfirmOverwrite(false)
-    } catch (e) { fail(e) }
+    } catch (e) { await failChange(e) }
     finally { setBusy(null); setStep(null) }
   }
 
@@ -184,7 +196,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
       await read()
       setDone({ kind: 'restored', entries: [], backup: result.backup })
       setBackups(await cameraListBackups())
-    } catch (e) { fail(e) }
+    } catch (e) { await failChange(e) }
     finally { setBusy(null); setStep(null) }
   }
 
@@ -231,7 +243,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
         freeSlots: order.flatMap((from, k) => from === null && k >= 1 ? [k] : []),
       })
       setArrange(null)
-    } catch (e) { fail(e) }
+    } catch (e) { await failChange(e) }
     finally { setBusy(null); setStep(null) }
   }
 

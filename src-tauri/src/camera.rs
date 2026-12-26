@@ -78,15 +78,24 @@ pub struct CommandError {
     /// the settings data's layout ([`lumix_lut::layout_shape`]); no names, LUT values or serial.
     #[serde(skip_serializing_if = "Option::is_none")]
     shape: Option<String>,
+    /// Where talking to the open camera went wrong and with which code, like `verify-2019`
+    /// ([`Camera::faults`]); no camera data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<String>,
 }
 
 impl CommandError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        CommandError { code, message: message.into(), camera: None, seen: None, reason: None, shape: None }
+        CommandError { code, message: message.into(), camera: None, seen: None, reason: None, shape: None, step: None }
     }
 
     fn with_camera(mut self, camera: CameraStatus) -> Self {
         self.camera.get_or_insert(camera);
+        self
+    }
+
+    fn with_step(mut self, step: Option<String>) -> Self {
+        self.step = step;
         self
     }
 
@@ -212,7 +221,7 @@ async fn with_camera<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&AppHandl
         let lock = app.state::<CameraLock>();
         let _guard = lock.try_lock()?;
         let camera = Camera::open(NAME_HINT, FIND_TIMEOUT)?;
-        f(&app, &camera).map_err(|e| e.with_camera(camera.info().into()))
+        f(&app, &camera).map_err(|e| e.with_camera(camera.info().into()).with_step(camera.faults()))
     })
     .await
     .map_err(|e| CommandError::new("internal", e.to_string()))?
@@ -546,6 +555,10 @@ mod tests {
         assert!(plain.get("camera").is_none());
         assert!(plain.get("seen").is_none());
         assert!(plain.get("reason").is_none());
+        assert!(plain.get("step").is_none());
+        let failed = CommandError::from(PtpError::Unconfirmed("x".into())).with_step(Some("verify-2019".into()));
+        let json = serde_json::to_value(failed).unwrap();
+        assert_eq!((json["code"].as_str(), json["step"].as_str()), (Some("unconfirmed"), Some("verify-2019")));
     }
 
     #[test]

@@ -15,8 +15,9 @@
 //! Portable Devices (WPD) vendor-extension commands, from a worker thread per session.
 
 use lumix_lut::{BaseStyle, Lut33, NewLut, SettingsBlob, SETTINGS_PROP};
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_vendor = "apple")]
 mod mac;
@@ -70,8 +71,8 @@ pub enum PtpError {
     Verify(String),
     /// The read-back check failed and the settings read before the write were written back.
     RolledBack(String),
-    /// A write failed partway (timeout, lost connection, error response) and the settings could
-    /// not be read back afterwards, so whether the camera changed is unknown.
+    /// The settings could not be read back after a write (whether the write itself succeeded or
+    /// failed partway), so what the camera now holds is unknown.
     Unconfirmed(String),
     Io(std::io::Error),
     Unsupported,
@@ -133,31 +134,131 @@ pub fn start_discovery() {
     backend::start_discovery();
 }
 
+/// One open session: runs PTP transactions. Dropping it closes the session.
+trait Transport {
+    fn transaction(&self, op: u16, params: &[u32], out: Option<Vec<u8>>, timeout: Duration) -> Result<(u16, Vec<u8>), PtpError>;
+}
+
+#[cfg(any(target_vendor = "apple", windows))]
+impl Transport for backend::Session {
+    fn transaction(&self, op: u16, params: &[u32], out: Option<Vec<u8>>, timeout: Duration) -> Result<(u16, Vec<u8>), PtpError> {
+        backend::Session::transaction(self, op, params, out, timeout)
+    }
+}
+
+/// Opens sessions; the tests put a simulated camera here.
+trait Connector {
+    fn connect(&self) -> Result<Box<dyn Transport>, PtpError>;
+    fn pause(&self, time: Duration);
+}
+
+struct Usb {
+    #[cfg_attr(not(any(target_vendor = "apple", windows)), allow(dead_code))]
+    name_hint: String,
+    #[cfg_attr(not(any(target_vendor = "apple", windows)), allow(dead_code))]
+    timeout: Duration,
+}
+
+impl Connector for Usb {
+    fn connect(&self) -> Result<Box<dyn Transport>, PtpError> {
+        #[cfg(any(target_vendor = "apple", windows))]
+        {
+            Ok(Box::new(backend::Session::open(&self.name_hint, self.timeout)?))
+        }
+        #[cfg(not(any(target_vendor = "apple", windows)))]
+        Err(PtpError::Unsupported)
+    }
+
+    fn pause(&self, time: Duration) {
+        std::thread::sleep(time);
+    }
+}
+
 /// An open PTP session with one camera.
 pub struct Camera {
-    #[cfg(any(target_vendor = "apple", windows))]
-    inner: backend::Session,
+    connector: Box<dyn Connector>,
+    /// `None` once a reconnect failed.
+    session: RefCell<Option<Box<dyn Transport>>>,
     info: DeviceInfo,
     /// The user accepted writing to a model/firmware that is not on [`VERIFIED_FOR_WRITE`].
-    unverified_ok: std::cell::Cell<bool>,
+    unverified_ok: Cell<bool>,
+    /// Which part of a call is running, for [`Camera::faults`].
+    stage: Cell<&'static str>,
+    faults: RefCell<Vec<String>>,
+}
+
+fn device_info(session: &dyn Transport) -> Result<DeviceInfo, PtpError> {
+    let (code, data) = session.transaction(OP_GET_DEVICE_INFO, &[], None, Duration::from_secs(10))?;
+    check(OP_GET_DEVICE_INFO, code)?;
+    parse_device_info(&data).ok_or_else(|| PtpError::Transport("malformed DeviceInfo".into()))
 }
 
 impl Camera {
     /// Find the first USB camera whose name contains `name_hint` and open a session.
     pub fn open(name_hint: &str, timeout: Duration) -> Result<Camera, PtpError> {
-        #[cfg(any(target_vendor = "apple", windows))]
-        {
-            let inner = backend::Session::open(name_hint, timeout)?;
-            let (code, data) = inner.transaction(OP_GET_DEVICE_INFO, &[], None, Duration::from_secs(10))?;
-            check(OP_GET_DEVICE_INFO, code)?;
-            let info = parse_device_info(&data).ok_or_else(|| PtpError::Transport("malformed DeviceInfo".into()))?;
-            Ok(Camera { inner, info, unverified_ok: std::cell::Cell::new(false) })
+        Camera::connect(Box::new(Usb { name_hint: name_hint.to_string(), timeout }))
+    }
+
+    fn connect(connector: Box<dyn Connector>) -> Result<Camera, PtpError> {
+        let session = connector.connect()?;
+        let info = device_info(&*session)?;
+        Ok(Camera {
+            connector,
+            session: RefCell::new(Some(session)),
+            info,
+            unverified_ok: Cell::new(false),
+            stage: Cell::new("read"),
+            faults: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// Close the session and open a new one to the same camera. If another camera answers
+    /// (other serial, model or firmware) it is let go and nothing more is sent.
+    fn reconnect(&self) -> Result<(), PtpError> {
+        drop(self.session.borrow_mut().take());
+        let opened = self.connector.connect().and_then(|s| device_info(&*s).map(|info| (s, info)));
+        let (session, info) = opened.inspect_err(|_| self.note_fault("session"))?;
+        if info != self.info {
+            self.note_fault("other");
+            return Err(PtpError::Verify("a different camera is connected now".into()));
         }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
-        {
-            let _ = (name_hint, timeout);
-            Err(PtpError::Unsupported)
+        *self.session.borrow_mut() = Some(session);
+        Ok(())
+    }
+
+    fn transaction(&self, op: u16, params: &[u32], out: Option<Vec<u8>>, timeout: Duration) -> Result<(u16, Vec<u8>), PtpError> {
+        match self.session.borrow().as_ref() {
+            Some(session) => session.transaction(op, params, out, timeout),
+            None => Err(PtpError::Transport("camera is gone".into())),
         }
+    }
+
+    /// What went wrong while talking to the camera, in order: `stage-cause` joined by dots, for
+    /// example `verify-2019.verify-usb`. Stages are `read`, `write`, `verify` and `restore`;
+    /// causes are a PTP response code in hex, `usb` with the system's error number, `timeout`,
+    /// `data`, `session` or `other`. Fixed words and numbers only, so it can go in a usage report.
+    pub fn faults(&self) -> Option<String> {
+        let faults = self.faults.borrow();
+        (!faults.is_empty()).then(|| faults.join("."))
+    }
+
+    fn note_fault(&self, cause: &str) {
+        let mut faults = self.faults.borrow_mut();
+        let fault = format!("{}-{cause}", self.stage.get());
+        if faults.len() < 6 && faults.last() != Some(&fault) {
+            faults.push(fault);
+        }
+    }
+
+    fn noted<T>(&self, r: Result<T, PtpError>) -> Result<T, PtpError> {
+        match &r {
+            Err(PtpError::Response { code, .. }) => self.note_fault(&format!("{code:04x}")),
+            Err(PtpError::Timeout(_)) => self.note_fault("timeout"),
+            Err(PtpError::Transport(m)) => self.note_fault(&format!("usb{}", system_code(m).unwrap_or_default())),
+            Err(PtpError::Settings(_)) => self.note_fault("data"),
+            _ => {}
+        }
+        r
     }
 
     pub fn info(&self) -> &DeviceInfo {
@@ -189,27 +290,16 @@ impl Camera {
         if !READ_ONLY.contains(&op) {
             return Err(PtpError::Transport(format!("probe_read refuses op 0x{op:04X}")));
         }
-        #[cfg(any(target_vendor = "apple", windows))]
-        {
-            self.inner.transaction(op, params, None, Duration::from_secs(20))
-        }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
-        {
-            let _ = params;
-            Err(PtpError::Unsupported)
-        }
+        self.transaction(op, params, None, Duration::from_secs(20))
     }
 
     /// Read the whole settings file (about 9 MB on DC-S1M2; takes a few seconds).
     pub fn read_settings(&self) -> Result<SettingsBlob, PtpError> {
-        #[cfg(any(target_vendor = "apple", windows))]
-        {
-            let (code, data) = self.inner.transaction(OP_READ_SETTINGS, &[SETTINGS_PROP], None, Duration::from_secs(60))?;
+        self.noted((|| {
+            let (code, data) = self.transaction(OP_READ_SETTINGS, &[SETTINGS_PROP], None, Duration::from_secs(60))?;
             check(OP_READ_SETTINGS, code)?;
             Ok(SettingsBlob::parse(data)?)
-        }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
-        Err(PtpError::Unsupported)
+        })())
     }
 
     /// Write a validated settings file back (about 11 s on DC-S1M2).
@@ -226,13 +316,10 @@ impl Camera {
         if blob.model() != self.info.model {
             return Err(PtpError::Verify(format!("settings are for {}, the camera is {}", blob.model(), self.info.model)));
         }
-        #[cfg(any(target_vendor = "apple", windows))]
-        {
-            let (code, _) = self.inner.transaction(OP_WRITE_SETTINGS, &[SETTINGS_PROP], Some(blob.as_bytes().to_vec()), Duration::from_secs(120))?;
-            check(OP_WRITE_SETTINGS, code)
-        }
-        #[cfg(not(any(target_vendor = "apple", windows)))]
-        Err(PtpError::Unsupported)
+        self.noted(
+            self.transaction(OP_WRITE_SETTINGS, &[SETTINGS_PROP], Some(blob.as_bytes().to_vec()), Duration::from_secs(120))
+                .and_then(|(code, _)| check(OP_WRITE_SETTINGS, code)),
+        )
     }
 }
 
@@ -244,7 +331,48 @@ fn check(op: u16, code: u16) -> Result<(), PtpError> {
     }
 }
 
+/// The system's error number at the end of a transport message, as letters and digits: "(code -9937)"
+/// from macOS gives `m9937`, "(0x8007001F)" from Windows gives `x8007001f`.
+fn system_code(message: &str) -> Option<String> {
+    let inner = message.rsplit_once('(')?.1.split_once(')')?.0;
+    if let Some(n) = inner.strip_prefix("code ") {
+        return n.parse::<i64>().ok().map(|n| if n < 0 { format!("m{}", n.unsigned_abs()) } else { n.to_string() });
+    }
+    let n = u32::from_str_radix(inner.strip_prefix("0x")?, 16).ok()?;
+    Some(format!("x{n:08x}"))
+}
+
+/// Waits before each further try of the read-back, and whether that try opens a new session.
+const READ_BACK_RETRIES: [(Duration, bool); 4] =
+    [(Duration::from_secs(1), false), (Duration::from_secs(2), false), (Duration::from_secs(3), true), (Duration::from_secs(5), true)];
+/// No further try starts after this long.
+const READ_BACK_LIMIT: Duration = Duration::from_secs(90);
+
+/// Read the settings after a write. Some cameras refuse the first read right after storing new
+/// settings although the write went through, so a failed read is tried again, first in the same
+/// session and then in a new one. Only reads are repeated, never the write.
+fn read_back(camera: &Camera) -> Result<SettingsBlob, PtpError> {
+    let started = Instant::now();
+    let mut result = camera.read_settings();
+    for (wait, reopen) in READ_BACK_RETRIES {
+        match &result {
+            Ok(_) => break,
+            // The session is stuck in the unanswered read; only a new one can help.
+            Err(PtpError::Timeout(_)) if !reopen => continue,
+            Err(PtpError::Verify(_) | PtpError::Unsupported) => break,
+            Err(_) if started.elapsed() > READ_BACK_LIMIT => break,
+            Err(_) => {}
+        }
+        camera.connector.pause(wait);
+        result = if reopen { camera.reconnect().and_then(|_| camera.read_settings()) } else { camera.read_settings() };
+    }
+    result
+}
+
 /// Write `next` and read the settings back. `current` is what the camera held just before.
+///
+/// A write that went through but cannot be read back is [`PtpError::Unconfirmed`], never a
+/// plain failure: the camera most likely holds the new settings.
 ///
 /// A failed write (timeout, lost connection, error response) may still have reached the camera
 /// in part or in full, so it is never taken at its word: the settings are read back first.
@@ -253,18 +381,18 @@ fn check(op: u16, code: u16) -> Result<(), PtpError> {
 /// [`PtpError::Unconfirmed`].
 fn write_and_read_back(camera: &Camera, current: &SettingsBlob, next: &SettingsBlob, unchecked: bool, progress: &mut impl FnMut(&str)) -> Result<SettingsBlob, PtpError> {
     progress("writing");
+    camera.stage.set("write");
     let written = if unchecked { camera.write_camera_settings(next) } else { camera.write_settings(next) };
+    // Refused before anything was sent.
+    if let Err(e @ (PtpError::NotVerified { .. } | PtpError::Verify(_) | PtpError::Unsupported)) = written {
+        return Err(e);
+    }
+    progress("verifying");
+    camera.stage.set("verify");
+    let read = read_back(camera);
     match written {
-        Ok(()) => {
-            progress("verifying");
-            camera.read_settings()
-        }
-        // Refused before anything was sent.
-        Err(e @ (PtpError::NotVerified { .. } | PtpError::Verify(_) | PtpError::Unsupported)) => Err(e),
-        Err(e) => {
-            progress("verifying");
-            after_failed_write(e, camera.read_settings(), |now| now.as_bytes() == current.as_bytes())
-        }
+        Ok(()) => read.map_err(|e| PtpError::Unconfirmed(format!("the camera took the settings, but reading them back failed ({e})"))),
+        Err(e) => after_failed_write(e, read, |now| now.as_bytes() == current.as_bytes()),
     }
 }
 
@@ -371,11 +499,14 @@ pub fn register_luts(
 /// camera itself produced) back and check the Library matches it again.
 fn roll_back(camera: &Camera, original: &SettingsBlob, why: String, progress: &mut impl FnMut(&str)) -> PtpError {
     progress("restoring");
-    let restored = camera.write_camera_settings(original).and_then(|_| camera.read_settings());
-    match restored {
-        Ok(now) if now.entries() == original.entries() => PtpError::RolledBack(why),
-        Ok(_) => PtpError::Verify(format!("{why}; writing the earlier settings back did not restore the Library, restore the backup")),
-        Err(e) => PtpError::Verify(format!("{why}; writing the earlier settings back failed ({e}), restore the backup")),
+    camera.stage.set("restore");
+    // As in `write_and_read_back`, what the camera holds afterwards decides, not the write's answer.
+    let written = camera.write_camera_settings(original);
+    match (read_back(camera), written) {
+        (Ok(now), _) if now.entries() == original.entries() => PtpError::RolledBack(why),
+        (Ok(_), Ok(())) => PtpError::Verify(format!("{why}; writing the earlier settings back did not restore the Library, restore the backup")),
+        (_, Err(e)) => PtpError::Verify(format!("{why}; writing the earlier settings back failed ({e}), restore the backup")),
+        (Err(e), Ok(())) => PtpError::Verify(format!("{why}; the earlier settings were written back but could not be read again ({e}), check the Library")),
     }
 }
 
@@ -630,3 +761,6 @@ mod tests {
         assert!(super::parse_device_info(&huge).is_none());
     }
 }
+
+#[cfg(test)]
+mod simulated;

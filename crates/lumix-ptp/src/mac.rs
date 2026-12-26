@@ -375,7 +375,7 @@ impl Session {
                 let in_data = unsafe { in_data.as_ref() }.map(|d| d.to_vec()).unwrap_or_default();
                 let response = unsafe { response.as_ref() }.map(|d| d.to_vec()).unwrap_or_default();
                 let result = if let Some(e) = unsafe { error.as_ref() } {
-                    Err(e.localizedDescription().to_string())
+                    Err(format!("{} (code {})", e.localizedDescription(), e.code()))
                 } else if response.len() >= 8 {
                     Ok((u16::from_le_bytes([response[6], response[7]]), in_data))
                 } else {

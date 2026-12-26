@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cameraLutName, contactContext, isApp, osName, SERVER_ORIGIN, serverUrl, usageReport, usageSupport } from '../src/platform.ts'
+import { CameraError, cameraLutName, contactContext, isApp, listOutdated, osName, SERVER_ORIGIN, serverUrl, usageReport, usageSupport } from '../src/platform.ts'
 
 test('the website build keeps same-origin paths and is not the app', () => {
   assert.equal(SERVER_ORIGIN, '')
@@ -8,6 +8,13 @@ test('the website build keeps same-origin paths and is not the app', () => {
   assert.equal(serverUrl('/catalog.json'), '/catalog.json')
   assert.equal(serverUrl(undefined), undefined)
   assert.equal(serverUrl('blob:abc'), 'blob:abc')
+})
+
+test('the list is read again after a failure that may have changed the camera', () => {
+  for (const code of ['camera_error', 'timeout', 'unconfirmed', 'slot_changed', 'rolled_back'] as const) assert.equal(listOutdated(new CameraError(code, '')), true)
+  // Nothing was sent, or there is no camera to read from.
+  for (const code of ['no_camera', 'busy', 'bad_name', 'bad_cube'] as const) assert.equal(listOutdated(new CameraError(code, '')), false)
+  assert.equal(listOutdated(new Error('x')), false)
 })
 
 test('camera Library names are printable ASCII up to 95 characters', () => {
@@ -41,6 +48,8 @@ test('usage reports carry only the body, the result and the app version', () => 
     { event: 'list', model: 'DC-S5M2', firmware: '3.0', support: 'experimental', result: 'unknown_layout', ms: 7000, version: '0.1.17', os: 'Windows', reason: 'no_titles' })
   assert.equal(usageReport('camera_list_luts', 'unknown_layout', 5000, camera, '0.1.19', 'Windows', null, 'no_titles', 'n41.l1.611.0_p-').shape, 'n41.l1.611.0_p-')
   assert.equal('shape' in usageReport('camera_list_luts', 'unknown_layout', 5000, camera, '0.1.19', 'Windows', null, 'no_titles', 'MY LUT NAME')!, false)
+  assert.equal(usageReport('camera_register_lut', 'unconfirmed', 30000, camera, '1.3.2', 'macOS', null, null, null, 'verify-2019.verify-usbm9900')!.step, 'verify-2019.verify-usbm9900')
+  for (const step of ['MY LUT NAME', 'verify-', 'verify-2019.', 'other-2019', 'verify-Jane']) assert.equal('step' in usageReport('camera_register_lut', 'unconfirmed', 1, camera, '1.3.2', 'macOS', null, null, null, step)!, false)
   assert.equal(usageReport('courier_list', 'ok', 1, camera, '0.1.9', 'macOS'), null)
   assert.equal(usageSupport({ writeSupported: true, writeExperimental: false }), 'supported')
   assert.equal(usageSupport({ writeSupported: false, writeExperimental: false }), 'unsupported')
