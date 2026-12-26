@@ -184,16 +184,37 @@ export function invertAdapter(adapter: Cube): Cube {
   })
 }
 
+const RENDERED_WHITE = 4.24245
+/** V-Log → the colours of a finished picture (JPG, HEIF, WebP): `rendered_light` in
+ *  `crates/photo-courier/src/raw.rs` turned around, so an untouched picture keeps its colours. */
+export function renderedBase(): Cube {
+  const back = (v: number) => {
+    const light = v < 0.181 ? (v - 0.125) / 5.6 : 10 ** ((v - 0.598206) / 0.241514) - 0.00873
+    let low = 0, high = 1
+    for (let step = 0; step < 40; step++) { const d = (low + high) / 2; if (d * (1 + (RENDERED_WHITE - 1) * d ** 4) < light) low = d; else high = d }
+    if (light <= 0) return 0
+    return high <= 0.0031308 ? high * 12.92 : 1.055 * high ** (1 / 2.4) - 0.055
+  }
+  const line = Array.from({ length: CUBE_SIZE }, (_, i) => back(i / (CUBE_SIZE - 1)))
+  const at = (v: number) => line[Math.round(v * (CUBE_SIZE - 1))]
+  return grid((r, g, b) => [at(r), at(g), at(b)])
+}
+
+/** Where the colours of a photo start from. For a finished picture `toStandard` leads to its own
+ *  colours and `toVlog` from them to the V-Log that a V-Log look expects. */
+export type Base = { toStandard: Cube; toVlog: Cube | null }
+
 export type LookKind = 'vlog' | 'std'
 
 /** The one cube the preview and the saved photo use: V-Log in, finished colour out.
- *  `toStandard` alone is the picture without a look. */
-export function composeCube(toStandard: Cube, look: { cube: Cube; kind: LookKind } | null, strength: number, grade: ((c: readonly number[]) => [number, number, number]) | null = null): Float32Array {
+ *  The base alone is the picture without a look. */
+export function composeCube({ toStandard, toVlog }: Base, look: { cube: Cube; kind: LookKind } | null, strength: number, grade: ((c: readonly number[]) => [number, number, number]) | null = null): Float32Array {
   const amount = look ? Math.min(1, Math.max(0, strength / 100)) : 0
   const mixed = (r: number, g: number, b: number): readonly number[] => {
     const base = sampleCube(toStandard, r, g, b)
     if (!look || !amount) return base
-    const full = look.kind === 'vlog' ? sampleCube(look.cube, r, g, b) : sampleCube(look.cube, base[0], base[1], base[2])
+    const log = toVlog && look.kind === 'vlog' ? sampleCube(toVlog, base[0], base[1], base[2]) : [r, g, b]
+    const full = look.kind === 'vlog' ? sampleCube(look.cube, log[0], log[1], log[2]) : sampleCube(look.cube, base[0], base[1], base[2])
     return [0, 1, 2].map(k => base[k] + (full[k] - base[k]) * amount)
   }
   const out = grid(grade ? (r, g, b) => grade(mixed(r, g, b)) : mixed)

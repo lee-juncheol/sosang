@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { NO_COLOR } from '../src/rawColor.ts'
 import { curveFunction, gradeFunction, NO_CURVE, vivid } from '../src/rawCurve.ts'
-import { composeCube, developPixel, invertAdapter, NEUTRAL_DEVELOP, parseCube, sampleCube } from '../src/rawDevelop.ts'
+import { composeCube, developPixel, invertAdapter, NEUTRAL_DEVELOP, parseCube, renderedBase, sampleCube } from '../src/rawDevelop.ts'
 
 // The same numbers as crates/photo-courier/src/raw.rs (matches_the_preview_formula).
 test('preview formula matches the saved photo', () => {
@@ -25,7 +25,29 @@ test('turning the S1II adapter around brings Standard colours back', () => {
   assert.ok(sum / n < 0.03)
   const grey = sampleCube(back, 0.4233, 0.4233, 0.4233)
   assert.ok(grey[1] > 0.38 && grey[1] < 0.55, `18% grey lands at ${grey[1]}`)
-  assert.equal(composeCube(back, null, 100).length, 33 ** 3 * 3)
+  assert.equal(composeCube({ toStandard: back, toVlog: null }, null, 100).length, 33 ** 3 * 3)
+})
+
+// The light values are the same as in crates/photo-courier/src/raw.rs (a_finished_picture_becomes_light_and_keeps_its_details).
+test('an untouched finished picture keeps its colours, and a V-Log look gets real V-Log', () => {
+  const vlog = (x: number) => x < 0.01 ? 5.6 * x + 0.125 : 0.241514 * Math.log10(x + 0.00873) + 0.598206
+  const light = (v: number) => { const d = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return d * (1 + 3.24245 * d ** 4) }
+  for (const [code, expected] of [[0.2, 0.033105], [0.5, 0.215498], [0.9, 1.768899], [1, 4.24245]]) assert.ok(Math.abs(light(code) - expected) < 1e-5)
+  const toStandard = renderedBase()
+  const plain = { size: 33, table: composeCube({ toStandard, toVlog: null }, null, 0) as unknown as Float64Array }
+  let worst = 0
+  for (let r = 0; r <= 255; r += 5) for (let g = 0; g <= 255; g += 15) for (let b = 0; b <= 255; b += 15) {
+    const c = [r / 255, g / 255, b / 255], [x, y, z] = c.map(v => vlog(light(v)))
+    sampleCube(plain, x, y, z).forEach((v, k) => { worst = Math.max(worst, Math.abs(v - c[k]) * 255) })
+  }
+  assert.ok(worst < 1.5, `${worst} of 255`)
+  // A V-Log look that turns V-Log back to Standard gives about the same picture again.
+  const adapter = parseCube(readFileSync('public/camera-adapters/S1IIS2V.cube', 'utf8'))
+  const turned = { size: 33, table: composeCube({ toStandard, toVlog: adapter }, { cube: invertAdapter(adapter), kind: 'vlog' }, 100) as unknown as Float64Array }
+  for (const c of [[0.3, 0.3, 0.3], [0.6, 0.5, 0.4], [0.35, 0.45, 0.6]]) {
+    const [x, y, z] = c.map(v => vlog(light(v)))
+    sampleCube(turned, x, y, z).forEach((v, k) => assert.ok(Math.abs(v - c[k]) < 0.04, `${c} -> ${v}`))
+  }
 })
 
 // The same as crates/photo-courier/src/raw.rs (every_tone_control_keeps_darker_darker).

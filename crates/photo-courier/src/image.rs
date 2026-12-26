@@ -32,11 +32,14 @@ pub struct Decoded {
     pub full_height: u32,
 }
 
-/// Decode a JPEG. With `max_edge`, the decoder skips detail it does not need (1/2, 1/4 or 1/8
+/// Decode a JPEG, HEIF or WebP photo. With `max_edge`, the decoder skips detail it does not need (1/2, 1/4 or 1/8
 /// scale) and the result is then reduced to fit `max_edge`.
 pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
     if crate::heif::sniff(data) {
         return crate::heif::decode(data, max_edge);
+    }
+    if is_webp(data) {
+        return decode_webp(data, max_edge);
     }
     let mut decoder = jpeg_decoder::Decoder::new(data);
     decoder.read_info().map_err(|_| Error::Unreadable)?;
@@ -67,9 +70,85 @@ pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
     Ok(Decoded { image, orientation, exif, icc: decoder.icc_profile(), xmp, full_width, full_height })
 }
 
+pub fn is_webp(data: &[u8]) -> bool {
+    data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP"
+}
+
+/// The first chunk `name` of a WebP file.
+fn webp_chunk<'a>(data: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+    let mut at = 12;
+    while let Some(head) = data.get(at..at + 8) {
+        let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let from = at + 8;
+        if &head[..4] == name {
+            return data.get(from..from.checked_add(size)?);
+        }
+        at = from.checked_add(size)?.checked_add(size & 1)?;
+    }
+    None
+}
+
+fn decode_webp(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
+    let decoded = webp::Decoder::new(data).decode().ok_or(Error::Unreadable)?;
+    let (width, height) = (decoded.width() as usize, decoded.height() as usize);
+    // See-through parts lie on white.
+    let pixels: Vec<u8> = if decoded.is_alpha() {
+        decoded.chunks_exact(4).flat_map(|p| [0, 1, 2].map(|k| ((p[k] as u32 * p[3] as u32 + 255 * (255 - p[3] as u32) + 127) / 255) as u8)).collect()
+    } else {
+        decoded.to_vec()
+    };
+    if pixels.len() != width * height * 3 {
+        return Err(Error::Unreadable);
+    }
+    let exif = webp_chunk(data, b"EXIF").map(|e| e.strip_prefix(b"Exif\0\0").unwrap_or(e).to_vec());
+    let mut image = Rgb { width, height, pixels };
+    if let Some(edge) = max_edge {
+        image = fit(&image, edge as usize);
+    }
+    Ok(Decoded {
+        image,
+        orientation: exif.as_deref().and_then(Tiff::new).map_or(1, |t| t.orientation()),
+        exif,
+        icc: webp_chunk(data, b"ICCP").map(<[u8]>::to_vec),
+        xmp: webp_chunk(data, b"XMP ").map(<[u8]>::to_vec),
+        full_width: width as u32,
+        full_height: height as u32,
+    })
+}
+
+/// Bring a photo with a colour profile of its own (Display P3 from phones, Adobe RGB) to sRGB.
+/// One that is sRGB already, or whose profile cannot be used, stays as it is.
+pub fn to_srgb(photo: &mut Decoded) {
+    use moxcms::{ColorProfile, Layout, TransformOptions};
+    let profile = match &photo.icc {
+        Some(icc) => ColorProfile::new_from_slice(icc).ok(),
+        // Cameras mark Adobe RGB in the Exif data only.
+        None => photo.exif.as_deref().and_then(Tiff::new).filter(Tiff::is_adobe_rgb).map(|_| ColorProfile::new_adobe_rgb()),
+    };
+    let Some(profile) = profile else { return };
+    let Ok(transform) = profile.create_transform_8bit(Layout::Rgb, &ColorProfile::new_srgb(), Layout::Rgb, TransformOptions::default()) else { return };
+    let sample: Vec<u8> = (0..125usize).flat_map(|i| [i % 5, i / 5 % 5, i / 25].map(|v| (v * 255 / 4) as u8)).collect();
+    let mut turned = vec![0; sample.len()];
+    if transform.transform(&sample, &mut turned).is_err() || sample.iter().zip(&turned).all(|(a, b)| a.abs_diff(*b) <= 2) {
+        return;
+    }
+    let (width, source) = (photo.image.width * 3, std::mem::take(&mut photo.image.pixels));
+    let mut out = vec![0; source.len()];
+    crate::raw::rows(&mut out, width, |y, row| {
+        // The sizes match, so this cannot fail once the sample has passed.
+        let _ = transform.transform(&source[y * width..(y + 1) * width], row);
+    });
+    photo.image.pixels = out;
+    photo.icc = None;
+    photo.exif = photo.exif.as_deref().map(|e| Tiff::new(e).map_or_else(|| e.to_vec(), |t| t.marked_srgb()));
+}
+
 /// Whether the whole photo can be read, before it is copied as it is. A file in a form this
 /// decoder does not know (CMYK, for example) passes; one that is cut off or broken does not.
 pub fn check(data: &[u8]) -> Result<(), Error> {
+    if is_webp(data) {
+        return decode(data, None).map(|_| ());
+    }
     if crate::heif::sniff(data) {
         return match crate::heif::decode(data, None) {
             Ok(_) | Err(Error::Unsupported) => Ok(()),
@@ -300,6 +379,10 @@ pub fn thumbnail(data: &[u8], edge: u32) -> Result<Vec<u8>, Error> {
     if crate::heif::sniff(data) {
         return encode_jpeg(&crate::heif::decode(data, Some(edge))?.image, 82, None, None, None);
     }
+    if is_webp(data) {
+        let photo = decode_webp(data, Some(edge))?;
+        return encode_jpeg(&upright(&photo.image, photo.orientation), 82, None, None, None);
+    }
     let header = exif::jpeg_header(data).ok_or(Error::Unreadable)?;
     let tiff = header.exif.clone().and_then(|r| data.get(r)).and_then(Tiff::new);
     let orientation = tiff.map_or(1, |t| t.orientation());
@@ -444,5 +527,24 @@ mod tests {
         // The fake embedded thumbnail is not a decodable JPEG, so the 1/8 decode is used.
         let t = decode(&thumbnail(&jpeg, 40).unwrap(), None).unwrap().image;
         assert_eq!((t.width, t.height), (20, 40));
+    }
+
+    #[test]
+    fn a_wide_colour_photo_comes_out_as_srgb() {
+        let mut pixels = Rgb::new(8, 8);
+        pixels.pixels.chunks_exact_mut(3).for_each(|p| p.copy_from_slice(&[200, 100, 60]));
+        let photo = |icc: Option<Vec<u8>>| Decoded { image: pixels.clone(), orientation: 1, exif: None, icc, xmp: None, full_width: 8, full_height: 8 };
+        let turned = |profile: moxcms::ColorProfile| {
+            let mut p = photo(Some(profile.encode().unwrap()));
+            to_srgb(&mut p);
+            [p.image.pixels[0], p.image.pixels[1], p.image.pixels[2]]
+        };
+        assert_eq!(turned(moxcms::ColorProfile::new_srgb()), [200, 100, 60]);
+        // Display P3 (200, 100, 60) is a stronger red than sRGB's.
+        let p3 = turned(moxcms::ColorProfile::new_display_p3());
+        assert!(p3[0].abs_diff(214) <= 2 && p3[1].abs_diff(95) <= 2 && p3[2].abs_diff(46) <= 3, "{p3:?}");
+        let mut broken = photo(Some(vec![1; 200]));
+        to_srgb(&mut broken);
+        assert_eq!(broken.image, pixels);
     }
 }

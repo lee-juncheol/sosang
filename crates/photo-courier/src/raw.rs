@@ -1,6 +1,7 @@
 //! RAW development of LUMIX RW2 and DNG files: decode, bring the sensor data to scene-linear V-Gamut,
 //! adjust, encode as V-Log and apply the look's cube. The preview runs the same formulas in a
-//! WebGL shader (`src/rawDevelop.ts`); change both together.
+//! WebGL shader (`src/rawDevelop.ts`); change both together. Finished pictures (JPG, HEIF, WebP) go
+//! the same way after `rendered_light`.
 
 use crate::denoise;
 use crate::effects::{self, Detail, Effects, Halo};
@@ -458,8 +459,11 @@ pub fn embedded_jpeg(data: &[u8]) -> Option<&[u8]> {
     ifd0_value(data, 0x002e).filter(|j| j.starts_with(&[0xff, 0xd8]))
 }
 
-/// Small upright JPG of a RAW file, from the picture the camera or Lightroom put into it.
+/// Small upright JPG of a photo; of a RAW file from the picture the camera or Lightroom put into it.
 pub fn thumbnail(data: Vec<u8>, edge: usize) -> Result<Vec<u8>, Error> {
+    if data.starts_with(&[0xff, 0xd8]) || image::is_webp(&data) || crate::heif::sniff(&data) {
+        return image::thumbnail(&data, edge as u32);
+    }
     let Some(dng) = Dng::read(std::io::Cursor::new(&data)) else {
         return image::thumbnail(embedded_jpeg(&data).ok_or(Error::Unreadable)?, edge as u32);
     };
@@ -491,8 +495,24 @@ pub fn thumbnail(data: Vec<u8>, edge: usize) -> Result<Vec<u8>, Error> {
     image::encode_jpeg(&image::upright(&image::fit(&picture, edge), orientation), 82, None, None, None)
 }
 
+/// The value of white of a finished picture (JPG, HEIF, WebP) in scene light. V-Log puts it on a
+/// step of the 33-point cube (0.75), so white stays exactly white.
+const RENDERED_WHITE: f32 = 4.242_45;
+/// What the 16-bit values of a finished picture span.
+const RENDERED_RANGE: f32 = 4.25;
+
+/// A finished picture's value to scene light. Highlights spread upwards, so they can be brought
+/// down again; `renderedBase` in `src/rawDevelop.ts` holds the way back.
+fn rendered_light(v: f32) -> f32 {
+    let d = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    d * (1.0 + (RENDERED_WHITE - 1.0) * d.powi(4))
+}
+
 struct Sensor {
-    raw: rawler::RawImage,
+    px: Vec<u16>,
+    /// Pixels in one row of `px`.
+    stride: usize,
+    cfa: rawler::cfa::CFA,
     x0: usize,
     y0: usize,
     width: usize,
@@ -503,8 +523,10 @@ struct Sensor {
     wb: [f32; 3],
     matrix: [[f32; 3]; 3],
     gain: f32,
-    /// Off for a DNG whose pixels already have all three colours.
+    /// Off for a picture whose pixels already have all three colours.
     mosaic: bool,
+    /// A finished picture (JPG, HEIF, WebP), not sensor data.
+    rendered: bool,
     orientation: u16,
     exif: Option<Vec<u8>>,
     lens: Option<Correction>,
@@ -514,7 +536,39 @@ struct Sensor {
 
 impl Sensor {
     fn open(path: &Path) -> Result<Self, Error> {
-        Self::read(std::fs::read(path).map_err(|e| Error::Read(e.to_string()))?)
+        let data = std::fs::read(path).map_err(|e| Error::Read(e.to_string()))?;
+        if crate::scan::is_raw(path) { Self::read(data) } else { Self::rendered(&data) }
+    }
+
+    /// A finished picture as scene light, with sRGB's own primaries.
+    fn rendered(data: &[u8]) -> Result<Self, Error> {
+        let mut photo = image::decode(data, None)?;
+        image::to_srgb(&mut photo);
+        let Rgb { width, height, pixels } = photo.image;
+        if width < 8 || height < 8 {
+            return Err(Error::Unsupported);
+        }
+        let light: Vec<u16> = (0..=255).map(|v| (rendered_light(v as f32 / 255.0) / RENDERED_RANGE).mul_add(65535.0, 0.5) as u16).collect();
+        Ok(Sensor {
+            px: pixels.iter().map(|&v| light[v as usize]).collect(),
+            stride: width,
+            cfa: Default::default(),
+            x0: 0,
+            y0: 0,
+            width,
+            height,
+            black: [0.0; 4],
+            scale: [1.0 / 65535.0; 4],
+            wb: [1.0; 3],
+            matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            gain: RENDERED_RANGE,
+            mosaic: false,
+            rendered: true,
+            orientation: photo.orientation,
+            exif: photo.exif,
+            lens: None,
+            ai: None,
+        })
     }
 
     fn read(mut data: Vec<u8>) -> Result<Self, Error> {
@@ -604,7 +658,9 @@ impl Sensor {
         let wb = [0, 1, 2].map(|i| if c[i].is_finite() && c[i] > 0.0 { c[i] / green } else { 1.0 });
         let matrix = camera_to_vgamut(&raw)?;
         let gain = BASE_GAIN * dng.map_or(1.0, |d| (d.exposure - BASE_EXPOSURE).exp2());
-        Ok(Sensor { raw, x0, y0, width, height, black, scale, wb, matrix, gain, mosaic, orientation, exif, lens, ai: None })
+        let stride = raw.width;
+        let rawler::RawImageData::Integer(px) = raw.data else { return Err(Error::Unsupported) };
+        Ok(Sensor { px, stride, cfa: raw.camera.cfa, x0, y0, width, height, black, scale, wb, matrix, gain, mosaic, rendered: false, orientation, exif, lens, ai: None })
     }
 
     /// One sensor value in 0…1 after white balance, clipped so blown highlights stay neutral.
@@ -613,14 +669,14 @@ impl Sensor {
     fn value(&self, px: &[u16], x: usize, y: usize) -> f32 {
         let (sx, sy) = (self.x0 + x, self.y0 + y);
         let at = (sy & 1) * 2 + (sx & 1);
-        let color = self.raw.camera.cfa.color_at(sy, sx).min(2);
-        ((px[sy * self.raw.width + sx] as f32 - self.black[at]).max(0.0) * self.scale[at] * self.wb[color]).min(1.0)
+        let color = self.cfa.color_at(sy, sx).min(2);
+        ((px[sy * self.stride + sx] as f32 - self.black[at]).max(0.0) * self.scale[at] * self.wb[color]).min(1.0)
     }
 
     /// The same for a pixel that has all three colours.
     #[inline]
     fn full(&self, px: &[u16], x: usize, y: usize) -> [f32; 3] {
-        let at = ((self.y0 + y) * self.raw.width + self.x0 + x) * 3;
+        let at = ((self.y0 + y) * self.stride + self.x0 + x) * 3;
         [0, 1, 2].map(|k| ((px[at + k] as f32 - self.black[k]).max(0.0) * self.scale[k] * self.wb[k]).min(1.0))
     }
 
@@ -641,11 +697,11 @@ impl Sensor {
             Some(c) => c.2.clone(),
             None => {
                 *cache = None;
-                let px = self.raw.pixels_u16();
+                let px = &self.px;
                 let value = |x: usize, y: usize| {
                     let (sx, sy) = (self.x0 + x, self.y0 + y);
                     let at = (sy & 1) * 2 + (sx & 1);
-                    ((px[sy * self.raw.width + sx] as f32 - self.black[at]).max(0.0) * self.scale[at]).min(1.0)
+                    ((px[sy * self.stride + sx] as f32 - self.black[at]).max(0.0) * self.scale[at]).min(1.0)
                 };
                 let data = Arc::new(denoise::run(paths, &value, self.width, self.height)?);
                 *cache = Some((path.to_path_buf(), stamp, data.clone()));
@@ -664,7 +720,7 @@ impl Sensor {
     }
 
     fn color(&self, x: usize, y: usize) -> usize {
-        self.raw.camera.cfa.color_at(self.y0 + y, self.x0 + x)
+        self.cfa.color_at(self.y0 + y, self.x0 + x)
     }
 
     /// Camera RGB to scene-linear V-Gamut.
@@ -830,6 +886,8 @@ pub struct Linear {
     pub lens: bool,
     /// The AI noise reduction can work on it.
     pub denoise: bool,
+    /// A finished picture (JPG, HEIF, WebP): its light goes back to colour without a camera's Standard.
+    pub rendered: bool,
     /// `data` and `small` hold `value / range`; more than `RANGE` for a DNG meant to be much brighter.
     pub range: f32,
     /// Full upright size.
@@ -844,9 +902,10 @@ pub struct Linear {
 
 /// Scene-linear picture as stored (not turned upright), at most `max_edge` long.
 fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]>, usize, usize) {
-    let px = sensor.raw.pixels_u16();
-    // 2×2 blocks first (one full colour each), then area averaging down to the preview size.
-    let (hw, hh) = (sensor.width / 2, sensor.height / 2);
+    let px = &sensor.px;
+    // Blocks that hold every colour (2×2 on a sensor), averaged down to the preview size.
+    let cell = if sensor.mosaic { 2 } else { 1 };
+    let (hw, hh) = (sensor.width / cell, sensor.height / cell);
     let shrink = (hw.max(hh) as f64 / max_edge.max(1) as f64).max(1.0);
     let (w, h) = (((hw as f64 / shrink).round() as usize).max(1), ((hh as f64 / shrink).round() as usize).max(1));
     let mut small = vec![[0f32; 3]; w * h];
@@ -857,8 +916,8 @@ fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]
             let (mut sum, mut count) = ([0f32; 3], [0f32; 3]);
             for by in ya..yb {
                 for bx in xa..xb {
-                    for i in 0..4 {
-                        let (sx, sy) = (bx * 2 + i % 2, by * 2 + i / 2);
+                    for i in 0..cell * cell {
+                        let (sx, sy) = (bx * cell + i % cell, by * cell + i / cell);
                         if !sensor.mosaic {
                             let c = sensor.full(px, sx, sy);
                             for k in 0..3 {
@@ -908,7 +967,7 @@ fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]
 pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount: f32, paths: Option<&denoise::Paths>) -> Result<Linear, Error> {
     let mut sensor = Sensor::open(path)?;
     sensor.denoise(path, denoise_amount, paths)?;
-    let range = RANGE * (sensor.gain / BASE_GAIN).max(1.0);
+    let range = if sensor.rendered { RENDERED_RANGE } else { RANGE * (sensor.gain / BASE_GAIN).max(1.0) };
     let upright = |edge: usize| {
         let (picture, w, h) = shrunk(&sensor, edge, correct_lens);
         let (uw, uh) = upright_size(w, h, sensor.orientation);
@@ -927,7 +986,7 @@ pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount:
     let (small, small_width, small_height) = upright(effects::HALO_EDGE);
     let info = sensor.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
     let (full_width, full_height) = upright_size(sensor.width, sensor.height, sensor.orientation);
-    Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), range, width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
+    Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), rendered: sensor.rendered, range, width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
 }
 
 /// Run `work` over the rows of `out` on all cores. Each core takes a few rows at a time, so the
@@ -971,8 +1030,12 @@ pub struct Output {
     pub level: f64,
     /// Width : height of the crop; none keeps the whole picture.
     pub ratio: Option<[u32; 2]>,
-    /// −100…100, where the crop sits along the side that is cut.
+    /// −100…100, where the crop sits along the side that the ratio cuts.
     pub offset: f64,
+    /// Percent of the largest crop with this ratio; none is all of it.
+    pub size: Option<f64>,
+    /// −100…100, where a smaller crop sits along the other side.
+    pub across: f64,
     /// Longest side of the saved picture (without the frame); none keeps full size.
     pub long_edge: Option<u32>,
     /// Border around the picture, with room for a caption below.
@@ -986,19 +1049,22 @@ pub struct Output {
 
 /// (x, y, width, height) kept of a `width`×`height` picture. Matches `cropRect` in
 /// `src/rawOutput.ts`.
-fn crop_rect(width: usize, height: usize, ratio: Option<[u32; 2]>, offset: f64) -> (usize, usize, usize, usize) {
-    let (mut w, mut h) = (width, height);
-    if let Some([rw, rh]) = ratio.filter(|r| r[0] > 0 && r[1] > 0) {
-        let (rw, rh) = (rw as usize, rh as usize);
-        let round = |v: usize, by: usize| ((v + by / 2) / by).max(1);
-        if width * rh > height * rw {
-            w = round(height * rw, rh).min(width);
-        } else {
-            h = round(width * rh, rw).min(height);
-        }
-    }
-    let at = ((if offset.is_finite() { offset.clamp(-100.0, 100.0) } else { 0.0 }) + 100.0) / 200.0;
-    (((width - w) as f64 * at).round() as usize, ((height - h) as f64 * at).round() as usize, w, h)
+fn crop_rect(width: usize, height: usize, output: &Output) -> (usize, usize, usize, usize) {
+    let round = |v: usize, by: usize| ((v + by / 2) / by).max(1);
+    let (rw, rh) = output.ratio.filter(|r| r[0] > 0 && r[1] > 0).map_or((width, height), |r| (r[0] as usize, r[1] as usize));
+    let size = output.size.filter(|s| s.is_finite()).unwrap_or(100.0).clamp(1.0, 100.0) / 100.0;
+    let sideways = width * rh > height * rw;
+    // The side the ratio leaves whole sets the size; the other follows from it.
+    let (w, h) = if sideways {
+        let h = ((height as f64 * size).round() as usize).max(1);
+        (round(h * rw, rh).min(width), h)
+    } else {
+        let w = ((width as f64 * size).round() as usize).max(1);
+        (w, round(w * rh, rw).min(height))
+    };
+    let at = |offset: f64, spare: usize| (spare as f64 * ((if offset.is_finite() { offset.clamp(-100.0, 100.0) } else { 0.0 }) + 100.0) / 200.0).round() as usize;
+    let (x, y) = if sideways { (output.offset, output.across) } else { (output.across, output.offset) };
+    (at(x, width - w), at(y, height - h), w, h)
 }
 
 /// (side, bottom) border widths of the frame.
@@ -1049,8 +1115,9 @@ fn finish(mut image: Rgb, output: &Output, caption: Option<&[u8]>) -> Rgb {
     if degrees != 0.0 {
         image = image::level(&image, degrees);
     }
-    if output.ratio.is_some() {
-        image = cut(&image, crop_rect(image.width, image.height, output.ratio, output.offset));
+    let kept = crop_rect(image.width, image.height, output);
+    if (kept.2, kept.3) != (image.width, image.height) {
+        image = cut(&image, kept);
     }
     effects::vignette(&mut image, &output.effects.clamped());
     if let Some(edge) = output.long_edge.filter(|&e| e >= 64) {
@@ -1067,7 +1134,7 @@ fn finish(mut image: Rgb, output: &Output, caption: Option<&[u8]>) -> Rgb {
 pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output, caption: Option<&[u8]>, quality: u8, paths: Option<&denoise::Paths>) -> Result<Vec<u8>, Error> {
     let mut sensor = Sensor::open(path)?;
     sensor.denoise(path, settings.clamped().denoise, paths)?;
-    let px = sensor.raw.pixels_u16();
+    let px = &sensor.px;
     let settings = settings.clamped();
     let wb = settings.white_balance();
     let (w, h) = (sensor.width, sensor.height);
@@ -1256,10 +1323,14 @@ mod tests {
     /// The same numbers as tests/raw-output.test.ts.
     #[test]
     fn crop_and_frame_match_the_preview() {
-        assert_eq!(crop_rect(6000, 4000, Some([1, 1]), 0.0), (1000, 0, 4000, 4000));
-        assert_eq!(crop_rect(6000, 4000, Some([1, 1]), 100.0), (2000, 0, 4000, 4000));
-        assert_eq!(crop_rect(4000, 6000, Some([4, 5]), -100.0), (0, 0, 4000, 5000));
-        assert_eq!(crop_rect(6000, 4000, None, 50.0), (0, 0, 6000, 4000));
+        let crop = |w, h, ratio, offset, size, across| crop_rect(w, h, &Output { ratio, offset, size, across, ..Default::default() });
+        assert_eq!(crop(6000, 4000, Some([1, 1]), 0.0, None, 0.0), (1000, 0, 4000, 4000));
+        assert_eq!(crop(6000, 4000, Some([1, 1]), 100.0, None, 0.0), (2000, 0, 4000, 4000));
+        assert_eq!(crop(4000, 6000, Some([4, 5]), -100.0, None, 0.0), (0, 0, 4000, 5000));
+        assert_eq!(crop(6000, 4000, None, 50.0, None, 0.0), (0, 0, 6000, 4000));
+        assert_eq!(crop(6000, 4000, Some([1, 1]), 50.0, Some(50.0), -100.0), (3000, 0, 2000, 2000));
+        assert_eq!(crop(6000, 4000, None, 100.0, Some(33.3), 0.0), (2001, 2668, 1998, 1332));
+        assert_eq!(crop(5776, 4336, Some([16, 9]), -20.0, Some(61.7), 35.0), (1493, 932, 3564, 2005));
         let frame = Frame { color: [10, 20, 30], text: [200, 200, 200], side: 4.0, bottom: 13.0 };
         assert_eq!(frame_borders(1638, 2048, &frame), (66, 213));
         let mut picture = Rgb::new(100, 50);
@@ -1285,6 +1356,30 @@ mod tests {
         assert_eq!(Lens::read(b"II\x55\x00\x08\x00\x00\x00\x00\x00"), None);
     }
 
+    /// The same numbers as tests/raw-develop.test.ts.
+    #[test]
+    fn a_finished_picture_becomes_light_and_keeps_its_details() {
+        for (code, light) in [(0.0, 0.0), (0.2, 0.033105), (0.5, 0.215498), (0.9, 1.768899), (1.0, RENDERED_WHITE)] {
+            assert!((rendered_light(code) - light).abs() < 1e-4, "{code}: {}", rendered_light(code));
+        }
+        assert!((vlog(RENDERED_WHITE) - 0.75).abs() < 1e-5);
+        let root = std::env::temp_dir().join(format!("photo-courier-rendered-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut picture = Rgb::new(121, 80);
+        picture.pixels.chunks_exact_mut(3).for_each(|p| p.copy_from_slice(&[200, 120, 40]));
+        for (name, bytes) in [("a.JPG", image::encode_jpeg(&picture, 95, None, None, None).unwrap()), ("a.webp", image::encode_webp(&picture, 100, None, None, None).unwrap())] {
+            let path = root.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let p = preview(&path, 2048, true, 50.0, None).unwrap();
+            // A small picture is not made smaller, and an odd side stays.
+            assert_eq!((p.width, p.height, p.full_width, p.rendered, p.lens, p.denoise), (121, 80, 121, true, false, false));
+            let light = p.data[(40 * 121 + 60) * 3] as f32 / 65535.0 * p.range;
+            assert!((light - rendered_light(200.0 / 255.0)).abs() < 0.03, "{name}: {light}");
+            assert!(thumbnail(std::fs::read(&path).unwrap(), 40).unwrap().starts_with(&[0xff, 0xd8]));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// A small DNG through the whole path: read, decode, turn upright.
     #[test]
     fn develops_a_small_dng() {
@@ -1295,7 +1390,7 @@ mod tests {
         // No BaselineExposure means 0, which is 0.15 EV above the usual LUMIX value.
         assert!((sensor.gain / BASE_GAIN - 0.15f32.exp2()).abs() < 1e-5);
         // Every sample is a quarter of the way to white and the balance is neutral.
-        let px = sensor.raw.pixels_u16();
+        let px = &sensor.px;
         assert!(sensor.pixel(px, 5, 5).iter().all(|v| (v - 0.25).abs() < 1e-3));
         let jpeg = thumbnail(data, 160).unwrap();
         let picture = image::decode(&jpeg, None).unwrap().image;

@@ -3,6 +3,8 @@ import type { Translate } from './i18n'
 import { rawThumbnail, type CourierPhoto } from './platform.ts'
 import type { Edit } from './rawOutput.ts'
 
+const isRawFile = (name: string) => /\.(rw2|dng)$/i.test(name)
+
 function Thumb({ photo }: { photo: CourierPhoto }) {
   const box = useRef<HTMLSpanElement>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -18,7 +20,7 @@ function Thumb({ photo }: { photo: CourierPhoto }) {
     observer.observe(element)
     return () => { live = false; observer.disconnect(); if (made) URL.revokeObjectURL(made) }
   }, [photo])
-  return <span ref={box} className="raw-thumb">{url ? <img src={url} alt="" draggable={false}/> : <i>RAW</i>}</span>
+  return <span ref={box} className="raw-thumb">{url ? <img src={url} alt="" draggable={false}/> : <i>{isRawFile(photo.name) ? 'RAW' : photo.name.split('.').pop()!.toUpperCase()}</i>}</span>
 }
 
 export function RawFilmstrip({ t, photos, edits, active, selected, onSelect }: {

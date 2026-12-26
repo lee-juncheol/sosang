@@ -53,10 +53,10 @@ pub async fn courier_pick_folder(app: AppHandle) -> Result<Option<String>, Comma
     .await
 }
 
-/// RAW files (RW2, DNG) in `folder`, and its subfolders when `recursive`.
+/// Photos the RAW view can open in `folder`, and its subfolders when `recursive`.
 #[tauri::command]
 pub async fn raw_list(folder: String, recursive: bool) -> Result<Vec<PhotoEntry>, CommandError> {
-    blocking(move || Ok(scan::list(folder.as_ref(), Kind::Raw, recursive, None)?)).await
+    blocking(move || Ok(scan::list_developable(folder.as_ref(), recursive)?)).await
 }
 
 /// Settings files next to the RAW photos in `folder` and below it.
@@ -78,7 +78,7 @@ pub async fn raw_save_edits(items: Vec<sidecar::Item>) -> Result<Vec<sidecar::Ke
 }
 
 fn read_raw(path: &str) -> Result<Vec<u8>, CommandError> {
-    if !scan::is_raw(PathBuf::from(path).as_path()) {
+    if !scan::is_developable(PathBuf::from(path).as_path()) {
         return Err(Error::Unsupported.into());
     }
     std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
@@ -164,16 +164,16 @@ pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
 }
 
 /// Scene-linear preview. Body: 4-byte little-endian length of a JSON header ({width, height,
-/// fullWidth, fullHeight, info, lens, denoise, range, smallWidth, smallHeight}), the header, then 16-bit little-endian
+/// fullWidth, fullHeight, info, lens, denoise, rendered, range, smallWidth, smallHeight}), the header, then 16-bit little-endian
 /// RGB of the preview and of the small copy (see `raw::Linear::small`).
 #[tauri::command]
 pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
     blocking(move || {
-        if !scan::is_raw(path.as_ref()) {
+        if !scan::is_developable(path.as_ref()) {
             return Err(Error::Unsupported.into());
         }
         let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
-        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "range": p.range, "smallWidth": p.small_width, "smallHeight": p.small_height });
+        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "rendered": p.rendered, "range": p.range, "smallWidth": p.small_width, "smallHeight": p.small_height });
         let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
         let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);
         body.extend_from_slice(&(header.len() as u32).to_le_bytes());
@@ -184,13 +184,13 @@ pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<b
     .await
 }
 
-/// Develop one RAW file at full size with `develop` and `cube` (V-Log in, red fastest) and save
-/// it as JPG, or as WebP when `output.webp` is set; returns the saved path. The RAW file is only read.
+/// Develop one photo at full size with `develop` and `cube` (V-Log in, red fastest) and save
+/// it as JPG, or as WebP when `output.webp` is set; returns the saved path. The photo itself is only read.
 #[tauri::command]
 pub async fn raw_export(app: AppHandle, source: String, destination: String, develop: raw::Develop, cube: Vec<f32>, output: Option<raw::Output>, caption: Option<Vec<u8>>) -> Result<String, CommandError> {
     blocking(move || {
         let source = PathBuf::from(source);
-        if !scan::is_raw(&source) {
+        if !scan::is_developable(&source) {
             return Err(Error::Unsupported.into());
         }
         let output = output.unwrap_or_default();
@@ -257,7 +257,7 @@ pub async fn courier_preview(path: String, edge: u32) -> Result<Response, Comman
 #[tauri::command]
 pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>) -> Result<String, CommandError> {
     blocking(move || {
-        if !scan::is_sendable(source.as_ref()) {
+        if !scan::is_sendable(source.as_ref()) && !scan::is_webp(source.as_ref()) {
             return Err(Error::Unsupported.into());
         }
         let job = Job {

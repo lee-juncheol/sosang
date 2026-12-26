@@ -128,6 +128,20 @@ mod tests {
     }
 
     #[test]
+    fn an_unchanged_webp_is_copied_and_a_broken_one_is_not() {
+        let dir = temp_dir("webp-copy");
+        let whole = image::encode_webp(&Rgb::new(40, 30), 80, None, None, None).unwrap();
+        let send = |name: &str, bytes: &[u8]| {
+            fs::write(dir.join(name), bytes).unwrap();
+            export(&Job { source: dir.join(name), destination: dir.clone(), level: 0.0, adjust: Adjust::default(), format: Format::Original, heif_to_jpeg: false })
+        };
+        let saved = send("a.webp", &whole).unwrap();
+        assert_eq!((saved.clone(), fs::read(saved).unwrap()), (dir.join("a_1.webp"), whole.clone()));
+        assert!(send("b.webp", &whole[..whole.len() / 2]).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn names_never_overwrite() {
         let dir = temp_dir("names");
         assert_eq!(write_new(&dir, "P1", "JPG", b"a").unwrap(), dir.join("P1.JPG"));

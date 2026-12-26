@@ -1,6 +1,6 @@
 // Where RAW settings are kept: in the app and in a small file next to each photo
 // (`crates/photo-courier/src/sidecar.rs`), and the user's own presets.
-import { complete, lean, NEW_EDIT, paste, RATIOS, type Edit, type History, type PasteParts } from './rawOutput.ts'
+import { complete, lean, LEAST_CROP, NEW_EDIT, paste, RATIOS, type Edit, type History, type PasteParts } from './rawOutput.ts'
 import { DEVELOP_SLIDERS } from './rawDevelop.ts'
 import type { RawFoundEdit } from './platform.ts'
 
@@ -26,7 +26,7 @@ export function safeEdit(value: unknown): Edit {
   return {
     look: text(from.look), paper: text(from.paper), strength: number(from.strength, 0, 100, 100),
     develop: Object.fromEntries(Object.keys(NEW_EDIT.develop).map(key => { const { min, max } = limits.get(key) ?? { min: 0, max: 100 }; return [key, number(develop[key], min, max, 0)] })) as Edit['develop'],
-    level: number(from.level, -45, 45, 0), ratio: RATIOS.find(r => r === from.ratio) ?? '', offset: number(from.offset, -100, 100, 0),
+    level: number(from.level, -45, 45, 0), ratio: RATIOS.find(r => r === from.ratio) ?? '', offset: number(from.offset, -100, 100, 0), size: number(from.size, LEAST_CROP, 100, 100), across: number(from.across, -100, 100, 0),
     rating: Math.round(number(from.rating, 0, 5, 0)), flag: from.flag === 1 || from.flag === -1 ? from.flag : 0, lens: from.lens !== false,
     effects: Object.fromEntries(Object.entries(NEW_EDIT.effects).map(([key, plain]) => [key, number(effects[key], 0, 100, plain)])) as Edit['effects'],
     curve: Object.fromEntries(Object.entries(NEW_EDIT.curve).map(([key, plain]) => [key, points(curve[key], plain as [number, number][])])) as Edit['curve'],

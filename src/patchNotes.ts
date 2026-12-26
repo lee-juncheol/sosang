@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-26-1.3.0', date: '2026-12-26', app: '1.3.0', items: {
+    ko: ['[RAW 현상]에서 JPG, WebP, HEIF 사진도 열 수 있어요. 손대지 않은 사진은 원본 파일 그대로 내보내요.',
+      '[RAW 현상]의 자르기에서 비율을 유지한 채 크기를 바꿀 수 있어요. 모서리나 변을 끌면 돼요.',
+      '자를 때는 삼등분 선이, 수평을 맞출 때는 촘촘한 격자가 나와요.',
+      '[전체 화면] 버튼으로 사진을 크게 볼 수 있어요.'],
+    en: ['The [RAW] tab opens JPG, WebP and HEIF photos too. Photos you leave as they are export as the original file.',
+      'Resize the crop in the [RAW] tab with its ratio kept: drag a corner or a side.',
+      'Rule-of-thirds lines show while you crop, and a fine grid while you straighten.',
+      'The [Full screen] button shows the photo as large as it goes.'] } },
   { id: '2026-12-25-1.2.1', date: '2026-12-25', app: '1.2.1', items: {
     ko: ['LUMIX S9를 USB로 연결하면 앱에서 LUT를 지우고 순서를 바꿀 수 있어요.',
       'LUMIX S9의 빈 칸에 LUT를 넣을 때 카메라가 저장하는 방식과 똑같이 저장해요.',

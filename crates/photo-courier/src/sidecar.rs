@@ -115,7 +115,7 @@ pub fn identify(paths: &[String], known: &[String]) -> Vec<(String, String)> {
     let sizes: std::collections::HashSet<&str> = known.iter().filter_map(|id| id.split('-').next()).collect();
     paths
         .iter()
-        .filter(|path| scan::is_raw(Path::new(path)))
+        .filter(|path| scan::is_developable(Path::new(path)))
         .filter_map(|path| {
             let size = fs::metadata(path).ok()?.len().to_string();
             let may = sizes.contains(size.as_str()) || scan::is_dng(Path::new(path)) && sizes.iter().any(|s| s.starts_with(DNG));
@@ -186,7 +186,7 @@ fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn save(item: &Item) -> Kept {
     let photo = Path::new(&item.path);
     let kept = |id: Option<String>, state| Kept { path: item.path.clone(), id, state };
-    if !scan::is_raw(photo) || !photo.is_file() {
+    if !scan::is_developable(photo) || !photo.is_file() {
         return kept(item.id.clone(), State::Failed);
     }
     let Some(id) = item.id.clone().or_else(|| identity(photo).ok()) else { return kept(None, State::Failed) };

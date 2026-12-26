@@ -3,7 +3,7 @@
 import { fetchVerifiedAsset } from './assets'
 import type { Cube } from './lut'
 import type { Asset } from './types'
-import { composeCube, invertAdapter, parseCube, type LookKind } from './rawDevelop.ts'
+import { composeCube, invertAdapter, parseCube, renderedBase, type Base, type LookKind } from './rawDevelop.ts'
 import { gradeFunction, type Grade } from './rawCurve.ts'
 
 export type RawLook = { asset: Asset; kind: LookKind }
@@ -20,17 +20,21 @@ function cached<T>(map: Map<string, Promise<T>>, key: string, make: () => Promis
 }
 
 const cubes = new Map<string, Promise<Cube>>()
-const standards = new Map<string, Promise<Cube>>()
+const standards = new Map<string, Promise<Base>>()
+let finished: Cube | undefined
 
 export const cubeOf = (asset: Asset) => cached(cubes, asset.sha256, async () => parseCube(new TextDecoder().decode(await fetchVerifiedAsset(asset))), 40)
-/** V-Log → the camera's Standard, from its adapter. */
-export const standardOf = (adapter: Asset) => cached(standards, adapter.sha256, async () => invertAdapter(await cubeOf(adapter)), 12)
+/** V-Log → the camera's Standard, from its adapter; for a finished picture → its own colours. */
+export const baseOf = (adapter: Asset, rendered: boolean) => cached(standards, `${adapter.sha256}${rendered ? ':rendered' : ''}`, async (): Promise<Base> => {
+  const toVlog = await cubeOf(adapter)
+  return rendered ? { toStandard: finished ??= renderedBase(), toVlog } : { toStandard: invertAdapter(toVlog), toVlog: null }
+}, 12)
 
 /** The finished cube of a look choice for one camera (no look: the plain picture). */
-export async function tableFor(choice: { look: string | null; paper: string | null; strength: number }, adapter: Asset, lookFile: LookFile, grade: Grade | null = null): Promise<Float32Array> {
-  const toStandard = await standardOf(adapter)
+export async function tableFor(choice: { look: string | null; paper: string | null; strength: number }, adapter: Asset, rendered: boolean, lookFile: LookFile, grade: Grade | null = null): Promise<Float32Array> {
+  const base = await baseOf(adapter, rendered)
   const graded = grade && gradeFunction(grade)
-  if (!choice.look) return composeCube(toStandard, null, 0, graded)
+  if (!choice.look) return composeCube(base, null, 0, graded)
   const file = await lookFile(choice.look, choice.paper)
-  return composeCube(toStandard, { cube: await cubeOf(file.asset), kind: file.kind }, choice.strength, graded)
+  return composeCube(base, { cube: await cubeOf(file.asset), kind: file.kind }, choice.strength, graded)
 }

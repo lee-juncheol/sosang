@@ -22,7 +22,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
   adapter: Asset; lookFile: LookFile; grade: Grade; detail: Detail | null; halo: { data: Float32Array; width: number; height: number } | null
   label: (look: CompareLook) => string; onPick: (lookId: string | null) => void
 }) {
-  const { look: current, strength, develop, effects, level, ratio, offset } = edit
+  const { look: current, strength, develop, effects, level, ratio, offset, size, across } = edit
   const pages = Math.max(1, Math.ceil(looks.length / PER_PAGE))
   const [page, setPage] = useState(() => Math.max(0, Math.floor(looks.findIndex(l => l.stock.id === current) / PER_PAGE)))
   const at = Math.min(page, pages - 1)
@@ -39,7 +39,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
     if (!drawer.current) { const canvas = document.createElement('canvas'); drawer.current = { canvas, renderer: RawRenderer.create(canvas) } }
     const { canvas, renderer } = drawer.current
     if (!renderer || !(table ?? plain)) throw new Error('webgl')
-    const crop = cropRect(small.width, small.height, ratio, offset)
+    const crop = cropRect(small.width, small.height, edit)
     renderer.setImage(small.data, small.width, small.height, preview.range)
     renderer.setCube((table ?? plain)!)
     renderer.setDetail(detail)
@@ -50,12 +50,12 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
 
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => () => { drawer.current?.renderer?.dispose(); drawer.current = null }, [])
-  useEffect(() => { try { if (original.current && plain) draw(original.current, null) } catch { /* The tiles report it. */ } }, [small, plain, level, ratio, offset])
+  useEffect(() => { try { if (original.current && plain) draw(original.current, null) } catch { /* The tiles report it. */ } }, [small, plain, level, ratio, offset, size, across])
   useEffect(() => setDone({}), [ids])
   useEffect(() => {
     let live = true
     for (const { stock } of shown) {
-      (before ? Promise.resolve(null) : tableFor({ look: stock.id, paper: null, strength }, adapter, lookFile, grade)).then(table => {
+      (before ? Promise.resolve(null) : tableFor({ look: stock.id, paper: null, strength }, adapter, preview.rendered, lookFile, grade)).then(table => {
         const tile = tiles.current.get(stock.id)
         if (!live || !tile) return
         draw(tile, table)
@@ -63,7 +63,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
       }).catch(() => { if (live) setDone(d => ({ ...d, [stock.id]: 'failed' })) })
     }
     return () => { live = false }
-  }, [ids, small, strength, develop, adapter.sha256, grade, detail, halo, effects, level, ratio, offset, before, plain])
+  }, [ids, small, strength, develop, adapter.sha256, grade, detail, halo, effects, level, ratio, offset, size, across, before, plain])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

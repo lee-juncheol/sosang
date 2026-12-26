@@ -5,11 +5,13 @@ import { EFFECT_GROUPS, NO_EFFECTS, type Effects } from './rawEffects.ts'
 import { isStraight, NO_CURVE, type Curve } from './rawCurve.ts'
 import { NO_COLOR, type Color } from './rawColor.ts'
 
-export type Edit = { look: string | null; paper: string | null; strength: number; develop: Develop; level: number; ratio: Ratio; offset: number; rating: number; flag: -1 | 0 | 1; lens: boolean; effects: Effects; curve: Curve; color: Color }
+export type Edit = { look: string | null; paper: string | null; strength: number; develop: Develop; level: number; ratio: Ratio; offset: number
+  /** Percent of the largest crop with this ratio, and where a smaller one sits along the side the ratio leaves whole. */
+  size: number; across: number; rating: number; flag: -1 | 0 | 1; lens: boolean; effects: Effects; curve: Curve; color: Color }
 export type Ratio = '' | '1:1' | '4:5' | '9:16' | '16:9'
 export const RATIOS: readonly Ratio[] = ['', '1:1', '4:5', '9:16', '16:9']
 export const LONG_EDGES = [0, 4096, 2048, 1080] as const
-export const NEW_EDIT: Edit = { look: null, paper: null, strength: 100, develop: NEUTRAL_DEVELOP, level: 0, ratio: '', offset: 0, rating: 0, flag: 0, lens: true, effects: NO_EFFECTS, curve: NO_CURVE, color: NO_COLOR }
+export const NEW_EDIT: Edit = { look: null, paper: null, strength: 100, develop: NEUTRAL_DEVELOP, level: 0, ratio: '', offset: 0, size: 100, across: 0, rating: 0, flag: 0, lens: true, effects: NO_EFFECTS, curve: NO_CURVE, color: NO_COLOR }
 
 /** Stored settings from an earlier version lack the newer values. */
 export const complete = (edit: Partial<Edit> | undefined): Edit => ({ ...NEW_EDIT, ...edit, develop: { ...NEUTRAL_DEVELOP, ...edit?.develop }, effects: { ...NO_EFFECTS, ...edit?.effects }, curve: { ...NO_CURVE, ...edit?.curve }, color: { ...NO_COLOR, ...edit?.color } })
@@ -26,6 +28,15 @@ export function lean(edits: Record<string, Partial<Edit>>): Record<string, Parti
     if (kept.length) out[path] = Object.fromEntries(kept)
   }
   return out
+}
+
+/** A finished picture (JPG, WebP, HEIF) with nothing set needs no new picture: the file itself is
+ *  the result. Only a chosen WebP turns the others into one. Lens correction is for RAW files only. */
+export function keepsFile(path: string, edit: Edit, format: 'jpg' | 'webp'): boolean {
+  if (!(format === 'webp' ? /\.webp$/i : /\.(jpe?g|webp|hif|heic|heif)$/i).test(path) || edit.look || edit.level || isCropped(edit)) return false
+  const same = (value: unknown, plain: unknown): boolean => isTree(value) && isTree(plain)
+    ? Object.keys({ ...plain, ...value }).every(key => same(value[key], plain[key])) : JSON.stringify(value) === JSON.stringify(plain)
+  return (['develop', 'effects', 'curve', 'color'] as const).every(key => same(edit[key], NEW_EDIT[key]))
 }
 
 /** The adjustments the simple mode shows; the full mode has the rest. */
@@ -53,7 +64,7 @@ export function paste(target: Edit, source: Edit, parts: PasteParts): Edit {
     ...(parts.look ? { look: source.look, paper: source.paper } : {}),
     ...(parts.strength ? { strength: source.strength } : {}),
     ...(parts.develop ? { develop: { ...source.develop }, lens: source.lens, curve: source.curve, color: source.color } : {}),
-    ...(parts.ratio ? { ratio: source.ratio, offset: source.offset } : {}),
+    ...(parts.ratio ? { ratio: source.ratio, offset: source.offset, size: source.size, across: source.across } : {}),
     ...(parts.level ? { level: source.level } : {}),
     ...(parts.effects ? { effects: { ...source.effects } } : {}),
   }
@@ -86,31 +97,69 @@ export function typedNumber(text: string, min: number, max: number, step: number
 
 export const ratioPair = (ratio: string): [number, number] | null => ratio ? ratio.split(':').map(Number) as [number, number] : null
 
+export type Rect = { x: number; y: number; width: number; height: number }
+export type Crop = { ratio: string; offset: number; size?: number; across?: number }
+/** The smallest crop, in percent of the largest one. */
+export const LEAST_CROP = 10
+export const isCropped = (crop: Crop) => !!crop.ratio || (crop.size ?? 100) < 100
+const within = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+/** The ratio cuts the left and right; otherwise the top and bottom. */
+const cutsSides = (width: number, height: number, ratio: string) => { const pair = ratioPair(ratio); return !!pair && width * pair[1] > height * pair[0] }
+
 /** The kept rectangle of a `width`×`height` picture. `offset` −100…100 slides it along the side
- *  that is cut. */
-export function cropRect(width: number, height: number, ratio: string, offset: number) {
-  const pair = ratioPair(ratio)
-  let w = width, h = height
-  if (pair) {
-    if (width * pair[1] > height * pair[0]) w = Math.max(1, Math.round(height * pair[0] / pair[1]))
-    else h = Math.max(1, Math.round(width * pair[1] / pair[0]))
-  }
-  const at = (Math.min(100, Math.max(-100, offset)) + 100) / 200
-  return { x: Math.round((width - w) * at), y: Math.round((height - h) * at), width: w, height: h }
+ *  that the ratio cuts, `across` along the other one, where only a smaller crop has room. */
+export function cropRect(width: number, height: number, { ratio, offset, size = 100, across = 0 }: Crop): Rect {
+  const [a, b] = ratioPair(ratio) ?? [width, height], sides = cutsSides(width, height, ratio), part = within(size, 1, 100) / 100
+  let w: number, h: number
+  // The side the ratio leaves whole sets the size; the other follows from it.
+  if (sides) { h = Math.max(1, Math.round(height * part)); w = Math.min(width, Math.max(1, Math.round(h * a / b))) }
+  else { w = Math.max(1, Math.round(width * part)); h = Math.min(height, Math.max(1, Math.round(w * b / a))) }
+  const at = (value: number, spare: number) => Math.round(spare * (within(value, -100, 100) + 100) / 200)
+  return { x: at(sides ? offset : across, width - w), y: at(sides ? across : offset, height - h), width: w, height: h }
 }
 
-/** The crop position after dragging the picture by `dx`, `dy` of its own pixels from `offset`:
- *  the picture follows the pointer, so the kept part moves the other way. */
-export function dragOffset(width: number, height: number, ratio: Ratio, offset: number, dx: number, dy: number): number {
-  const crop = cropRect(width, height, ratio, 0)
-  const spareX = width - crop.width, spareY = height - crop.height
-  const moved = spareX ? dx / spareX : spareY ? dy / spareY : 0
-  return Math.min(100, Math.max(-100, Math.round(offset - moved * 200))) || 0
+/** The settings whose crop is `rect`, which has the ratio already. */
+export function cropFrom(width: number, height: number, ratio: string, rect: Rect): Required<Crop> {
+  const sides = cutsSides(width, height, ratio)
+  const at = (from: number, spare: number) => spare > 0.5 ? within(from / spare * 200 - 100, -100, 100) || 0 : 0
+  const x = at(rect.x, width - rect.width), y = at(rect.y, height - rect.height)
+  return { ratio, size: within(sides ? rect.height / height * 100 : rect.width / width * 100, 1, 100), offset: sides ? x : y, across: sides ? y : x }
 }
+
+/** The crop moved by `dx`, `dy` of the picture's own pixels. */
+export function moveCrop(width: number, height: number, crop: Crop, dx: number, dy: number): Pick<Edit, 'offset' | 'across'> {
+  const from = cropRect(width, height, crop)
+  const { offset, across } = cropFrom(width, height, crop.ratio, { ...from, x: from.x + dx, y: from.y + dy })
+  const fine = (value: number) => Math.round(value * 10) / 10 || 0
+  return { offset: fine(offset), across: fine(across) }
+}
+
+/** The crop after one of its handles was pulled to `dx`, `dy` from where it was. `hx`, `hy` −1, 0
+ *  or 1 say which edges the handle is on. The ratio stays, and so does the opposite corner, or for
+ *  the handle of one edge the opposite edge and the middle of the others. */
+export function pullCrop(width: number, height: number, crop: Crop, hx: number, hy: number, dx: number, dy: number): Pick<Edit, 'offset' | 'across' | 'size'> {
+  const from = cropRect(width, height, crop), [a, b] = ratioPair(crop.ratio) ?? [width, height], shape = a / b
+  // In widths, along the direction the handle can go.
+  const across = hx * dx, down = hy * dy * shape
+  const wanted = from.width + (hx && hy ? (Math.abs(across) > Math.abs(down) ? across : down) : across + down)
+  const anchor = { x: hx < 0 ? from.x + from.width : hx > 0 ? from.x : from.x + from.width / 2, y: hy < 0 ? from.y + from.height : hy > 0 ? from.y : from.y + from.height / 2 }
+  const roomX = hx < 0 ? anchor.x : hx > 0 ? width - anchor.x : 2 * Math.min(anchor.x, width - anchor.x)
+  const roomY = hy < 0 ? anchor.y : hy > 0 ? height - anchor.y : 2 * Math.min(anchor.y, height - anchor.y)
+  const largest = cropRect(width, height, { ratio: crop.ratio, offset: 0 }).width
+  const w = Math.min(roomX, roomY * shape, Math.max(largest * LEAST_CROP / 100, wanted)), h = w / shape
+  const next = cropFrom(width, height, crop.ratio, { width: w, height: h, x: hx < 0 ? anchor.x - w : hx > 0 ? anchor.x : anchor.x - w / 2, y: hy < 0 ? anchor.y - h : hy > 0 ? anchor.y : anchor.y - h / 2 })
+  const fine = (value: number) => Math.round(value * 10) / 10 || 0
+  // Nearly whole is whole.
+  return { size: next.size > 99.7 ? 100 : Math.max(LEAST_CROP, fine(next.size)), offset: fine(next.offset), across: fine(next.across) }
+}
+
+/** The crop after dragging the picture by `dx`, `dy` of its own pixels: the picture follows the
+ *  pointer, so the kept part moves the other way. */
+export const dragPicture = (width: number, height: number, crop: Crop, dx: number, dy: number) => moveCrop(width, height, crop, -dx, -dy)
 
 /** Size of the picture inside the frame after cropping and shrinking to `longEdge` (0 = full). */
-export function outputSize(width: number, height: number, ratio: string, longEdge: number) {
-  const crop = cropRect(width, height, ratio, 0)
+export function outputSize(width: number, height: number, ratio: string, longEdge: number, size = 100) {
+  const crop = cropRect(width, height, { ratio, offset: 0, size })
   const scale = longEdge ? Math.min(1, longEdge / Math.max(crop.width, crop.height)) : 1
   return { width: Math.max(1, Math.round(crop.width * scale)), height: Math.max(1, Math.round(crop.height * scale)) }
 }
@@ -123,9 +172,9 @@ export type Use = '' | keyof typeof USES
 export const ownRatio = (edit: { ratio: Ratio }, use: Use) => !!use && !!edit.ratio && edit.ratio !== USES[use].ratio
 
 /** The long side of the picture that, with its frame around it, is `longEdge` long. */
-function edgeInside(width: number, height: number, ratio: string, longEdge: number, frame: { side: number; bottom: number }): number {
+function edgeInside(width: number, height: number, ratio: string, size: number, longEdge: number, frame: { side: number; bottom: number }): number {
   const total = (edge: number) => {
-    const inner = outputSize(width, height, ratio, edge), short = Math.min(inner.width, inner.height)
+    const inner = outputSize(width, height, ratio, edge, size), short = Math.min(inner.width, inner.height)
     const side = Math.round(short * frame.side / 100), bottom = Math.round(short * frame.bottom / 100)
     return Math.max(inner.width + side * 2, inner.height + side + bottom)
   }
@@ -137,13 +186,14 @@ function edgeInside(width: number, height: number, ratio: string, longEdge: numb
 /** Crop and size of one saved photo of `width`×`height`; the photo's settings stay as they are.
  *  With a `use` the picture and its frame together have that size. A photo with another ratio
  *  of its own keeps it, at the same width, unless `all` is set. */
-export function exportPlan(edit: { ratio: Ratio; offset: number }, use: Use, longEdge: number, all: boolean, frame: { side: number; bottom: number } | null, width: number, height: number): { ratio: string; offset: number; longEdge: number } {
-  if (!use) return { ratio: edit.ratio, offset: edit.offset, longEdge: frame && longEdge ? edgeInside(width, height, edit.ratio, longEdge, frame) : longEdge }
+export function exportPlan(edit: Crop & { ratio: Ratio }, use: Use, longEdge: number, all: boolean, frame: { side: number; bottom: number } | null, width: number, height: number): Required<Crop> & { longEdge: number } {
+  const { ratio: own, offset, size = 100, across = 0 } = edit
+  if (!use) return { ratio: own, offset, size, across, longEdge: frame && longEdge ? edgeInside(width, height, own, size, longEdge, frame) : longEdge }
   const goal = USES[use]
   if (ownRatio(edit, use) && !all) {
-    const crop = cropRect(width, height, edit.ratio, 0)
+    const crop = cropRect(width, height, edit)
     const inner = goal.width / (1 + 2 * (frame?.side ?? 0) / 100 * Math.min(crop.width, crop.height) / crop.width)
-    return { ratio: edit.ratio, offset: edit.offset, longEdge: Math.round(inner * Math.max(crop.width, crop.height) / crop.width) }
+    return { ratio: own, offset, size, across, longEdge: Math.round(inner * Math.max(crop.width, crop.height) / crop.width) }
   }
   let ratio: string = goal.ratio, edge: number = goal.height
   if (frame) {
@@ -159,8 +209,13 @@ export function exportPlan(edit: { ratio: Ratio; offset: number }, use: Use, lon
     }
     ratio = `${best.width}:${best.height}`; edge = Math.max(best.width, best.height)
   }
-  const sideways = (r: string) => { const [a, b] = ratioPair(r)!; return width * b > height * a }
-  return { ratio, offset: edit.ratio && sideways(edit.ratio) === sideways(ratio) ? edit.offset : 0, longEdge: edge }
+  if (size < 100) {
+    // Stay inside the part that was chosen by hand.
+    const kept = cropRect(width, height, edit), inner = cropRect(kept.width, kept.height, { ratio, offset: 0 })
+    return { ...cropFrom(width, height, ratio, { ...inner, x: kept.x + inner.x, y: kept.y + inner.y }), longEdge: edge }
+  }
+  const same = !!own && cutsSides(width, height, own) === cutsSides(width, height, ratio)
+  return { ratio, offset: same ? offset : 0, size, across, longEdge: edge }
 }
 
 /** Undo and redo of every photo's settings. Changes with the same `tag` in quick succession

@@ -183,9 +183,22 @@
 .raw-job span{color:var(--accent)}
 .raw-stage.empty{cursor:default}
 .raw-stage.movable{cursor:move}
-/* While the crop panel is open, the part that will be cut stays visible but dark. */
-.raw-crop.showing-cut{overflow:visible}
-.raw-crop.showing-cut::after{content:'';position:absolute;inset:0;pointer-events:none;box-shadow:0 0 0 9999px #000a;outline:1px solid #ffffff80}
+/* While the crop panel is open: the whole photo, dark outside the box. The corners and edges
+   are easy to grab, wider than the marks drawn on them. */
+.raw-stage.framing{cursor:default}
+.framing .raw-crop{overflow:visible}
+.raw-box{position:absolute;box-shadow:0 0 0 9999px #000a;outline:1px solid #ffffffb3;cursor:move}
+.raw-box svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.raw-box line{stroke:#ffffff80;stroke-width:1;filter:drop-shadow(0 0 1px #0008)}
+.raw-box.leveling line{stroke:#ffffff66}
+.raw-box i{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);display:grid;place-items:center}
+.raw-box i::before{content:'';width:10px;height:10px;border-radius:2px;background:#fff;box-shadow:0 0 3px #000a}
+.raw-box i[data-at="0-1"]::before,.raw-box i[data-at="01"]::before{width:22px;height:5px}
+.raw-box i[data-at="-10"]::before,.raw-box i[data-at="10"]::before{width:5px;height:22px}
+.raw-box i[data-at="-1-1"],.raw-box i[data-at="11"]{cursor:nwse-resize}
+.raw-box i[data-at="1-1"],.raw-box i[data-at="-11"]{cursor:nesw-resize}
+.raw-box i[data-at="0-1"],.raw-box i[data-at="01"]{cursor:ns-resize}
+.raw-box i[data-at="-10"],.raw-box i[data-at="10"]{cursor:ew-resize}
 .raw-start{z-index:1;display:flex;flex-direction:column;align-items:center;gap:16px;max-width:380px;padding:20px;text-align:center}
 .raw-start p{line-height:1.6;color:var(--muted)}
 .raw-start>div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
@@ -235,7 +248,9 @@
 .courier.raw.no-sides{grid-template-columns:minmax(0,1fr)}
 .no-sides>.courier-side,.no-sides>.courier-panel,.no-strip .raw-strip{display:none}
 .courier.raw.filled .courier-center{position:fixed;inset:0;z-index:2000;background:#0b0b0c}
-.filled .courier-center>:not(.raw-stage,.raw-compare){display:none}
+.filled .courier-center>:not(.raw-stage,.raw-compare,.raw-unfill){display:none}
+.raw-unfill{position:fixed;right:16px;top:16px;z-index:1;width:34px;height:34px;border-radius:50%;background:#000a;color:#fff;font-size:14px;opacity:.45}
+.raw-unfill:hover,.raw-unfill:focus-visible{opacity:1}
 .filled .raw-stage{border:0;border-radius:0;background:transparent}
 .raw-gauge[data-picked]{border-radius:5px;background:#ffffff0f;box-shadow:0 0 0 4px #ffffff0f}
 .raw-gauge[data-picked]>span{color:var(--accent)}

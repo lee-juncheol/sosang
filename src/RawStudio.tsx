@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Translate } from './i18n'
 import type { Catalog } from './types'
-import { CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
+import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
 import { cameraForSample, DEFAULT_CAMERA } from './lookSelection'
 import { folderName, formatExposure, inTextField, shortcutKey } from './courierUtils.ts'
-import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type DevelopKey } from './rawDevelop.ts'
-import { cubeOf, standardOf, tableFor, type LookFile } from './rawLooks.ts'
-import { carry, complete, cropRect, dragOffset, exportPlan, hiddenCount, lean, NEW_EDIT, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted } from './rawOutput.ts'
+import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type Base, type DevelopKey } from './rawDevelop.ts'
+import { baseOf, cubeOf, tableFor, type LookFile } from './rawLooks.ts'
+import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted } from './rawOutput.ts'
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
 import { captionLines, captionMask, frameBorders, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
@@ -42,6 +42,11 @@ const PRESETS_KEY = 'sosang-raw-my-presets'
 const OUTPUT_KEY = 'sosang-raw-output'
 const MODE_KEY = 'sosang-raw-mode'
 const FOLDER_KEY = 'sosang-raw-folder'
+/** The handles of the crop box: which edges each is on. */
+const HANDLES = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const
+/** Percent of the box. */
+const THIRDS = [100 / 3, 200 / 3]
+const LEVEL_LINES = Array.from({ length: 11 }, (_, i) => (i + 1) / 12 * 100)
 const isMac = typeof navigator === 'object' && /Mac/i.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
 
@@ -99,7 +104,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const [listed, setListed] = useState<CompareLook[] | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const [hoverTable, setHoverTable] = useState<{ id: string; table: Float32Array } | null>(null)
-  const [toStandard, setToStandard] = useState<{ camera: string; cube: Cube } | null>(null)
+  const [base, setBase] = useState<{ key: string; cubes: Base } | null>(null)
   const [look, setLook] = useState<{ key: string; cube: Cube; kind: 'vlog' | 'std' } | null>(null)
   const [before, setBefore] = useState(false)
   /** The original beside the result: two pictures next to or above each other, or one in halves. */
@@ -160,6 +165,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const preview = shown && shown.path === active ? shown.preview : null
   const info = preview?.info
   const camera = cameraOf(info)
+  const rendered = !!preview?.rendered
   const strip = useMemo(() => photos.filter(p => !atLeast || (atLeast < 0 ? edits[p.path]?.flag === 1 : (edits[p.path]?.rating ?? 0) >= atLeast)), [photos, atLeast, edits])
   const order = useMemo(() => strip.map(p => p.path), [strip])
   const targets = useMemo(() => { const chosen = order.filter(p => selected.has(p)); return chosen.length ? chosen : active ? [active] : [] }, [order, selected, active])
@@ -227,7 +233,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     else write([active], e => ({ ...e, ...next }), tag)
   }
   const change = (next: Partial<Edit>, tag = '') => apply(next, tag && `${active}:${tag}`)
-  const fail = (e: unknown, name: string) => setError(e instanceof CourierError && e.code === 'courier_unsupported' ? note('이 RAW 파일은 아직 열 수 없습니다: {0}', [name]) : e instanceof CourierError ? note('처리 중 오류가 났습니다: {0}', [name]) : note(e instanceof Error ? e.message : String(e)))
+  const fail = (e: unknown, name: string) => setError(e instanceof CourierError && e.code === 'courier_unsupported' ? note('이 사진은 아직 열 수 없습니다: {0}', [name]) : e instanceof CourierError ? note('처리 중 오류가 났습니다: {0}', [name]) : note(e instanceof Error ? e.message : String(e)))
 
   async function openRecent() {
     try { await openFolder(recent) } catch { setSource(null); setStatus(null); setError(note('최근 폴더를 열 수 없어요. [가져오기]로 다시 골라 주세요')) }
@@ -294,12 +300,13 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   useEffect(() => setZoom(false), [active])
 
   const adapter = catalog?.cameraAdapters?.models.find(m => m.id === camera)?.asset
+  const baseKey = `${camera}${rendered ? ':rendered' : ''}`
   useEffect(() => {
-    if (!adapter) return
+    if (!adapter || !preview) return
     let live = true
-    standardOf(adapter).then(cube => { if (live) setToStandard({ camera, cube }) }, e => { if (live) fail(e, camera) })
+    baseOf(adapter, rendered).then(cubes => { if (live) setBase({ key: baseKey, cubes }) }, e => { if (live) fail(e, camera) })
     return () => { live = false }
-  }, [adapter?.sha256])
+  }, [adapter?.sha256, baseKey, !!preview])
 
   const lookKey = edit.look ? `${edit.look}|${edit.paper || ''}` : ''
   useEffect(() => {
@@ -319,15 +326,15 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!hover || !adapter || !preview) return
     let live = true
     const timer = window.setTimeout(() => {
-      const trial = tried ? tableFor(tried, adapter, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: edit.strength }, adapter, lookFile, grade)
+      const trial = tried ? tableFor(tried, adapter, rendered, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: edit.strength }, adapter, rendered, lookFile, grade)
       trial.then(table => { if (live) setHoverTable({ id: hover, table }) }, () => {})
     }, 120)
     return () => { live = false; window.clearTimeout(timer) }
-  }, [hover, tried, adapter?.sha256, !!preview, edit.strength, grade])
+  }, [hover, tried, adapter?.sha256, rendered, !!preview, edit.strength, grade])
 
   const activeLook = edit.look && look?.key === lookKey ? look : null
-  const table = useMemo(() => toStandard?.camera === camera ? composeCube(toStandard.cube, activeLook, edit.strength, gradeFunction(grade)) : null, [toStandard, camera, activeLook, edit.strength, grade])
-  const plain = useMemo(() => toStandard?.camera === camera ? composeCube(toStandard.cube, null, 0) : null, [toStandard, camera])
+  const table = useMemo(() => base?.key === baseKey ? composeCube(base.cubes, activeLook, edit.strength, gradeFunction(grade)) : null, [base, baseKey, activeLook, edit.strength, grade])
+  const plain = useMemo(() => base?.key === baseKey ? composeCube(base.cubes, null, 0) : null, [base, baseKey])
   const drawn = hover && hoverTable?.id === hover ? hoverTable.table : table
   const trying = hoverTable?.id === hover ? tried : null
   const triedHalo = useMemo(() => trying && preview && haloMap(preview.small, trying.develop, trying.effects, detail), [trying, preview, detail])
@@ -352,11 +359,11 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     }
     r.setCube(cube)
     r.setHalo(trying ? triedHalo : halo)
-    const kept = cropRect(preview.width, preview.height, edit.ratio, edit.offset)
+    const kept = cropRect(preview.width, preview.height, edit)
     r.draw(before ? NEUTRAL_DEVELOP : (trying ?? edit).develop, before ? null : (trying ?? edit).effects, kept, edit.level)
     if (histogram.current) drawHistogram(element, histogram.current)
     // The export preview draws its own crop on this canvas, so closing it draws again.
-  }, [preview, drawn, plain, before, pair, edit.develop, compare, effects, halo, trying, triedHalo, detail, edit.ratio, edit.offset, edit.level, dialog === 'export'])
+  }, [preview, drawn, plain, before, pair, edit.develop, compare, effects, halo, trying, triedHalo, detail, edit.ratio, edit.offset, edit.size, edit.across, edit.level, dialog === 'export'])
 
   const watched = useRef<ResizeObserver | null>(null)
   const mountStage = useCallback((element: HTMLDivElement | null) => {
@@ -365,19 +372,44 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     watched.current = new ResizeObserver(([entry]) => setStageSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
     watched.current.observe(element)
   }, [])
+  const framing = cropping && !pair && !zoom
   // The canvas holds the whole picture; the crop box shows the kept part of it, turned and
   // enlarged like the saved file, with the frame around it.
   const view = useMemo(() => {
     if (!preview) return null
     const { width, height } = preview
-    const crop = cropRect(width, height, edit.ratio, edit.offset)
+    const kept = cropRect(width, height, edit)
+    // While cropping, the whole picture is in view and the box moves over it.
+    const crop = framing ? { x: 0, y: 0, width, height } : kept
     const room = { width: pair === 'side' ? (stageSize.width - 32) / 2 : stageSize.width - 24, height: pair === 'stack' ? (stageSize.height - 32) / 2 : stageSize.height - 24 }
     const fit = Math.min(Math.max(1, room.width) / crop.width, Math.max(1, room.height) / crop.height)
     const scale = zoom ? Math.max(1 / (window.devicePixelRatio || 1), fit * 2) : fit
-    return { scale, crop, width, height }
-  }, [preview, edit.ratio, edit.offset, stageSize, zoom, pair])
-  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number; offset: number; tag: string; moved: boolean } | null>(null)
-  /** Zoomed in, a drag moves the view; with a crop ratio chosen it moves the kept part. */
+    return { scale, crop, kept, width, height }
+  }, [preview, edit.ratio, edit.offset, edit.size, edit.across, stageSize, zoom, pair, framing])
+  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number; crop: Edit; tag: string; moved: boolean; handle: readonly [number, number] | null } | null>(null)
+  function grab(e: React.PointerEvent<HTMLElement>, handle: readonly [number, number] | null) {
+    if (!preview || e.button || isMac && e.ctrlKey) return
+    drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y, fromX: e.clientX, fromY: e.clientY, crop: edit, tag: `drag:${performance.now()}`, moved: false, handle }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  /** While the photo is being straightened, a finer grid lies over it. */
+  const [leveling, setLeveling] = useState(false)
+  const levelTimer = useRef(0), levelHeld = useRef(false)
+  function showLevelGrid() {
+    setLeveling(true); window.clearTimeout(levelTimer.current)
+    if (!levelHeld.current) levelTimer.current = window.setTimeout(() => setLeveling(false), 900)
+  }
+  function holdLevel() {
+    levelHeld.current = true
+    const release = () => {
+      window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release)
+      levelHeld.current = false; window.clearTimeout(levelTimer.current); setLeveling(false)
+    }
+    window.addEventListener('pointerup', release); window.addEventListener('pointercancel', release)
+  }
+  useEffect(() => () => window.clearTimeout(levelTimer.current), [])
+  /** Zoomed in, a drag moves the view. While cropping it moves or resizes the box; otherwise a
+   *  cropped picture follows it. */
   function dragStage(e: React.PointerEvent) {
     const d = drag.current
     if (!d || !view || !active) return
@@ -385,9 +417,9 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true
     if (!d.moved) return
     if (zoom) { setPan({ x: e.clientX - d.x, y: e.clientY - d.y }); return }
-    if (!edit.ratio) return
-    const offset = dragOffset(view.width, view.height, edit.ratio, d.offset, dx / view.scale, dy / view.scale)
-    if (offset !== edit.offset) apply({ offset }, d.tag)
+    const x = dx / view.scale, y = dy / view.scale
+    const next = d.handle ? pullCrop(view.width, view.height, d.crop, d.handle[0], d.handle[1], x, y) : !isCropped(d.crop) ? null : (framing ? moveCrop : dragPicture)(view.width, view.height, d.crop, x, y)
+    if (next && Object.entries(next).some(([key, value]) => edit[key as 'offset'] !== value)) apply(next, d.tag)
   }
 
   const setAi = (denoise: number) => change({ develop: { ...edit.develop, denoise } }, 'denoise')
@@ -407,10 +439,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const plan = preview && planOf(edit, preview.fullWidth, preview.fullHeight)
   const savedSize = useMemo(() => {
     if (!preview || !plan) return null
-    const inner = outputSize(preview.fullWidth, preview.fullHeight, plan.ratio, plan.longEdge)
+    const inner = outputSize(preview.fullWidth, preview.fullHeight, plan.ratio, plan.longEdge, plan.size)
     const borders = saving.frame.on ? frameBorders(inner.width, inner.height, saving.frame) : { side: 0, bottom: 0 }
     return { width: inner.width + borders.side * 2, height: inner.height + borders.side + borders.bottom }
-  }, [preview, plan?.ratio, plan?.longEdge, saving.frame])
+  }, [preview, plan?.ratio, plan?.longEdge, plan?.size, saving.frame])
 
   /** The open photo as it will be saved, for the export preview: drawn again and copied at
    *  once, then levelled and cropped. */
@@ -419,12 +451,12 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!element || !r || !preview || !table || !plan) return null
     r.setCube(table); r.setHalo(halo)
     const { width, height } = preview
-    const crop = cropRect(width, height, plan.ratio, plan.offset)
+    const crop = cropRect(width, height, plan)
     r.draw(edit.develop, effects, crop, edit.level)
     return cutOut(element, width, height, edit.level, crop)
   }
   // After the drawing effect above, so the renderer holds this photo.
-  useEffect(() => { if (dialog === 'export') setShot(takeShot()) }, [dialog, preview, table, plan?.ratio, plan?.offset])
+  useEffect(() => { if (dialog === 'export') setShot(takeShot()) }, [dialog, preview, table, plan?.ratio, plan?.offset, plan?.size, plan?.across])
   const openExport = () => { setCompare(false); setCutAll(false); setDialog('export') }
 
   /** Save the selected photos, each with its own settings. */
@@ -446,20 +478,25 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         try {
           const choice = complete(edits[path])
           const known = shown?.path === path ? shown.preview : await rawPreview(path, 256)
+          const cut = planOf(choice, known.fullWidth, known.fullHeight)
+          const size = outputSize(known.fullWidth, known.fullHeight, cut.ratio, cut.longEdge, cut.size)
+          if (keepsFile(path, choice, saving.format) && !saving.frame.on && size.width === known.fullWidth && size.height === known.fullHeight) {
+            last = await courierExport(path, folder, 0, null, null, false)
+            saved++
+            continue
+          }
           const cam = cameraOf(known.info)
           const adapterAsset = catalog.cameraAdapters.models.find(m => m.id === cam)?.asset
           if (!adapterAsset) throw new Error(cam)
           const grading = { curve: choice.curve, color: choice.color, vibrance: choice.develop.vibrance, saturation: choice.develop.saturation }
-          const key = JSON.stringify([cam, choice.look, choice.paper, choice.strength, grading])
+          const key = JSON.stringify([cam, known.rendered, choice.look, choice.paper, choice.strength, grading])
           let made = tables.get(key)
-          if (!made) { made = tableFor(choice, adapterAsset, lookFile, grading); tables.set(key, made) }
-          const cut = planOf(choice, known.fullWidth, known.fullHeight)
-          const size = outputSize(known.fullWidth, known.fullHeight, cut.ratio, cut.longEdge)
+          if (!made) { made = tableFor(choice, adapterAsset, known.rendered, lookFile, grading); tables.set(key, made) }
           const frame = saving.frame
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }
@@ -579,7 +616,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     setActive(next)
   }
 
-  const resetCrop = () => change({ ratio: '', offset: 0, level: 0 })
+  const resetCrop = () => change({ ratio: '', offset: 0, size: 100, across: 0, level: 0 })
   const toggleCropping = () => { setCompare(false); setCropping(v => !v) }
   const toggleCompare = () => { setBefore(false); setCompare(v => !v) }
   const setFlag = (flag: Edit['flag']) => write(targets, e => ({ ...e, flag }))
@@ -630,7 +667,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         { label: t('LUT 비교'), keys: 'N', on: compare, disabled: !preview, run: toggleCompare },
         { label: t('전체 화면'), keys: 'F', on: filled, run: () => toggleFilled(!filled) }, '-',
         { label: t('자르기·수평'), keys: 'R', on: cropping, run: toggleCropping },
-        { label: t('자르기 초기화'), keys: key('mod+alt+R'), disabled: !edit.ratio && !edit.level, run: resetCrop }, '-',
+        { label: t('자르기 초기화'), keys: key('mod+alt+R'), disabled: !isCropped(edit) && !edit.level, run: resetCrop }, '-',
         ...output, '-', clear]
       case 'look': return [
         { label: t('적용'), disabled: !active, run: () => change({ look: on.id, paper: null }) },
@@ -763,7 +800,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     </button>, document.body)}
     <aside className="courier-side">
       <div className="courier-card raw-source">
-        <div className="courier-card-head"><div><h2>{t('RAW 사진')}</h2><p>{source ? folderName(source) : t('폴더를 선택하세요')}</p></div></div>
+        <div className="courier-card-head"><div><h2>{t('사진')}</h2><p>{source ? folderName(source) : t('폴더를 선택하세요')}</p></div></div>
         <div className="raw-pair">
           <button type="button" className="courier-folder" disabled={busy} onClick={() => void chooseSource()}>{t('가져오기')}</button>
           <button type="button" className={photos.length ? 'raw-save raw-export-open' : 'courier-folder'} disabled={!targets.length || !catalog || busy} title={keyLabel('mod+shift+E', isMac)} onClick={openExport}>{t('내보내기…')}</button>
@@ -786,33 +823,39 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
       {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={lookLabel}
-        onPick={lookId => { change({ look: lookId, paper: null }); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : edit.ratio ? ' movable' : ''}`}
-          onPointerDown={e => { if (!preview || e.button || isMac && e.ctrlKey) return; drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y, fromX: e.clientX, fromY: e.clientY, offset: edit.offset, tag: `drag:${performance.now()}`, moved: false }; e.currentTarget.setPointerCapture(e.pointerId) }}
+        onPick={lookId => { change({ look: lookId, paper: null }); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
+          onPointerDown={e => grab(e, null)}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}
-          onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved) toggleZoom() }}>
+          onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved && !framing) toggleZoom() }}>
         <div className={`raw-frame ${pair}`} style={view ? { visibility: table ? 'visible' : 'hidden', transform: zoom ? `translate(${pan.x}px, ${pan.y}px)` : undefined } : { visibility: 'hidden' }}>
           {(pair === 'side' || pair === 'stack') && full && picture && <div className="raw-crop" style={picture}><div className="raw-full" style={full}><canvas ref={original} style={turn}/></div></div>}
-          <div className={`raw-crop${cropping && edit.ratio && !pair ? ' showing-cut' : ''}`} style={picture ?? undefined}>
+          <div className="raw-crop" style={picture ?? undefined}>
             <div className="raw-full" style={full ?? undefined}><canvas ref={mountCanvas} aria-label={t('RAW 미리보기')} style={turn}/></div>
             {pair === 'half' && full && picture && <div className="raw-split" style={{ width: picture.width / 2 }}><div className="raw-full" style={full}><canvas ref={original} style={turn}/></div></div>}
+            {framing && view && <div className={`raw-box${leveling ? ' leveling' : ''}`} style={{ left: view.kept.x * view.scale, top: view.kept.y * view.scale, width: view.kept.width * view.scale, height: view.kept.height * view.scale }}>
+              <svg aria-hidden="true">{(leveling ? LEVEL_LINES : THIRDS).map(at => <g key={at}><line x1={`${at}%`} x2={`${at}%`} y1="0" y2="100%"/><line y1={`${at}%`} y2={`${at}%`} x1="0" x2="100%"/></g>)}</svg>
+              {HANDLES.map(([x, y]) => <i key={`${x}${y}`} data-at={`${x}${y}`} style={{ left: `${(x + 1) * 50}%`, top: `${(y + 1) * 50}%` }} onPointerDown={e => { e.stopPropagation(); grab(e, [x, y]) }}/>)}
+            </div>}
           </div>
         </div>
-        {active && !preview && !error && <p>{t('RAW를 현상하는 중…')}</p>}
+        {active && !preview && !error && <p>{t('사진을 여는 중…')}</p>}
         {!photos.length && (listing ? <p>{t('사진 목록을 읽는 중…')}</p> : <div className="raw-start">
-          {source && <p>{t('RAW 파일이 없어요')}</p>}
-          <div><button type="button" className="raw-save" disabled={busy} onClick={() => void chooseSource()}>{source ? t('다른 폴더 고르기') : t('RAW 폴더 열기')}</button>
+          {source && <p>{t('이 폴더에는 열 수 있는 사진이 없어요')}</p>}
+          <div><button type="button" className="raw-save" disabled={busy} onClick={() => void chooseSource()}>{source ? t('다른 폴더 고르기') : t('사진 폴더 열기')}</button>
             {source && <button type="button" className="courier-folder" onClick={() => onTab('send')}>{t('사진 보내기로 가기')}</button>}</div>
         </div>)}
         {(before || pair) && <p className="raw-note">{pair ? t('원본 · 보정') : t('원본')}</p>}
         {edit.look && !activeLook && preview && !error && <p className="raw-note">{t('LUT를 불러오는 중…')}</p>}
       </div>}
 
+      {filled && <button type="button" className="raw-unfill" title="Esc" aria-label={t('전체 화면 닫기')} onClick={() => toggleFilled(false)}>✕</button>}
       <div className="raw-toolbar" role="toolbar" aria-label={t('보기')}>
         <button type="button" aria-pressed={!compare && !pair} title="D" onClick={single}>{t('한 장')}</button>
         <button type="button" aria-pressed={compare} title="N" disabled={!preview} onClick={() => { setBefore(false); setCompare(true) }}>{t('LUT 비교')}</button>
         <button type="button" aria-pressed={before} title="\" disabled={!preview} onClick={() => setBefore(v => !v)}>{t('전/후')}</button>
         <button type="button" aria-pressed={!!pair && !compare} title="Y" disabled={!preview} onClick={() => togglePair(pair || 'side')}>{t('나란히')}</button>
         <button type="button" aria-pressed={zoom && !compare} title="Z" disabled={!preview} onClick={toggleZoom}>{t('확대')}</button>
+        <button type="button" title="F" disabled={!preview} onClick={() => toggleFilled(true)}>{t('전체 화면')}</button>
         <span className="raw-history" role="group" aria-label={t('실행 취소와 다시 실행')}>
           <button type="button" title={`${t('실행 취소')} (${MOD}Z)`} aria-label={t('실행 취소')} disabled={!history.past.length} onClick={() => setHistory(undo)}>↶</button>
           <button type="button" title={`${t('다시 실행')} (${keyLabel('mod+shift+Z', isMac)})`} aria-label={t('다시 실행')} disabled={!history.future.length} onClick={() => setHistory(redo)}>↷</button>
@@ -842,10 +885,11 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       <div className="raw-sections raw-cropper">
         <button type="button" aria-expanded={cropping} disabled={!active} title="R" onClick={() => setCropping(v => !v)}>{t('자르기·수평')}</button>
         {cropping && <div className="raw-section-body">
-          <div className="courier-segmented raw-ratios" role="group" aria-label={t('자르기 비율')}>{RATIOS.map(ratio => <button key={ratio} type="button" className={edit.ratio === ratio ? 'active' : ''} disabled={!active} onClick={() => change({ ratio: ratio as Ratio, offset: 0 })}>{ratio || t('원본')}</button>)}</div>
+          <div className="courier-segmented raw-ratios" role="group" aria-label={t('자르기 비율')}>{RATIOS.map(ratio => <button key={ratio} type="button" className={edit.ratio === ratio ? 'active' : ''} disabled={!active} onClick={() => change({ ratio: ratio as Ratio, offset: 0, size: 100, across: 0 })}>{ratio || t('원본')}</button>)}</div>
           {/* Always there, so the controls below stay in place from photo to photo. */}
-          <RawGauge label={t('자를 위치')} disabled={!active || !edit.ratio} value={edit.offset} onChange={(offset, settled) => change({ offset }, settled ? '' : 'offset')}/>
-          <RawGauge label={t('수평')} min={-15} max={15} step={0.1} suffix="°" disabled={!active} value={edit.level} onChange={(level, settled) => change({ level }, settled ? '' : 'level')}/>
+          <RawGauge label={t('크기')} min={LEAST_CROP} neutral={100} suffix="%" disabled={!active} value={Math.round(edit.size)} onChange={(size, settled) => change({ size }, settled ? '' : 'size')}/>
+          <RawGauge label={t('자를 위치')} disabled={!active || !isCropped(edit)} value={Math.round(edit.offset)} onChange={(offset, settled) => change({ offset }, settled ? '' : 'offset')}/>
+          <div onPointerDown={holdLevel}><RawGauge label={t('수평')} min={-15} max={15} step={0.1} suffix="°" disabled={!active} value={edit.level} onChange={(level, settled) => { showLevelGrid(); change({ level }, settled ? '' : 'level') }}/></div>
         </div>}
       </div>
       <div className="raw-scroll">

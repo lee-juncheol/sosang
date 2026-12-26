@@ -170,6 +170,29 @@ impl<'a> Tiff<'a> {
             .unwrap_or(1)
     }
 
+    fn interop(&self) -> Option<Entry> {
+        let exif = self.sub_ifd(self.ifd0()?, IFD_EXIF)?;
+        self.find(self.sub_ifd(exif, 0xA005)?, 0x0001).filter(|e| e.kind == 2 && e.count == 4)
+    }
+
+    /// The camera saved the picture in Adobe RGB (interoperability "R03").
+    pub fn is_adobe_rgb(&self) -> bool {
+        self.interop().is_some_and(|e| self.data.get(e.at + 8..e.at + 11) == Some(b"R03"))
+    }
+
+    /// The same data for a picture that is sRGB now.
+    pub fn marked_srgb(&self) -> Vec<u8> {
+        let mut out = self.data.to_vec();
+        if let Some(e) = self.interop() {
+            out[e.at + 8..e.at + 11].copy_from_slice(b"R98");
+        }
+        let space = self.ifd0().and_then(|ifd| self.sub_ifd(ifd, IFD_EXIF)).and_then(|ifd| self.find(ifd, 0xA001));
+        if let Some(e) = space.filter(|e| e.kind == 3) {
+            out[e.at + 8..e.at + 10].copy_from_slice(&if self.little { 1u16.to_le_bytes() } else { 1u16.to_be_bytes() });
+        }
+        out
+    }
+
     /// The JPEG thumbnail of IFD1.
     pub fn thumbnail(&self) -> Option<&'a [u8]> {
         let ifd0 = self.ifd0()?;

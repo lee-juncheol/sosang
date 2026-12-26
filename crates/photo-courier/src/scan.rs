@@ -20,8 +20,8 @@ pub struct PhotoEntry {
 pub enum Kind {
     /// Photos this app can send (JPG / JPEG and HEIF: HIF / HEIC / HEIF).
     Sendable,
-    /// RAW files the app can develop (LUMIX RW2 and DNG).
-    Raw,
+    /// Photos the RAW developing view can open (`is_developable`).
+    Developable,
     /// Settings files of RAW photos (`sidecar`).
     Settings,
     /// Anything that looks like a photo, for the destination list.
@@ -41,7 +41,16 @@ pub fn is_sendable(path: &Path) -> bool {
     is_jpeg(path) || is_heif(path)
 }
 
-/// A file the RAW developing view can open.
+pub fn is_webp(path: &Path) -> bool {
+    ext(path).as_deref() == Some("webp")
+}
+
+/// A photo the RAW developing view can open: sensor data, or a finished picture.
+pub fn is_developable(path: &Path) -> bool {
+    is_raw(path) || is_sendable(path) || is_webp(path)
+}
+
+/// LUMIX RW2 and DNG files.
 pub fn is_raw(path: &Path) -> bool {
     matches!(ext(path).as_deref(), Some("rw2" | "dng"))
 }
@@ -57,7 +66,7 @@ fn ext(path: &Path) -> Option<String> {
 fn wanted(path: &Path, kind: Kind) -> bool {
     match kind {
         Kind::Sendable => is_sendable(path),
-        Kind::Raw => is_raw(path),
+        Kind::Developable => is_developable(path),
         Kind::Settings => ext(path).as_deref() == Some(crate::sidecar::EXTENSION),
         Kind::AnyPhoto => matches!(ext(path).as_deref(), Some("jpg" | "jpeg" | "webp" | "png" | "hif" | "heic" | "heif")),
     }
@@ -130,6 +139,16 @@ pub fn list(folder: &Path, kind: Kind, recursive: bool, exclude: Option<&Path>) 
     Ok(out)
 }
 
+/// Photos the RAW developing view shows. A picture the camera saved together with a RAW file of
+/// the same name is the same shot, so only the RAW file is listed, as Lightroom does.
+pub fn list_developable(folder: &Path, recursive: bool) -> Result<Vec<PhotoEntry>, Error> {
+    let mut found = list(folder, Kind::Developable, recursive, None)?;
+    let shot = |entry: &PhotoEntry| Path::new(&entry.path).with_extension("");
+    let raw: std::collections::HashSet<PathBuf> = found.iter().filter(|e| is_raw(Path::new(&e.path))).map(shot).collect();
+    found.retain(|e| is_raw(Path::new(&e.path)) || !raw.contains(&shot(e)));
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +177,20 @@ mod tests {
         let any = list(&root.join("DCIM/100_PANA"), Kind::AnyPhoto, false, None).unwrap();
         assert_eq!(any.len(), 2);
         assert!(list(&root.join("missing"), Kind::Sendable, true, None).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_picture_beside_its_raw_file_is_not_listed_again() {
+        let root = std::env::temp_dir().join(format!("photo-courier-pairs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        for file in ["P1.RW2", "P1.JPG", "P2.JPG", "P3.dng", "P3.HIF", "P4.webp", "P5.png", "sub/P1.JPG", "P6.HEIC"] {
+            fs::write(root.join(file), b"x").unwrap();
+        }
+        let mut found: Vec<String> = list_developable(&root, true).unwrap().into_iter().map(|e| format!("{}/{}", e.subfolder, e.name)).collect();
+        found.sort();
+        assert_eq!(found, ["/P1.RW2", "/P2.JPG", "/P3.dng", "/P4.webp", "/P6.HEIC", "sub/P1.JPG"]);
         fs::remove_dir_all(root).unwrap();
     }
 }
