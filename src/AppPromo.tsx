@@ -48,7 +48,8 @@ export function AppPromoButton({ locale, t }: { locale: Locale; t: Translate }) 
   useEffect(() => {
     if (!open || version) return
     const controller = new AbortController()
-    fetch(serverUrl('/app/latest.json'), { signal: controller.signal })
+    // The v2 manifest is the current release; /app/latest.json stays at 1.0.9 for older apps.
+    fetch(serverUrl('/app/v2/latest.json'), { signal: controller.signal })
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (typeof data?.version === 'string' && /^\d+\.\d+\.\d+$/.test(data.version)) setVersion(data.version) })
       .catch(() => { /* The version line is optional. */ })
