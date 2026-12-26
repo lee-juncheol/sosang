@@ -128,6 +128,19 @@ function macTarget(version, arch) {
   };
 }
 
+/** ONNX Runtime is the one library linked into the Mac app that is built ahead of time. Built for a
+ *  newer macOS than the app says it opens on, it makes the app quit at launch there (1.1.0 to 1.3.0
+ *  did on macOS 13), and nothing on the Mac that builds it shows that. */
+async function checkMacEngine() {
+  const minimum = JSON.parse(await fs.readFile(files.tauri, 'utf8')).bundle.macOS.minimumSystemVersion;
+  const script = `find -H "$1" -name '*.a' -exec otool -l {} + | awk '$1 == "minos" {print $2}' | sort -u`;
+  const { stdout } = spawnSync('/bin/sh', ['-c', script, 'sh', path.join(root, 'vendor/onnxruntime-build')], { encoding: 'utf8' });
+  const built = stdout.split('\n').filter(Boolean);
+  assert(built.length, 'No ONNX Runtime build found: run scripts/build-onnxruntime.sh');
+  const newer = built.filter(v => v.localeCompare(minimum, 'en', { numeric: true }) > 0);
+  assert(!newer.length, `ONNX Runtime is built for macOS ${newer.join(', ')}, but the app opens from ${minimum}: run scripts/build-onnxruntime.sh`);
+}
+
 /** Entries for the other platforms of the same version, so a release from one machine does not
  *  drop what another machine already published. The published manifest comes first, and its
  *  downloads are always fetched again: a local copy of the same name may be an older build of
@@ -208,6 +221,7 @@ const releaseDir = path.join(root, APP_RELEASE_DIR, 'releases', version);
 await fs.mkdir(releaseDir, { recursive: true });
 const platforms = {};
 if (built.some(t => t.key === 'windows-x86_64')) await fetchWindowsEngine();
+if (built.some(t => t.key.startsWith('darwin-'))) await checkMacEngine();
 for (const own of built) {
   console.log(`Building sosang ${version} (${own.key})…`);
   run(['node_modules/@tauri-apps/cli/tauri.js', 'build', '--bundles', own.bundle, ...own.args], { TAURI_SIGNING_PRIVATE_KEY: keyPath, ...own.env });

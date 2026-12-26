@@ -8,7 +8,7 @@ import './appPromo.css'
 
 // Fixed-name installers on the GitHub release page (tag "app"); scripts/github-release.mjs overwrites them each release.
 const RELEASE_PAGE = 'https://github.com/lee-juncheol/sosang/releases/tag/app'
-const DOWNLOADS = {
+export const DOWNLOADS = {
   mac: 'https://github.com/lee-juncheol/sosang/releases/download/app/sosang-mac-apple-silicon.dmg',
   windows: 'https://github.com/lee-juncheol/sosang/releases/download/app/sosang-windows-x64-setup.exe',
 }

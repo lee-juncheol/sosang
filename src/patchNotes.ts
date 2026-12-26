@@ -11,6 +11,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-26-1.3.1', date: '2026-12-26', app: '1.3.1', items: {
+    ko: ['macOS 13처럼 이전 버전의 macOS에서 맥 앱이 바로 꺼지던 문제를 고쳤어요.',
+      '맥 앱이 켜지지 않으면 자동으로 업데이트되지 않아요. sosang.app에서 새로 받아 다시 설치해 주세요.'],
+    en: ['The Mac app no longer quits right away on earlier macOS versions such as macOS 13.',
+      'A Mac app that does not open cannot update itself. Please download it again from sosang.app and reinstall it.'] } },
   { id: '2026-12-26-1.3.0', date: '2026-12-26', app: '1.3.0', items: {
     ko: ['[RAW 현상]에서 JPG, WebP, HEIF 사진도 열 수 있어요. 손대지 않은 사진은 원본 파일 그대로 내보내요.',
       '[RAW 현상]의 자르기에서 비율을 유지한 채 크기를 바꿀 수 있어요. 모서리나 변을 끌면 돼요.',
