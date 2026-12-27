@@ -1,8 +1,9 @@
 //! PTP transport for registering LUTs in a LUMIX camera's LUT Library over USB.
 //!
 //! Only these operations are ever sent: `GetDeviceInfo` (0x1001), the Panasonic settings read
-//! (0x9421 with property 0x080000A2), the settings write (0x9422, same property), and, from the
-//! read-only `Camera::probe_read`, the LUT list read 0x9414 (0x53000011). The write
+//! (0x9421 with property 0x080000A2), the settings write (0x9422, same property), the LUT list read
+//! 0x9414 (0x53000011), and, for a body that refuses the settings read, Panasonic's own session
+//! open and close (0x9102, 0x9103). The write
 //! only accepts a [`lumix_lut::SettingsBlob`], so its bytes have passed format, model and
 //! checksum validation, and [`register_lut`] adds a backup, a scope guard and a read-back check.
 //!
@@ -31,7 +32,14 @@ use self::windows as backend;
 const OP_GET_DEVICE_INFO: u16 = 0x1001;
 const OP_READ_SETTINGS: u16 = 0x9421;
 const OP_WRITE_SETTINGS: u16 = 0x9422;
+/// Panasonic's session on top of the PTP one, as LUMIX Tether and libgphoto2 open it.
+const OP_OPEN_VENDOR: u16 = 0x9102;
+const OP_CLOSE_VENDOR: u16 = 0x9103;
+const VENDOR_SESSION: u32 = 0x0001_0001;
+const OP_GET_PARAM: u16 = 0x9414;
+const LUT_LIST: u32 = 0x5300_0011;
 const RESP_OK: u16 = 0x2001;
+const RESP_GENERAL_ERROR: u16 = 0x2002;
 
 /// Bodies and firmware whose LUT Library writes were verified on real hardware.
 pub const VERIFIED_FOR_WRITE: &[(&str, &str)] = &[("DC-S1M2", "1.5"), ("DC-L10", "1.2")];
@@ -185,6 +193,8 @@ pub struct Camera {
     /// Which part of a call is running, for [`Camera::faults`].
     stage: Cell<&'static str>,
     faults: RefCell<Vec<String>>,
+    /// Panasonic's session was opened in the current PTP session.
+    vendor: Cell<bool>,
 }
 
 fn device_info(session: &dyn Transport) -> Result<DeviceInfo, PtpError> {
@@ -209,12 +219,14 @@ impl Camera {
             unverified_ok: Cell::new(false),
             stage: Cell::new("read"),
             faults: RefCell::new(Vec::new()),
+            vendor: Cell::new(false),
         })
     }
 
     /// Close the session and open a new one to the same camera. If another camera answers
     /// (other serial, model or firmware) it is let go and nothing more is sent.
     fn reconnect(&self) -> Result<(), PtpError> {
+        self.close_vendor_session();
         drop(self.session.borrow_mut().take());
         let opened = self.connector.connect().and_then(|s| device_info(&*s).map(|info| (s, info)));
         let (session, info) = opened.inspect_err(|_| self.note_fault("session"))?;
@@ -236,7 +248,8 @@ impl Camera {
     /// What went wrong while talking to the camera, in order: `stage-cause` joined by dots, for
     /// example `verify-2019.verify-usb`. Stages are `read`, `write`, `verify` and `restore`;
     /// causes are a PTP response code in hex, `usb` with the system's error number, `timeout`,
-    /// `data`, `session` or `other`. Fixed words and numbers only, so it can go in a usage report.
+    /// `data`, `session` or `other`; `s` and `l` before a code are the answers to the vendor
+    /// session and to the LUT list, see [`Camera::read_settings`]. Fixed words and numbers only, so it can go in a usage report.
     pub fn faults(&self) -> Option<String> {
         let faults = self.faults.borrow();
         (!faults.is_empty()).then(|| faults.join("."))
@@ -286,7 +299,7 @@ impl Camera {
     /// change the camera. Used to probe the LUMIX Lab per-LUT commands.
     #[doc(hidden)]
     pub fn probe_read(&self, op: u16, params: &[u32]) -> Result<(u16, Vec<u8>), PtpError> {
-        const READ_ONLY: [u16; 2] = [OP_GET_DEVICE_INFO, 0x9414];
+        const READ_ONLY: [u16; 2] = [OP_GET_DEVICE_INFO, OP_GET_PARAM];
         if !READ_ONLY.contains(&op) {
             return Err(PtpError::Transport(format!("probe_read refuses op 0x{op:04X}")));
         }
@@ -294,7 +307,48 @@ impl Camera {
     }
 
     /// Read the whole settings file (about 9 MB on DC-S1M2; takes a few seconds).
+    ///
+    /// The DC-G9M2 (firmware 2.5 to 2.7) answers this with a general error, not with "unknown
+    /// operation". Notes on the DC-S5M2X say Panasonic's session has to be open first, so a body
+    /// that answers so before any write gets one and is asked once more. Not tried on a DC-G9M2.
+    /// If it refuses again, whether it gives its LUT list is noted for the usage report.
     pub fn read_settings(&self) -> Result<SettingsBlob, PtpError> {
+        let first = self.try_read_settings();
+        if self.stage.get() != "read" || self.vendor.get() || !matches!(first, Err(PtpError::Response { code: RESP_GENERAL_ERROR, .. })) {
+            return first;
+        }
+        if !self.ask('s', OP_OPEN_VENDOR, VENDOR_SESSION) {
+            return first;
+        }
+        self.vendor.set(true);
+        match self.try_read_settings() {
+            Err(PtpError::Response { .. }) => {
+                self.ask('l', OP_GET_PARAM, LUT_LIST);
+                first
+            }
+            Err(PtpError::Timeout(_)) => first,
+            read => read,
+        }
+    }
+
+    /// Send a request that changes nothing in the camera's settings and note its answer.
+    /// False if there was none.
+    fn ask(&self, mark: char, op: u16, param: u32) -> bool {
+        match self.transaction(op, &[param], None, Duration::from_secs(10)) {
+            Ok((code, _)) => self.note_fault(&format!("{mark}{code:04x}")),
+            Err(PtpError::Timeout(_)) => self.note_fault(&format!("{mark}timeout")),
+            Err(_) => self.note_fault(&format!("{mark}usb")),
+        }
+        !self.faults.borrow().last().is_some_and(|f| f.ends_with("timeout") || f.ends_with("usb"))
+    }
+
+    fn close_vendor_session(&self) {
+        if self.vendor.replace(false) {
+            let _ = self.transaction(OP_CLOSE_VENDOR, &[], None, Duration::from_secs(3));
+        }
+    }
+
+    fn try_read_settings(&self) -> Result<SettingsBlob, PtpError> {
         self.noted((|| {
             let (code, data) = self.transaction(OP_READ_SETTINGS, &[SETTINGS_PROP], None, Duration::from_secs(60))?;
             check(OP_READ_SETTINGS, code)?;
@@ -320,6 +374,12 @@ impl Camera {
             self.transaction(OP_WRITE_SETTINGS, &[SETTINGS_PROP], Some(blob.as_bytes().to_vec()), Duration::from_secs(120))
                 .and_then(|(code, _)| check(OP_WRITE_SETTINGS, code)),
         )
+    }
+}
+
+impl Drop for Camera {
+    fn drop(&mut self) {
+        self.close_vendor_session();
     }
 }
 

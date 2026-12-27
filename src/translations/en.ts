@@ -936,6 +936,7 @@ export const english: Readonly<Record<string, string>> = {
   "아직 지원하지 않는 카메라입니다.": "This camera is not supported yet.",
   "이름은 영문, 숫자, 기호로 95자 이내여야 합니다.": "Use up to 95 English letters, digits and symbols for the name.",
   "쓰기 후 다시 읽은 내용이 보낸 내용과 다릅니다. 카메라의 LUT 라이브러리를 확인해 주세요.": "After writing, the camera did not read back what was sent. Check the LUT Library on the camera.",
+  "G9II의 LUT 목록을 USB로 읽지 못했습니다. SD 카드로 넣어 보세요.": "Could not read the G9II's LUT list over USB. Try adding the LUT with an SD card.",
   "카메라와 통신하지 못했습니다. 케이블과 카메라 전원을 확인한 뒤 다시 시도해 주세요.": "Could not talk to the camera. Check the cable and that the camera is on, then try again.",
   "선택한 카메라({0})와 연결된 카메라({1})가 다릅니다. LUT 내보내기에서 카메라를 바꿔 주세요.": "The selected camera ({0}) is not the connected camera ({1}). Change the camera under LUT export.",
   "카메라의 LUT 목록을 읽는 중… (약 6초)": "Reading the camera's LUT list… (about 6 s)",

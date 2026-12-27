@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Translate } from './i18n'
-import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, listOutdated, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CameraSeen, type CardFile, type CardLibrary } from './platform.ts'
+import { CameraError, cameraListLuts, cameraLutName, cameraRegister, cardFindSettings, cardListLuts, cardRegisterLuts, FIRST_USER_ENTRY, isApp, isMobileApp, listOutdated, usbReadRefused, type CameraLibrary, type CameraProgress, type CameraRegisterResult, type CameraSeen, type CardFile, type CardLibrary } from './platform.ts'
 import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { NoCameraHelp } from './NoCameraHelp'
 import './cameraRegister.css'
@@ -50,7 +50,8 @@ export function errorText(t: Translate, error: unknown): string {
     case 'card_io': return t("카드를 읽거나 쓰지 못했습니다. 카드가 연결되어 있고 쓰기 잠금이 꺼져 있는지 확인해 주세요.")
     case 'card_file': return t("카메라 설정 파일이 아닙니다.")
     case 'verify_failed': return t("쓰기 후 다시 읽은 내용이 보낸 내용과 다릅니다. 카메라의 LUT 라이브러리를 확인해 주세요.")
-    default: return t("카메라와 통신하지 못했습니다. 케이블과 카메라 전원을 확인한 뒤 다시 시도해 주세요.")
+    default: if (usbReadRefused(error)) return t("G9II의 LUT 목록을 USB로 읽지 못했습니다. SD 카드로 넣어 보세요.")
+      return t("카메라와 통신하지 못했습니다. 케이블과 카메라 전원을 확인한 뒤 다시 시도해 주세요.")
   }
 }
 

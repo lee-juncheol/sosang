@@ -11,6 +11,15 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-27-1.4.1', date: '2026-12-27', app: '1.4.1', items: {
+    ko: ['프레임을 넣어 저장한 사진의 긴 변이 고른 크기에 정확히 맞아요.',
+      'LUMIX G9II를 USB로 연결했을 때 LUT 목록을 한 번 더 읽어 봐요. 읽히지 않으면 SD 카드로 넣는 방법을 알려 줘요.',
+      '윈도우에서 SD 카드가 카드 이름과 드라이브 문자로 나와요.',
+      '확장자만 HEIC인 JPG 사진도 JPG로 그대로 저장돼요.'],
+    en: ['The long edge of a photo saved with a frame now matches the chosen size exactly.',
+      'With a LUMIX G9II on USB, the app tries once more to read the LUT list. If it cannot, it points you to the SD card.',
+      'On Windows, an SD card shows its name and drive letter.',
+      'JPG photos that only carry a HEIC extension are saved as the JPG they are.'] } },
   { id: '2026-12-26-1.4.0', date: '2026-12-26', app: '1.4.0', items: {
     ko: ['[RAW 현상]의 가져오기에서 카드나 폴더의 사진을 날짜별로 보고 고를 수 있어요. 고른 사진은 날짜별 폴더로 복사해요.',
       '가져오면서 내 프리셋이나 즐겨찾는 LUT를 바로 입힐 수 있어요. 이미 가져온 사진은 다시 복사하지 않아요.',

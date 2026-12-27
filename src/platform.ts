@@ -98,8 +98,16 @@ export class CameraError extends Error {
   readonly code: CameraErrorCode
   readonly seen: CameraSeen | null
   readonly reason: LayoutReason | null
-  constructor(code: CameraErrorCode, message: string, seen: CameraSeen | null = null, reason: LayoutReason | null = null) { super(message); this.code = code; this.seen = seen; this.reason = reason }
+  /** Model of the camera that was open, and where talking to it went wrong (`read-2002`). */
+  readonly model: string | null
+  readonly step: string | null
+  constructor(code: CameraErrorCode, message: string, seen: CameraSeen | null = null, reason: LayoutReason | null = null, model: string | null = null, step: string | null = null) { super(message); this.code = code; this.seen = seen; this.reason = reason; this.model = model; this.step = step }
 }
+
+/** The G9II answered the settings read with a general error (0x2002): cable and power are fine,
+ *  so checking them does not help. Every G9II seen so far (firmware 2.5 to 2.7) does this. */
+export const usbReadRefused = (error: unknown): boolean =>
+  error instanceof CameraError && error.code === 'camera_error' && error.model === 'DC-G9M2' && /^read-2002(\.|$)/.test(error.step ?? '')
 
 // Anonymous usage: which body and firmware the app reached and whether each kind of camera
 // call worked (server/worker.mjs `/api/usage`). Never the serial, file names or photos; each
@@ -158,7 +166,7 @@ async function cameraCall<T>(cmd: string, args?: Record<string, unknown>): Promi
     return value
   } catch (e) {
     const err = e as { code?: CameraErrorCode; message?: string; camera?: CameraStatus; seen?: CameraSeen; reason?: LayoutReason; shape?: string; step?: string } | string
-    const error = typeof err === 'object' && err && err.code ? new CameraError(err.code, err.message || err.code, err.seen ?? null, err.reason ?? null) : new CameraError('internal', String(typeof err === 'object' ? err?.message : err))
+    const error = typeof err === 'object' && err && err.code ? new CameraError(err.code, err.message || err.code, err.seen ?? null, err.reason ?? null, err.camera?.model ?? null, err.step ?? null) : new CameraError('internal', String(typeof err === 'object' ? err?.message : err))
     // A call that failed after the camera opened still names the body, so the report does too.
     // One that failed before (no camera found) names none: an earlier camera may be gone.
     const opened = typeof err === 'object' && err?.camera?.model ? err.camera : null

@@ -23,6 +23,12 @@ enum Fault {
     WriteStoredButError,
     /// Stores something else once, and refuses the first read after each write.
     Garbled,
+    /// Refuses reads with a general error until Panasonic's session is open.
+    NeedsVendorSession,
+    /// Refuses every read with a general error, but gives its LUT list.
+    NeverReads,
+    /// The same, and does not answer Panasonic's session either.
+    NoVendorSession,
 }
 
 struct Body {
@@ -33,6 +39,8 @@ struct Body {
     reads_since_write: Cell<usize>,
     session_at_write: Cell<usize>,
     waited: Cell<Duration>,
+    vendor: Cell<bool>,
+    ops: RefCell<Vec<u16>>,
 }
 
 struct SimSession(Rc<Body>);
@@ -53,6 +61,7 @@ impl Transport for SimSession {
     fn transaction(&self, op: u16, _params: &[u32], out: Option<Vec<u8>>, _timeout: Duration) -> Result<(u16, Vec<u8>), PtpError> {
         let b = &self.0;
         let refused = Ok((0x2019, Vec::new()));
+        b.ops.borrow_mut().push(op);
         match op {
             OP_GET_DEVICE_INFO => {
                 let other = b.fault == Fault::OtherBody && b.writes.get() > 0;
@@ -82,10 +91,18 @@ impl Transport for SimSession {
                     Fault::ReadsRefused(k) if written && n < k => refused,
                     Fault::Garbled if written && n < 1 => refused,
                     Fault::UntilReconnect | Fault::OtherBody if written && b.sessions.get() == b.session_at_write.get() => refused,
+                    Fault::NeedsVendorSession if !b.vendor.get() => Ok((0x2002, Vec::new())),
+                    Fault::NeverReads | Fault::NoVendorSession => Ok((0x2002, Vec::new())),
                     Fault::Gone if written => Err(PtpError::Transport("no device (code -9900)".into())),
                     _ => Ok((RESP_OK, b.settings.borrow().clone())),
                 }
             }
+            OP_OPEN_VENDOR if b.fault == Fault::NoVendorSession => Err(PtpError::Timeout("the camera to answer")),
+            OP_OPEN_VENDOR | OP_CLOSE_VENDOR => {
+                b.vendor.set(op == OP_OPEN_VENDOR);
+                Ok((RESP_OK, Vec::new()))
+            }
+            OP_GET_PARAM => Ok((RESP_OK, vec![0; 8])),
             _ => panic!("unexpected operation {op:#06x}"),
         }
     }
@@ -131,6 +148,8 @@ fn run(capture: &[u8], operation: &str, fault: Fault) -> (Result<(), PtpError>, 
         reads_since_write: Cell::new(0),
         session_at_write: Cell::new(0),
         waited: Cell::new(Duration::ZERO),
+        vendor: Cell::new(false),
+        ops: RefCell::new(Vec::new()),
     });
     let camera = Camera::connect(Box::new(SimConnector(body.clone()))).unwrap();
     static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -231,6 +250,29 @@ fn a_rollback_also_retries_its_read_back() {
         assert!(body.settings.borrow().as_slice() == start(&c).as_bytes(), "{op}");
         assert_eq!((body.writes.get(), camera.faults().as_deref()), (2, Some("verify-2019.restore-2019")), "{op}");
     }
+}
+
+#[test]
+fn a_refused_first_read_is_tried_once_more_in_the_vendor_session() {
+    let Some(c) = capture() else { return };
+    // It helps: the operation goes through, and the session is closed at the end.
+    let (result, camera, body) = run(&c, "add", Fault::NeedsVendorSession);
+    assert!(result.is_ok() && applied(&body, "add"), "{result:?}");
+    drop(camera);
+    assert_eq!(*body.ops.borrow(), [OP_GET_DEVICE_INFO, OP_READ_SETTINGS, OP_OPEN_VENDOR, OP_READ_SETTINGS, OP_WRITE_SETTINGS, OP_READ_SETTINGS, OP_CLOSE_VENDOR]);
+
+    // It does not: the first answer stands and nothing is written.
+    let (result, camera, body) = run(&c, "add", Fault::NeverReads);
+    assert!(matches!(result, Err(PtpError::Response { op: OP_READ_SETTINGS, code: 0x2002 })), "{result:?}");
+    assert_eq!((body.writes.get(), camera.faults().as_deref()), (0, Some("read-2002.read-s2001.read-2002.read-l2001")));
+    let (result, camera, body) = run(&c, "add", Fault::NoVendorSession);
+    assert!(matches!(result, Err(PtpError::Response { op: OP_READ_SETTINGS, code: 0x2002 })), "{result:?}");
+    assert_eq!((body.writes.get(), camera.faults().as_deref()), (0, Some("read-2002.read-stimeout")));
+
+    // A camera that reads right away is never asked for it.
+    let (_, camera, body) = run(&c, "add", Fault::None);
+    drop(camera);
+    assert!(!body.ops.borrow().iter().any(|op| [OP_OPEN_VENDOR, OP_CLOSE_VENDOR, OP_GET_PARAM].contains(op)));
 }
 
 #[test]

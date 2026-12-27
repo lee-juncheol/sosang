@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CameraError, cameraLutName, contactContext, isApp, listOutdated, osName, SERVER_ORIGIN, serverUrl, usageReport, usageSupport } from '../src/platform.ts'
+import { CameraError, cameraLutName, contactContext, isApp, listOutdated, osName, SERVER_ORIGIN, serverUrl, usageReport, usageSupport, usbReadRefused } from '../src/platform.ts'
 
 test('the website build keeps same-origin paths and is not the app', () => {
   assert.equal(SERVER_ORIGIN, '')
@@ -15,6 +15,13 @@ test('the list is read again after a failure that may have changed the camera', 
   // Nothing was sent, or there is no camera to read from.
   for (const code of ['no_camera', 'busy', 'bad_name', 'bad_cube'] as const) assert.equal(listOutdated(new CameraError(code, '')), false)
   assert.equal(listOutdated(new Error('x')), false)
+})
+
+test('only a G9II that refuses the settings read is sent to the SD card', () => {
+  const error = (model: string | null, step: string | null, code: 'camera_error' | 'timeout' = 'camera_error') => new CameraError(code, '', null, null, model, step)
+  for (const step of ['read-2002', 'read-2002.read-s2001.read-2002.read-l2001']) assert.equal(usbReadRefused(error('DC-G9M2', step)), true)
+  // Another camera, another failure, or a failure while writing keeps the usual message.
+  for (const e of [error('DC-S9', 'read-2002'), error('DC-G9M2', 'read-2019'), error('DC-G9M2', 'write-2002'), error('DC-G9M2', 'read-timeout', 'timeout'), error('DC-G9M2', null), error(null, null), new Error('x')]) assert.equal(usbReadRefused(e), false)
 })
 
 test('camera Library names are printable ASCII up to 95 characters', () => {
