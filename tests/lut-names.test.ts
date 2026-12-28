@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { downloadFilename, PAPER_CODES, paperLabel } from '../src/lutNames.ts'
+import { downloadFilename, fileWord, PAPER_CODES, paperLabel, recipeFilename } from '../src/lutNames.ts'
 import type { Catalog } from '../src/types.ts'
 import { printVariant } from '../src/lookSelection.ts'
 
@@ -21,7 +21,7 @@ test('all downloadable looks retain film words, have safe unique names, and sepa
   for (const combo of catalog.combinations.filter(combo => combo.status === 'ready')) {
     const film = catalog.films.find(film => film.id === combo.film)!
     const paper = catalog.papers.find(paper => paper.id === combo.paper)
-    const fullFilm = film.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
+    const fullFilm = film.id === 'kodak_vision2_expression_500t' ? 'Vision2Exp500T' : film.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
     for (const format of ['std', 'vlog'] as const) {
       const name = downloadFilename(film, paper, combo.processMode, format, 'S1II', printVariant(combo))
       assert.match(name, /^[A-Za-z0-9]+\.cube$/)
@@ -39,6 +39,26 @@ test('all downloadable looks retain film words, have safe unique names, and sepa
     assert.ok(!names.has(name.toLowerCase()), name)
     names.add(name.toLowerCase())
   }
+})
+
+test('no look has a name too long for a camera list, and shortening keeps them apart', () => {
+  const stocks = [...catalog.films, ...[catalog.nikonRecipes, catalog.sonyLooks, catalog.ricohLooks, catalog.leicaLooks, catalog.sosangLooks, catalog.suppliedFuji].flatMap(set => set!.looks.map(look => look.stock))]
+  const names = stocks.map(stock => stock.type === 'supplied' ? downloadFilename(stock, undefined, 'supplied_direct', 'std', 'S1II') : `${fileWord(stock.name)}.cube`)
+  // Two Nikon recipes share one name; nothing else may.
+  assert.equal(new Set(names.map(name => name.toLowerCase())).size, new Set(stocks.map(stock => `${stock.brand} ${stock.name}`)).size)
+  assert.deepEqual(names.filter(name => name.length > '.cube'.length + 22), [])
+  assert.equal(fileWord('Kodak Portra 400'), 'Portra400')
+  // R and a capital marks a recipe; the statistics know this one exception from the catalog.
+  assert.deepEqual(names.filter(name => /^R[A-Z0-9]/.test(name)), ['REALAACE.cube'])
+})
+
+test('recipe files are short, plain and never named like a film', () => {
+  for (const [name, expected] of [
+    ['Kodak Portra 400 v2', 'RPortra400V2.cube'], ["Reggie's Portra", 'RReggiesPortra.cube'], ['CineStill 800T', 'RCineStill800T.cube'],
+    ['Kodak', 'RKodak.cube'], ['Café-crème', 'RCafeCreme.cube'], ['여름 바다', 'RClassicChrome.cube'], ['', 'RClassicChrome.cube'],
+    ['My favourite Kodachrome for sunny afternoons', 'RMyFavourite.cube'], ['Supercalifragilisticexpialidocious', 'RSupercalifragilistic.cube'],
+  ]) assert.equal(recipeFilename(name, 'Classic Chrome'), expected)
+  assert.equal(recipeFilename('여름', ''), 'RCustom.cube')
 })
 
 test('long film names and push variants are not truncated to eight characters', () => {

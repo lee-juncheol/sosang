@@ -1,6 +1,6 @@
 # LUT 다운로드 파일명
 
-파일명 규칙은 `src/lutNames.ts`에서 관리합니다. 필름 이름은 유지하고 인화지만 약자로 표시합니다. 브랜드·Professional 표기, 공백·문장부호는 파일명에서 제외합니다. 파일명 변경은 LUT의 색변환 데이터를 바꾸지 않습니다.
+파일명 규칙은 `src/lutNames.ts`에서 관리합니다. 필름 이름은 유지하고 인화지만 약자로 표시합니다. 이름이 너무 길어지는 말은 줄입니다(`NegativeFilm`→`Neg`, `ColorMode`→`Color`, `CineBias`→`Cine`, `Expression`·끝의 `Experimental`→`Exp`). 브랜드·Professional 표기, 공백·문장부호는 파일명에서 제외합니다. 파일명 변경은 LUT의 색변환 데이터를 바꾸지 않습니다.
 
 | 출력 | 규칙 | 예시 |
 | --- | --- | --- |
@@ -9,6 +9,7 @@
 | 디지털 스캔 | 필름명 + DS | `C200DS.cube` |
 | 슬라이드 직접 스캔 | 필름명 + SL | `Velvia100SL.cube` |
 | 제공된 후지 시뮬레이션 | 시뮬레이션명 | `CLASSICCHROME.cube` |
+| 후지 레시피 | R + 레시피 이름, 20자까지 단어 단위로 자름 | `RPortra400V2.cube` |
 
 인화지 없는 디지털·슬라이드의 V-Log 파일에도 `VLOG`가 붙습니다. 제공된 후지 시뮬레이션 9종은 인화지를 사용하지 않고 S1II STD 파일만 제공합니다.
 

@@ -9,6 +9,7 @@ import { sampleText, type Locale, type Translate } from '../i18n'
 import { isMobileApp, reportDownload, saveFile, serverUrl } from '../platform.ts'
 import type { PutInfo } from '../PutGuide'
 import { CameraRegister } from '../CameraRegister'
+import { recipeFilename } from '../lutNames.ts'
 import { bakeRecipeCube, describeSettings, NEUTRAL_SETTINGS, RECIPE_MODEL, type Chrome, type DynamicRange, type RecipeSettings } from './model.ts'
 import { EXAMPLE_RECIPES, type ExampleRecipe } from './presets.ts'
 import { fieldsFromText, parseRecipeFields, type ParsedRecipe, type RecipeField } from './parse.ts'
@@ -28,8 +29,7 @@ const fromExample = (e: ExampleRecipe): Draft => ({ example: e.id, name: e.name,
 const fromSim = (base: string, name: string): Draft => ({ start: base, name, settings: { base, ...NEUTRAL_SETTINGS } })
 const fromSaved = (r: SavedRecipe): Draft => ({ id: r.id, name: r.name, settings: { ...r.settings }, exposure: r.exposure, note: r.note, source: r.source, notInLut: r.notInLut })
 const signed = (v: number) => (v > 0 ? '+' : '') + v
-const slug = (text: string) => text.normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 40)
-const cubeFilename = (name: string, base: string) => `RECIPE-${slug(name) || slug(simNames[base] || 'CUSTOM')}-STD.cube`
+const cubeFilename = (name: string, base: string) => recipeFilename(name, simNames[base] || '')
 
 /** Supplied simulation cubes, fetched once and verified against the catalog. */
 function useSimCubes(catalog: Catalog) {

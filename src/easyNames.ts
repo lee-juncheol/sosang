@@ -1,12 +1,13 @@
+import { fileWord } from './lutNames.ts'
 import type { Stock } from './types'
 
 const MAKER_PREFIX = new Set(['Sony', 'Ricoh', 'Leica'])
 
-/** Same rule as the studio: the full look name in ASCII letters and digits (Portra400.cube, LeicaVivid.cube).
+/** Same rule as the studio: the look name in ASCII letters and digits (Portra400.cube, LeicaVivid.cube).
  *  Generic maker colours start with the maker; Nikon and Fujifilm names already say whose they are. */
 export function easyFilename(stock: Pick<Stock, 'name' | 'type' | 'brand'>, kind: 'std' | 'vlog') {
   const maker = stock.type === 'supplied' && MAKER_PREFIX.has(stock.brand) && !stock.name.toLowerCase().startsWith(stock.brand.toLowerCase()) ? stock.brand : ''
-  const core = maker + stock.name.replace(/^(Kodak|Fujifilm) (Professional )?/i, '').replace(/[^A-Za-z0-9]/g, '')
+  const core = maker + fileWord(stock.name)
   return (core || 'sosang') + (kind === 'vlog' ? 'VLOG' : '') + '.cube'
 }
 
