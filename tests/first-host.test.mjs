@@ -37,6 +37,6 @@ test('the broken link GitHub made from the README opens the first page', async (
 });
 
 test('a link before Korean text is never bold: GitHub would read the asterisks as part of it', async () => {
-  for (const name of ['README.md', 'docs/cloudflare.md'])
+  for (const name of ['README.md', 'docs/development.md', 'docs/cloudflare.md'])
     assert.doesNotMatch(await readFile(new URL(`../${name}`, import.meta.url), 'utf8'), /https?:\/\/[^\s)>`]*\*\*[가-힣]/, name);
 });
