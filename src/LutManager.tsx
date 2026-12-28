@@ -5,7 +5,7 @@ import { CameraBusyOverlay } from './CameraBusyOverlay'
 import { FeatureGuide } from './FeatureGuide'
 import { SdCardManager } from './SdCardManager'
 import { NoCameraHelp } from './NoCameraHelp'
-import { CameraError, type CameraSeen, cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, listOutdated, type CameraLibrary, type CameraProgress } from './platform.ts'
+import { CameraError, type CameraSeen, cameraDelete, cameraListBackups, cameraListLuts, cameraLutName, cameraRearrange, cameraRegisterMany, cameraRestoreBackup, cubeSummary, type CameraBackup, FIRST_USER_ENTRY, isMobileApp, listOutdated, type CameraLibrary, type CameraProgress, usbReadRefused } from './platform.ts'
 import './lutManager.css'
 
 type Busy = null | { kind: 'reading' } | { kind: 'deleting'; indices: number[] } | { kind: 'adding'; indices: number[] } | { kind: 'restoring'; indices: number[] } | { kind: 'moving'; indices: number[] }
@@ -28,20 +28,24 @@ function styleLabel(t: Translate, code: number): string {
 /** LUT management: over USB (tether) or through the camera's settings file on a card. */
 export function LutManager({ locale, t }: { locale: Locale; t: Translate }) {
   const [source, setSource] = useState<'usb' | 'card'>('usb')
+  /** The card tab opened by itself because a G9II is connected. */
+  const [forG9, setForG9] = useState(false)
+  const choose = (next: 'usb' | 'card', g9 = false) => { setSource(next); setForG9(g9) }
   // A phone cannot open the card's folder, so only USB is offered there.
   if (isMobileApp()) return <UsbLutManager locale={locale} t={t}/>
   return <>
     <div className="colour-bar">
       <div className="colour-tabs" role="group" aria-label={t("LUT 넣는 방법")}>
-        <button type="button" aria-pressed={source === 'usb'} onClick={() => setSource('usb')}>{t("USB 연결")}</button>
-        <button type="button" aria-pressed={source === 'card'} onClick={() => setSource('card')}>{t("SD 카드")}</button>
+        <button type="button" aria-pressed={source === 'usb'} onClick={() => choose('usb')}>{t("USB 연결")}</button>
+        <button type="button" aria-pressed={source === 'card'} onClick={() => choose('card')}>{t("SD 카드")}</button>
       </div>
     </div>
-    {source === 'usb' ? <UsbLutManager locale={locale} t={t} onUseCard={() => setSource('card')}/> : <SdCardManager locale={locale} t={t}/>}
+    {forG9 && <p className="lut-manager-switched" role="status">{t("G9II는 SD 카드로 넣어요.")}</p>}
+    {source === 'usb' ? <UsbLutManager locale={locale} t={t} onUseCard={g9 => choose('card', g9)}/> : <SdCardManager locale={locale} t={t}/>}
   </>
 }
 
-function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate; onUseCard?: () => void }) {
+function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate; onUseCard?: (g9: boolean) => void }) {
   const [library, setLibrary] = useState<CameraLibrary | null>(null)
   const [busy, setBusy] = useState<Busy>(null)
   const [step, setStep] = useState<CameraProgress | null>(null)
@@ -82,7 +86,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
       const next = await cameraListLuts()
       setLibrary(next)
       setQueue(current => assignSlots(current.map(q => ({ ...q, slot: null })), next, null))
-    } catch (e) { fail(e) }
+    } catch (e) { if (onUseCard && usbReadRefused(e)) onUseCard(true); else fail(e) }
     finally { setBusy(null) }
   }
 
@@ -311,7 +315,7 @@ function UsbLutManager({ locale, t, onUseCard }: { locale: Locale; t: Translate;
       <p>{doneText}</p>
       <small>{t("바꾸기 전 카메라 설정 백업: {0}", [done.backup])}</small>
     </div>}
-    {error?.noCamera ? <NoCameraHelp t={t} seen={error.noCamera.seen} detail={error.detail} busy={!!busy} onRetry={() => void read()} onUseCard={onUseCard}/>
+    {error?.noCamera ? <NoCameraHelp t={t} seen={error.noCamera.seen} detail={error.detail} busy={!!busy} onRetry={() => void read()} onUseCard={onUseCard && (() => onUseCard(false))}/>
       : error && <div className="lut-manager-error" role="alert"><p>{error.text}</p><small>{error.detail}</small></div>}
 
     {library && <div className="lut-manager-body">

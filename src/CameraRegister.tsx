@@ -66,6 +66,8 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
   const [error, setError] = useState<{ text: string; detail: string; noCamera?: { seen: CameraSeen | null } } | null>(null)
   /** Set while registering into a card settings file instead of the camera over USB. */
   const [card, setCard] = useState<{ files: CardFile[]; path: string } | null>(null)
+  /** A G9II is connected: it takes LUTs from the card, so the panel offers that instead of USB. */
+  const [cardFirst, setCardFirst] = useState(false)
 
   useEffect(() => { setName(cameraLutName(filename)); setResult(null) }, [filename])
   useEffect(() => { setConfirmOverwrite(false) }, [slot])
@@ -105,7 +107,10 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
     try {
       const next = await cameraListLuts()
       adopt(next)
-    } catch (e) { fail(e) }
+    } catch (e) {
+      if (usbReadRefused(e) && !isMobileApp()) { setCardFirst(true); onCamera?.((e as CameraError).model!) }
+      else fail(e)
+    }
     finally { setPhase('idle') }
   }
 
@@ -167,13 +172,17 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
     : ''
   const userEntries = library?.entries.filter(e => e.inUse && e.index >= FIRST_USER_ENTRY && !library.locked.includes(e.index)) ?? []
 
-  return <section className="camera-register" aria-labelledby="camera-register-title" aria-busy={busy}>
+  return <section className={`camera-register${cardFirst ? ' card-first' : ''}`} aria-labelledby="camera-register-title" aria-busy={busy}>
     {phase === 'registering' && !card && <CameraBusyOverlay t={t} status={progress} step={step}/>}
     <div className="camera-register-heading">
       <h3 id="camera-register-title" className={labels ? 'sr-only' : undefined}>{t("카메라에 넣기")}</h3>
       {library && <span>{card ? `${library.camera.model} · ${t("카드 설정 파일")}` : `${library.camera.model} · ${t("펌웨어 {0}", [library.camera.firmware])}`}</span>}
     </div>
-    {!library ? <>
+    {!library ? cardFirst ? <>
+      <p className="camera-register-help" role="status">{t("G9II는 SD 카드로 넣어요. 카메라의 [카메라 설정을 저장/복원] → [저장]으로 설정을 카드에 저장한 뒤, 카드를 컴퓨터에 넣어 주세요.")}</p>
+      <button type="button" className="camera-register-primary" disabled={busy} onClick={() => void readCard()}>{t("SD 카드 설정 파일에 넣기")}</button>
+      <button type="button" className="camera-register-link" disabled={busy} onClick={() => { setCardFirst(false); setError(null) }}>{t("다른 방법 고르기")}</button>
+    </> : <>
       {!labels && <p className="camera-register-help">{t("USB로 연결한 LUMIX에 SD 카드 없이 바로 넣어요.")}</p>}
       <button type="button" className={labels ? 'camera-register-primary' : 'camera-register-secondary'} disabled={busy} onClick={() => void readLibrary()}>{labels ? labels.read : t("카메라에 넣기")}</button>
       {!isMobileApp() && (!labels || labels.card) && <><p className="camera-register-help">{labels?.card ? labels.card.help : t("카드의 카메라 설정 파일에 넣고, 카메라에서 [로드]로 불러와요.")}</p>
@@ -202,7 +211,7 @@ export function CameraRegister({ t, filename, format, ready, getCube, onCamera, 
         {phase === 'registering' ? t("넣는 중…") : card ? t("설정 파일에 넣기") : t("카메라에 넣기 (약 25초)")}
       </button>
       <button type="button" className="camera-register-link" disabled={busy} onClick={() => void readLibrary()}>{t("목록 다시 읽기")}</button>
-      <button type="button" className="camera-register-link" disabled={busy} onClick={() => { setCard(null); setLibrary(null); setResult(null); setError(null) }}>{card ? t("USB 연결로 바꾸기") : t("다른 방법 고르기")}</button>
+      <button type="button" className="camera-register-link" disabled={busy} onClick={() => { setCard(null); setCardFirst(false); setLibrary(null); setResult(null); setError(null) }}>{card ? t("USB 연결로 바꾸기") : t("다른 방법 고르기")}</button>
     </>}
     <p className="camera-register-status" role="status" aria-live="polite">{progress}</p>
     {result && <div className="camera-register-done" role="status">
