@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import worker from '../server/worker.mjs';
 import { APP_SERVER } from '../scripts/app-update.mjs';
 
@@ -24,4 +25,18 @@ test('files the installed apps read stay on the first address', async () => {
 test('sosang.app and test uploads never redirect', async () => {
   for (const host of ['https://sosang.app', 'https://t1a2b3c4d5e6-sosang.film-lab-jc.workers.dev'])
     for (const path of ['/', '/ko/', '/en/lumix-lut/']) assert.equal((await ask(host + path)).status, 200, host + path);
+});
+
+test('the broken link GitHub made from the README opens the first page', async () => {
+  for (const path of ['/**%EC%9E%85%EB%8B%88%EB%8B%A4', '/**이다', '/%2A%2A%EC%9E%85%EB%8B%88%EB%8B%A4']) {
+    const response = await ask(`https://sosang.app${path}`);
+    assert.equal(response.status, 301, path);
+    assert.equal(response.headers.get('Location'), 'https://sosang.app/');
+  }
+  assert.equal((await ask('https://sosang.app/luts/a*b.zip')).status, 200);
+});
+
+test('a link before Korean text is never bold: GitHub would read the asterisks as part of it', async () => {
+  for (const name of ['README.md', 'docs/cloudflare.md'])
+    assert.doesNotMatch(await readFile(new URL(`../${name}`, import.meta.url), 'utf8'), /https?:\/\/[^\s)>`]*\*\*[가-힣]/, name);
 });

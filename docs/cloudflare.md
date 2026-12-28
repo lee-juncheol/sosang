@@ -31,7 +31,7 @@ npm run cloudflare:login -- --device --browser=false --scopes account:read user:
 
 `server/worker.mjs`는 언어 자동 선택을 위한 `GET /api/locale`과 데스크톱 앱 업데이트 정보 `GET /app/latest.json`만 처리한다. `wrangler.jsonc`의 `run_worker_first: ["/api/locale", "/app/latest.json"]`로 두 경로만 Worker를 먼저 실행하고, 그 외 요청은 기존 정적 자산 제공을 유지한다. Worker에 전달된 다른 경로도 `env.ASSETS.fetch(request)`로 넘긴다. 바인딩은 정적 파일용 `ASSETS` 하나이며 데이터베이스·KV·유료 서비스 바인딩은 추가하지 않는다. 기존 `workers_scripts:write` 배포 권한을 그대로 사용한다. 이 구성은 Cloudflare의 [선택 경로 Worker 실행 및 자산 바인딩](https://developers.cloudflare.com/workers/static-assets/binding/)을 따른다.
 
-기본 공개 주소는 **https://sosang.app/**이다. 이 도메인은 Cloudflare 대시보드에서 sosang Worker에 연결되어 있다(`wrangler.jsonc`에는 적지 않았다). 같은 Worker의 `https://sosang.film-lab-jc.workers.dev/`(`workers_dev: true`)도 그대로 둔다. 도메인은 만료 등으로 끊길 수 있으므로, 코드(데스크톱 앱의 화면 데이터와 업데이트 주소, 릴리스 스크립트, 구주소 리디렉션)는 일부러 workers.dev 주소를 쓴다. 문서와 공유 링크에만 sosang.app을 쓴다. 새 Cloudflare 배포는 기존 Sites의 접근 권한이나 배포를 변경하지 않는다.
+기본 공개 주소는 [sosang.app](https://sosang.app/)이다. 이 도메인은 Cloudflare 대시보드에서 sosang Worker에 연결되어 있다(`wrangler.jsonc`에는 적지 않았다). 같은 Worker의 `https://sosang.film-lab-jc.workers.dev/`(`workers_dev: true`)도 그대로 둔다. 도메인은 만료 등으로 끊길 수 있으므로, 코드(데스크톱 앱의 화면 데이터와 업데이트 주소, 릴리스 스크립트, 구주소 리디렉션)는 일부러 workers.dev 주소를 쓴다. 문서와 공유 링크에만 sosang.app을 쓴다. 새 Cloudflare 배포는 기존 Sites의 접근 권한이나 배포를 변경하지 않는다.
 
 ## 데스크톱 앱
 

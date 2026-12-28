@@ -346,10 +346,18 @@ function movedPage(request, { hostname, pathname, search }) {
   return new Response(null, { status: 301, headers: { Location: `https://sosang.app${target}${search}`, 'Cache-Control': 'public, max-age=3600' } });
 }
 
+// GitHub once turned "**https://sosang.app/**입니다" in the README into a link to /**입니다, and
+// search engines still ask for it. No real path starts with two asterisks.
+const BROKEN_LINK = /^\/(?:\*|%2A){2}/i;
+function brokenLink(request, { pathname }) {
+  if (!BROKEN_LINK.test(pathname) || !['GET', 'HEAD'].includes(request.method)) return null;
+  return new Response(null, { status: 301, headers: { Location: 'https://sosang.app/', 'Cache-Control': 'public, max-age=3600' } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const moved = movedPage(request, url);
+    const moved = movedPage(request, url) || brokenLink(request, url);
     if (moved) return moved;
     const { pathname, hostname } = url;
     if (!isPreviewHost(hostname)) return productionFetch(request, env, ctx, pathname);
