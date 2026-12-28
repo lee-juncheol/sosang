@@ -23,7 +23,8 @@ import { foldAll, RawSection, soloOn, toggleSolo } from './RawSection'
 import { RawMenu, type MenuItem } from './RawMenu'
 import { menuPick, sectionReset } from './rawMenuEdits.ts'
 import { FAVORITE_FILMS_KEY, useFavorites } from './favorites'
-import { allLooks, lookLabel, RawPresets } from './RawPresets'
+import { allLooks, lookLabel } from './rawLookList.ts'
+import { RawPresets } from './RawPresets'
 import { RawFilmstrip } from './RawFilmstrip'
 import { DenoiseDialog, ExportDialog, PartsDialog, PresetDialog, ShortcutsDialog, type Saving } from './RawDialogs'
 import { RawImportDialog, type ImportResult } from './RawImport'
@@ -450,7 +451,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     finally { setInstalling(false) }
   }
 
-  const lutName = (id: string | null) => { const found = looks.find(l => l.stock.id === id); return found ? lookLabel(found) : null }
+  const lutName = (id: string | null) => { const found = looks.find(l => l.stock.id === id); return found ? lookLabel(found, t) : null }
 
   /** How one photo is cropped and sized in the export that is set up. */
   const planOf = (choice: Edit, width: number, height: number) => exportPlan(choice, saving.use, saving.longEdge, cutAll, saving.frame.on ? saving.frame : null, width, height)
@@ -840,7 +841,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {savedFile && !justCleared && !busy && <button type="button" className="raw-undo" onClick={() => { rawReveal(savedFile).catch(e => fail(e, folderName(savedFile))) }}>{t('폴더 열기')}</button>}
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
-      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={lookLabel}
+      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={look => lookLabel(look, t)}
         onPick={lookId => { change({ look: lookId, paper: null }); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
           onPointerDown={e => grab(e, null)}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}
@@ -958,7 +959,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     {dialog === 'preset' && <PresetDialog t={t} preset={presetOpen} name={presetOpen?.name ?? (lutName(edit.look) || t('내 프리셋 {0}', [presets.length + 1]))} initial={presetOpen?.parts ?? COPIED} canUse={!!active} onSave={savePreset} onClose={() => setDialog(null)}
       onDelete={() => { setDialog(null); if (presetOpen) removePreset(presetOpen) }}/>}
     {dialog === 'import' && <RawImportDialog t={t} recent={recent.folder} onClose={() => setDialog(null)} onDone={result => void openImported(result)}
-      presets={[...presets.map(p => ({ value: MY_PRESET + p.id, label: p.name, own: true })), ...looks.filter(l => favorites.ids.has(l.stock.id)).map(l => ({ value: l.stock.id, label: lookLabel(l), own: false }))]}/>}
+      presets={[...presets.map(p => ({ value: MY_PRESET + p.id, label: p.name, own: true })), ...looks.filter(l => favorites.ids.has(l.stock.id)).map(l => ({ value: l.stock.id, label: lookLabel(l, t), own: false }))]}/>}
     {dialog === 'keys' && <ShortcutsDialog t={t} mac={isMac} onClose={() => setDialog(null)}/>}
     {dialog === 'denoise' && <DenoiseDialog t={t} onClose={() => setDialog(null)} onConfirm={() => void installDenoiser()}/>}
     {dialog === 'export' && <ExportDialog t={t} count={targets.length} folder={destination && folderName(destination)} saving={saving} onSaving={setSaving} photo={shot} size={savedSize} own={targets.filter(path => ownRatio(complete(edits[path]), saving.use)).length} cutAll={cutAll} onCutAll={setCutAll} lines={(frame: Frame) => info ? captionLines(info, lutName(edit.look), frame.items) : []} onFolder={() => void chooseDestination()} onExport={() => void save()} onClose={() => setDialog(null)}/>}
