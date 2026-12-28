@@ -92,9 +92,9 @@ pub async fn raw_import_list(folder: String) -> Result<Vec<import::Candidate>, C
     blocking(move || Ok(import::candidates(folder.as_ref())?)).await
 }
 
-/// Which photos (path and folder below `destination`) were brought there before.
+/// Which photos (path and folder below `destination`) were brought there before, and what is missing beside them.
 #[tauri::command]
-pub async fn raw_import_known(items: Vec<(String, String)>, destination: String) -> Result<Vec<String>, CommandError> {
+pub async fn raw_import_known(items: Vec<(String, String)>, destination: String) -> Result<Vec<import::Known>, CommandError> {
     blocking(move || Ok(import::known(&items, destination.as_ref()))).await
 }
 
