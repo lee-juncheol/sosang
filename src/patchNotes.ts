@@ -11,6 +11,17 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-29-1.5.0', date: '2026-12-29', app: '1.5.0', items: {
+    ko: ['[RAW 현상]이 카메라의 i.Dynamic 설정을 따라 어두운 곳을 밝혀요. [기본]의 i.Dynamic 스위치로 켜고 꺼요.',
+      '카메라에서 LUT를 쓴 RAW는 처음 고른 LUT가 카메라와 같은 강도로 시작해요.',
+      '[RAW 현상]의 프리셋에 sosang 색감 9가지가 들어갔어요. 한국어와 영어 이름으로 찾을 수 있어요.',
+      'RAW를 이미 가져왔어도, 옆에 빠진 JPG나 XMP를 다시 가져와 채울 수 있어요.',
+      'LUMIX G9II를 USB로 연결하면 SD 카드로 LUT를 넣는 화면으로 이어져요.'],
+    en: ['The [RAW] tab follows the camera\'s i.Dynamic setting and lifts the shadows. Switch it on or off with i.Dynamic under [Basic].',
+      'For a RAW photo taken with a LUT in the camera, the first LUT you pick starts at the same strength.',
+      'The nine sosang looks are now among the presets of the [RAW] tab, and you can find them by their Korean or English names.',
+      'If a RAW photo is already imported, importing again fills in a JPG or XMP that is missing beside it.',
+      'Connecting a LUMIX G9II over USB now leads you to adding LUTs with the SD card.'] } },
   { id: '2026-12-27-1.4.1', date: '2026-12-27', app: '1.4.1', items: {
     ko: ['프레임을 넣어 저장한 사진의 긴 변이 고른 크기에 정확히 맞아요.',
       'LUMIX G9II를 USB로 연결했을 때 LUT 목록을 한 번 더 읽어 봐요. 읽히지 않으면 SD 카드로 넣는 방법을 알려 줘요.',
