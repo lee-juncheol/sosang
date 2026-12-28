@@ -27,6 +27,15 @@ pub struct Imported {
     pub copied: bool,
 }
 
+/// A photo that is at the destination already.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Known {
+    pub path: String,
+    /// What the source has beside it and the destination does not ("JPG", "XMP"), and its size.
+    pub missing: Vec<String>,
+    pub bytes: u64,
+}
+
 /// What belongs to a RAW file under the same name: the camera's own picture and Lightroom's settings.
 const BESIDE_RAW: &[&str] = &["JPG", "JPEG", "HIF", "HEIC", "HEIF", "WEBP", "XMP"];
 
@@ -140,9 +149,25 @@ fn present(photo: &Path, folder: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The files beside `photo` that its copy `there` lacks, with the names they get. A name that is
+/// taken stays as it is. The app's own settings are left out: it removes that file when a photo is
+/// reset, and the one on the card would bring the old settings back.
+fn missing(photo: &Path, there: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let own = sidecar::file_for(photo);
+    let beside = companions(photo).into_iter().filter(|file| *file != own).collect();
+    as_named(beside).into_iter().filter_map(|file| { let to = there.with_extension(file.extension()?); (!to.exists()).then_some((file, to)) }).collect()
+}
+
 /// Which of the photos (path and folder below `destination`) are at the destination already.
-pub fn known(items: &[(String, String)], destination: &Path) -> Vec<String> {
-    items.iter().filter(|(path, sub)| place(destination, sub).is_ok_and(|folder| present(Path::new(path), &folder).is_some())).map(|(path, _)| path.clone()).collect()
+pub fn known(items: &[(String, String)], destination: &Path) -> Vec<Known> {
+    let one = |(path, sub): &(String, String)| {
+        let photo = Path::new(path);
+        let files = missing(photo, &present(photo, &place(destination, sub).ok()?)?);
+        let bytes = files.iter().filter_map(|(from, _)| fs::metadata(from).ok()).map(|m| m.len()).sum();
+        let missing = files.iter().filter_map(|(from, _)| Some(from.extension()?.to_str()?.to_ascii_uppercase())).collect();
+        Some(Known { path: path.clone(), missing, bytes })
+    };
+    items.iter().filter_map(one).collect()
 }
 
 static STAGE: AtomicU64 = AtomicU64::new(0);
@@ -178,7 +203,8 @@ fn copy(from: &Path, to: &Path) -> Result<(), Error> {
 }
 
 /// Copy one photo and what belongs to it into `destination/sub`. All of them get the same number
-/// when the name is taken by another photo.
+/// when the name is taken by another photo. A photo that is there already stays as it is and only
+/// gets the pictures and settings of others that are missing beside it.
 pub fn import(photo: &Path, destination: &Path, sub: &str) -> Result<Imported, Error> {
     if !scan::is_developable(photo) {
         return Err(Error::Unsupported);
@@ -190,6 +216,9 @@ pub fn import(photo: &Path, destination: &Path, sub: &str) -> Result<Imported, E
     fs::create_dir_all(&folder).map_err(|e| Error::Write(e.to_string()))?;
     let done = |path: PathBuf, copied| Ok(Imported { path: path.to_string_lossy().into_owned(), copied });
     if let Some(there) = present(photo, &folder) {
+        for (from, to) in missing(photo, &there) {
+            copy(&from, &to)?;
+        }
         return done(there, false);
     }
     let beside = as_named(companions(photo));
@@ -255,7 +284,8 @@ mod tests {
         assert_eq!((Path::new(&first.path), first.copied), (there.join("P1.RW2").as_path(), true));
         assert_eq!(names(&there), ["P1.JPG", "P1.RW2", "P1.RW2.sosang", "P1.xmp"]);
         assert_eq!(fs::metadata(&first.path).unwrap().modified().unwrap(), day);
-        assert_eq!(known(&items, &pictures).len(), 1);
+        let whole = |all: Vec<Known>| all.len() == 1 && all[0].missing.is_empty() && all[0].bytes == 0;
+        assert!(whole(known(&items, &pictures)));
         assert_eq!(import(&photo, &pictures, sub).unwrap(), Imported { copied: false, ..first });
         assert_eq!(names(&there).len(), 4);
 
@@ -266,9 +296,48 @@ mod tests {
         let second = import(&photo, &pictures, sub).unwrap();
         assert!(second.path.ends_with("P1_1.RW2") && there.join("P1_1.JPG").is_file() && there.join("P1_1.RW2.sosang").is_file());
         assert_eq!(fs::read(there.join("P1.RW2")).unwrap(), vec![1u8; 200_000]);
-        assert_eq!(known(&items, &pictures).len(), 1);
+        assert!(whole(known(&items, &pictures)));
         assert_eq!(names(&card).len(), 5);
         assert!(names(&there).iter().all(|n| !n.ends_with(".tmp")));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_photo_that_is_there_gets_only_what_is_missing_beside_it() {
+        let root = folder("fill");
+        let (card, there) = (root.join("DCIM/100_PANA"), root.join("Pictures"));
+        let photo = card.join("P1.RW2");
+        fs::write(&photo, vec![1u8; 200_000]).unwrap();
+        fs::write(card.join("P1.JPG"), [2u8; 50]).unwrap();
+        fs::write(card.join("P1.xmp"), "x").unwrap();
+        fs::write(card.join("P1.RW2.sosang"), "{}").unwrap();
+        let items = [(photo.to_string_lossy().into_owned(), String::new())];
+        let day = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+
+        // Only the RAW, brought there by something else.
+        fs::copy(&photo, there.join("P1.RW2")).unwrap();
+        File::options().write(true).open(there.join("P1.RW2")).unwrap().set_modified(day).unwrap();
+        assert_eq!(known(&items, &there), [Known { path: items[0].0.clone(), missing: vec!["JPG".into(), "XMP".into()], bytes: 51 }]);
+        let filled = import(&photo, &there, "").unwrap();
+        assert_eq!((Path::new(&filled.path), filled.copied), (there.join("P1.RW2").as_path(), false));
+        assert_eq!(names(&there), ["P1.JPG", "P1.RW2", "P1.xmp"]);
+        assert_eq!(fs::metadata(there.join("P1.RW2")).unwrap().modified().unwrap(), day);
+        assert!(known(&items, &there)[0].missing.is_empty());
+
+        // A picture changed there keeps its name and content.
+        fs::write(there.join("P1.JPG"), [7u8; 9]).unwrap();
+        assert!(known(&items, &there)[0].missing.is_empty());
+        import(&photo, &there, "").unwrap();
+        assert_eq!(fs::read(there.join("P1.JPG")).unwrap(), [7u8; 9]);
+
+        // The photo has a number there: so do the files, and those of the other photo stay.
+        fs::write(there.join("P1.RW2"), vec![9u8; 200_000]).unwrap();
+        fs::copy(&photo, there.join("P1_1.RW2")).unwrap();
+        assert_eq!(known(&items, &there)[0].missing, ["JPG", "XMP"]);
+        assert!(import(&photo, &there, "").unwrap().path.ends_with("P1_1.RW2"));
+        assert_eq!(names(&there), ["P1.JPG", "P1.RW2", "P1.xmp", "P1_1.JPG", "P1_1.RW2", "P1_1.xmp"]);
+        assert_eq!((fs::read(there.join("P1_1.JPG")).unwrap(), fs::read(there.join("P1.JPG")).unwrap()), (vec![2u8; 50], vec![7u8; 9]));
+        assert_eq!(names(&card).len(), 4);
         fs::remove_dir_all(root).unwrap();
     }
 

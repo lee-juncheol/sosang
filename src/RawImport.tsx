@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Translate } from './i18n'
-import { CourierError, courierPickFolder, rawCards, rawImport, rawImportKnown, rawImportList, type ImportPhoto, type PhotoCard } from './platform.ts'
+import { CourierError, courierPickFolder, rawCards, rawImport, rawImportKnown, rawImportList, type ImportKnown, type ImportPhoto, type PhotoCard } from './platform.ts'
 import { Dialog } from './RawDialogs'
 import { Thumb } from './RawFilmstrip'
 import { folderName } from './courierUtils.ts'
@@ -31,7 +31,9 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
   const [settings, setSettings] = useState(readSettings)
   /** Photos without a check mark. */
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set())
-  const [known, setKnown] = useState<ReadonlySet<string>>(() => new Set())
+  /** Photos that are at the destination, and those of them the user wants the missing files for. */
+  const [found, setFound] = useState<ReadonlyMap<string, ImportKnown>>(() => new Map())
+  const [fill, setFill] = useState<ReadonlySet<string>>(() => new Set())
   const [checking, setChecking] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [error, setError] = useState('')
@@ -45,7 +47,7 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
   async function open(folder: string, from: 'copy' | 'add') {
     const now = ++turn.current
     touched.current = true
-    setSource(folder); setMode(from); setPhotos([]); setOff(new Set()); setKnown(new Set()); setError(''); setReading(true); last.current = null
+    setSource(folder); setMode(from); setPhotos([]); setOff(new Set()); setFill(new Set()); setFound(new Map()); setError(''); setReading(true); last.current = null
     try { const found = await rawImportList(folder); if (now === turn.current) setPhotos(found) }
     catch { if (now === turn.current) setError(t('폴더를 열 수 없어요: {0}', [folderName(folder)])) }
     finally { if (now === turn.current) setReading(false) }
@@ -64,12 +66,12 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
     return () => { live = false; window.clearInterval(timer) }
   }, [])
   useEffect(() => {
-    setKnown(new Set()); setChecking(false)
+    setFound(new Map()); setChecking(false)
     if (mode !== 'copy' || !destination || !photos.length) return
     let live = true
     setChecking(true)
     rawImportKnown(photos.map(p => [p.path, dayFolder(dayOf(p), byDate)]), destination)
-      .then(found => { if (live) setKnown(new Set(found)) }, () => {})
+      .then(all => { if (live) setFound(new Map(all.map(k => [k.path, k]))) }, () => {})
       .finally(() => { if (live) setChecking(false) })
     return () => { live = false }
   }, [photos, mode, destination, byDate])
@@ -84,9 +86,15 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
 
   const days = useMemo(() => byDay(photos), [photos])
   const order = useMemo(() => days.flatMap(d => d.photos.map(p => p.path)), [days])
-  const chosen = useMemo(() => days.flatMap(d => d.photos).filter(p => !off.has(p.path) && !known.has(p.path)), [days, off, known])
-  const bytes = chosen.reduce((sum, p) => sum + p.bytes, 0)
-  const check = (paths: string[], on: boolean) => setOff(old => { const next = new Set(old); for (const path of paths) if (on) next.delete(path); else next.add(path); return next })
+  const there = (path: string) => found.get(path)?.missing.length === 0
+  /** Files that are missing beside a photo at the destination may have been deleted on purpose, so they wait for a check mark. */
+  const ticked = (path: string) => found.has(path) ? !there(path) && fill.has(path) : !off.has(path)
+  const chosen = days.flatMap(d => d.photos).filter(p => ticked(p.path))
+  const bytes = chosen.reduce((sum, p) => sum + (found.get(p.path) ?? p).bytes, 0)
+  const check = (paths: string[], on: boolean) => {
+    const change = (add: boolean) => (old: ReadonlySet<string>) => { const next = new Set(old); for (const path of paths) if (add) next.add(path); else next.delete(path); return next }
+    setOff(change(!on)); setFill(change(on))
+  }
   /** Shift takes everything since the last click along. */
   function toggle(path: string, on: boolean, range: boolean) {
     const from = range && last.current ? order.indexOf(last.current) : -1, to = order.indexOf(path)
@@ -130,17 +138,17 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
       <div className="raw-import-photos">
         <div className="raw-import-bar">
           <div className="courier-segmented" role="group" aria-label={t('가져오는 방법')}>{([['copy', '복사'], ['add', '추가']] as const).map(([id, label]) => <button key={id} type="button" className={mode === id ? 'active' : ''} aria-pressed={mode === id} disabled={busy} onClick={() => setMode(id)}>{t(label)}</button>)}</div>
-          <button type="button" className="raw-link" disabled={busy || !photos.length} onClick={() => setOff(new Set())}>{t('모두 선택')}</button>
-          <button type="button" className="raw-link" disabled={busy || !photos.length} onClick={() => setOff(new Set(order))}>{t('선택 안 함')}</button>
+          <button type="button" className="raw-link" disabled={busy || !photos.length} onClick={() => check(order, true)}>{t('모두 선택')}</button>
+          <button type="button" className="raw-link" disabled={busy || !photos.length} onClick={() => check(order, false)}>{t('선택 안 함')}</button>
         </div>
         <div className="raw-import-grid">
           {!photos.length && <p>{reading ? t('사진 목록을 읽는 중…') : source ? !error && t('이 폴더에는 열 수 있는 사진이 없어요') : t('카드나 폴더를 고르세요')}</p>}
-          {days.map(({ day, photos: list }) => { const free = list.filter(p => !known.has(p.path)); return <section key={day}>
-            <label className="courier-check"><input type="checkbox" disabled={busy || !free.length} checked={free.length > 0 && free.every(p => !off.has(p.path))} onChange={e => check(list.map(p => p.path), e.target.checked)}/>{day || t('날짜 없음')}<small>{list.length}</small></label>
-            <ul>{list.map(photo => { const there = known.has(photo.path); return <li key={photo.path}><label className={there ? 'there' : off.has(photo.path) ? 'off' : ''} title={photo.name}>
+          {days.map(({ day, photos: list }) => { const free = list.filter(p => !there(p.path)); return <section key={day}>
+            <label className="courier-check"><input type="checkbox" disabled={busy || !free.length} checked={free.length > 0 && free.every(p => ticked(p.path))} onChange={e => check(list.map(p => p.path), e.target.checked)}/>{day || t('날짜 없음')}<small>{list.length}</small></label>
+            <ul>{list.map(photo => { const whole = there(photo.path), on = ticked(photo.path), missing = found.get(photo.path)?.missing ?? []; return <li key={photo.path}><label className={whole ? 'there' : on ? '' : 'off'} title={photo.name}>
               <Thumb photo={photo}/>
-              <input type="checkbox" aria-label={photo.name} disabled={busy || there} checked={!there && !off.has(photo.path)} onChange={() => {}} onClick={e => toggle(photo.path, e.currentTarget.checked, e.shiftKey)}/>
-              {there && <em>{t('가져옴')}</em>}
+              <input type="checkbox" aria-label={photo.name} disabled={busy || whole} checked={on} onChange={() => {}} onClick={e => toggle(photo.path, e.currentTarget.checked, e.shiftKey)}/>
+              {whole ? <em>{t('가져옴')}</em> : missing.length > 0 && <em>+{missing.join('·')}</em>}
               <span>{photo.name}</span>
             </label></li> })}</ul>
           </section> })}
@@ -151,7 +159,7 @@ export function RawImportDialog({ t, recent, presets, onDone, onClose }: { t: Tr
           <h3>{t('저장할 폴더')}</h3>
           <button type="button" className="courier-folder" title={destination ?? undefined} disabled={busy} onClick={() => void pickDestination()}>{destination ? folderName(destination) : t('폴더 선택')}</button>
           <label className="courier-check"><input type="checkbox" checked={byDate} disabled={busy} onChange={e => setSettings(s => ({ ...s, byDate: e.target.checked }))}/>{t('날짜별 폴더')}</label>
-          {byDate && days.length > 0 && <ul className="raw-import-days">{days.map(({ day, photos: list }) => { const count = list.filter(p => !off.has(p.path) && !known.has(p.path)).length; return count > 0 && <li key={day}><span>{dayFolder(day, true) || (destination ? folderName(destination) : '')}</span><b>{count}</b></li> })}</ul>}
+          {byDate && days.length > 0 && <ul className="raw-import-days">{days.map(({ day, photos: list }) => { const count = list.filter(p => ticked(p.path)).length; return count > 0 && <li key={day}><span>{dayFolder(day, true) || (destination ? folderName(destination) : '')}</span><b>{count}</b></li> })}</ul>}
         </>}
         <h3>{t('가져오면서 적용')}</h3>
         <select aria-label={t('프리셋')} value={preset} disabled={busy} onChange={e => setSettings(s => ({ ...s, preset: e.target.value }))}>

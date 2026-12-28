@@ -351,9 +351,11 @@ export const rawCards = () => courierCall<PhotoCard[]>('raw_cards')
 /** A photo to import; `bytes` counts the files that go along with it, `taken` is "YYYY:MM:DD HH:MM:SS". */
 export type ImportPhoto = CourierPhoto & { bytes: number; taken: string | null }
 export const rawImportList = (folder: string) => courierCall<ImportPhoto[]>('raw_import_list', { folder })
-/** Paths of the photos that are at the destination already; items are path and folder below it. */
-export const rawImportKnown = (items: [string, string][], destination: string) => courierCall<string[]>('raw_import_known', { items, destination })
-/** Copy one photo into the folder `sub` of the destination; `copied` is false when it was there. */
+/** A photo that is at the destination already. `missing`: what the source has beside it and the destination does not ("JPG"), `bytes` its size. */
+export type ImportKnown = { path: string; missing: string[]; bytes: number }
+/** Items are path and folder below the destination. */
+export const rawImportKnown = (items: [string, string][], destination: string) => courierCall<ImportKnown[]>('raw_import_known', { items, destination })
+/** Copy one photo into the folder `sub` of the destination; `copied` is false when it was there and at most got what was missing beside it. */
 export const rawImport = (path: string, destination: string, sub: string) => courierCall<{ path: string; copied: boolean }>('raw_import', { path, destination, sub })
 /** Settings files next to the photos; `path` is null when the photo has another name now. */
 export type RawFoundEdit = { file: string; path: string | null; id: string; saved: number; newer: boolean; edit: unknown }
