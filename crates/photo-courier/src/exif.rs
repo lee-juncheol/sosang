@@ -219,7 +219,35 @@ impl<'a> Tiff<'a> {
             focal_length: ratio(0x920A).map(|(n, d)| n as f64 / d as f64),
             iso: exif.and_then(|ifd| self.int(ifd, 0x8827)),
             taken: exif.and_then(|ifd| self.text(ifd, 0x9003)),
+            dynamic: self.maker(0x0079).filter(|v| (1..=3).contains(v)).map_or(0, |v| v as u8),
+            lut_strength: self.lut_strength(),
         }
+    }
+
+    /// Panasonic's own directory (names as in ExifTool); its offsets count from the start of the block.
+    fn maker_ifd(&self) -> Option<usize> {
+        let e = self.find(self.sub_ifd(self.ifd0()?, IFD_EXIF)?, 0x927C)?;
+        let at = self.u32(e.at + 8)? as usize;
+        self.data.get(at..at.checked_add(12)?)?.starts_with(b"Panasonic\0").then_some(at + 12)
+    }
+
+    fn maker(&self, tag: u16) -> Option<u32> {
+        let e = self.find(self.maker_ifd()?, tag)?;
+        match e.kind {
+            1 => self.data.get(e.at + 8).map(|&v| v.into()),
+            3 => self.u16(e.at + 8).map(u32::from),
+            _ => None,
+        }
+    }
+
+    /// Percent of the LUT the photo was taken with. With two LUTs one number does not say it.
+    fn lut_strength(&self) -> Option<u8> {
+        let ifd = self.maker_ifd()?;
+        self.text(ifd, 0x00F1)?;
+        if self.text(ifd, 0x00F4).is_some() {
+            return None;
+        }
+        self.maker(0x00F3).filter(|v| (1..=100).contains(v)).map(|v| v as u8)
     }
 }
 
@@ -304,6 +332,10 @@ pub struct CameraInfo {
     pub iso: Option<u32>,
     /// "YYYY:MM:DD HH:MM:SS" as the camera wrote it.
     pub taken: Option<String>,
+    /// i.Dynamic when the photo was taken: 0 off, 1 low, 2 standard, 3 high.
+    pub dynamic: u8,
+    /// Strength in percent of the camera's LUT, when one was on.
+    pub lut_strength: Option<u8>,
 }
 
 /// Copy of the TIFF block for pixels that are already upright and `width`×`height`:
@@ -406,6 +438,34 @@ pub(crate) mod tests {
         t.extend(b"Panasonic\0");
         t.extend(thumb);
         t
+    }
+
+    #[test]
+    fn reads_the_makers_settings() {
+        // IFD0 {ExifIFD}, Exif {MakerNote}, the maker's directory and its texts.
+        let block = |lut2: &[u8; 6]| {
+            let mut t = b"II*\0\x08\0\0\0".to_vec();
+            let entry = |t: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32| {
+                t.extend(tag.to_le_bytes()); t.extend(kind.to_le_bytes()); t.extend(count.to_le_bytes()); t.extend(value.to_le_bytes());
+            };
+            t.extend([1, 0]); entry(&mut t, IFD_EXIF, 4, 1, 26); t.extend([0; 4]);
+            t.extend([1, 0]); entry(&mut t, 0x927C, 7, 90, 44); t.extend([0; 4]);
+            t.extend(b"Panasonic\0\0\0"); t.extend([4, 0]);
+            entry(&mut t, 0x0079, 3, 1, 3); entry(&mut t, 0x00F1, 2, 6, 110); entry(&mut t, 0x00F3, 1, 1, 80); entry(&mut t, 0x00F4, 2, 6, 116);
+            t.extend([0; 4]); t.extend(b"A.cube"); t.extend(lut2);
+            t
+        };
+        let one = block(&[0; 6]);
+        let info = Tiff::new(&one).unwrap().info();
+        assert_eq!((info.dynamic, info.lut_strength), (3, Some(80)));
+        assert_eq!(Tiff::new(&block(b"B.cube")).unwrap().info().lut_strength, None);
+        // Cut short anywhere, it reads as absent.
+        for end in 8..one.len() {
+            let _ = Tiff::new(&one[..end]).map(|t| t.info());
+        }
+        let plain = sample_tiff(true, 1, &[0xFF, 0xD8]);
+        let info = Tiff::new(&plain).unwrap().info();
+        assert_eq!((info.dynamic, info.lut_strength), (0, None));
     }
 
     #[test]

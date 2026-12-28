@@ -21,6 +21,13 @@ const BASE_GAIN: f32 = 1.8;
 const BASE_EXPOSURE: f32 = -0.15;
 /// Preview values are stored as `linear / RANGE` in 16 bits, unless `Linear::range` is larger.
 pub const RANGE: f32 = 4.0;
+/// Stops that i.Dynamic (low, standard, high) adds at −7, −6 … +2 stops from 18 % grey. Medians of
+/// 120 DC-S1M2 photos each, RW2 against the camera's own JPG.
+const DYNAMIC: [[f32; 10]; 3] = [
+    [0.62, 0.62, 0.62, 0.60, 0.59, 0.42, 0.21, 0.05, 0.0, 0.0],
+    [0.92, 0.92, 0.87, 0.85, 0.80, 0.59, 0.33, 0.11, 0.0, 0.0],
+    [1.30, 1.30, 1.26, 1.27, 1.21, 0.92, 0.55, 0.21, 0.03, 0.0],
+];
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// The AI result of the last file, so changing sliders does not run the model again.
 static DENOISED: Mutex<Option<(PathBuf, Option<std::time::SystemTime>, Arc<Vec<u16>>)>> = Mutex::new(None);
@@ -180,6 +187,17 @@ pub struct Stages {
     blacks: f32,
     contrast_dark: f32,
     contrast_light: f32,
+}
+
+/// How much brighter i.Dynamic makes a colour of `level` stops from 18 % grey, as a factor.
+fn dynamic_gain(level: f32, table: &[f32; 10]) -> f32 {
+    let x = (level + 7.0).clamp(0.0, 9.0);
+    let i = (x as usize).min(8);
+    let at = |i: isize| table[i.clamp(0, 9) as usize];
+    let (t, i) = (x - i as f32, i as isize);
+    // Catmull-Rom, so the curve has no corners.
+    let (a, b, c, d) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+    (b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))).max(0.0).exp2()
 }
 
 fn smooth(x: f32) -> f32 {
@@ -459,6 +477,12 @@ pub fn embedded_jpeg(data: &[u8]) -> Option<&[u8]> {
     ifd0_value(data, 0x002e).filter(|j| j.starts_with(&[0xff, 0xd8]))
 }
 
+/// Strength in percent of the camera's LUT an RW2 was taken with; the start of the file is enough.
+pub fn lut_strength(data: &[u8]) -> Option<u8> {
+    let jpeg = embedded_jpeg(data)?;
+    exif::Tiff::new(jpeg.get(exif::jpeg_header(jpeg)?.exif?)?)?.info().lut_strength
+}
+
 /// Small upright JPG of a photo; of a RAW file from the picture the camera or Lightroom put into it.
 pub fn thumbnail(data: Vec<u8>, edge: usize) -> Result<Vec<u8>, Error> {
     if data.starts_with(&[0xff, 0xd8]) || image::is_webp(&data) || crate::heif::sniff(&data) {
@@ -530,6 +554,8 @@ struct Sensor {
     orientation: u16,
     exif: Option<Vec<u8>>,
     lens: Option<Correction>,
+    /// What the camera's i.Dynamic did to its own JPG, see `DYNAMIC`.
+    dynamic: Option<&'static [f32; 10]>,
     /// The AI picture (camera RGB, cropped size) and how much of it to use, 0…1.
     ai: Option<(Arc<Vec<u16>>, f32)>,
 }
@@ -567,6 +593,7 @@ impl Sensor {
             orientation: photo.orientation,
             exif: photo.exif,
             lens: None,
+            dynamic: None,
             ai: None,
         })
     }
@@ -660,7 +687,18 @@ impl Sensor {
         let gain = BASE_GAIN * dng.map_or(1.0, |d| (d.exposure - BASE_EXPOSURE).exp2());
         let stride = raw.width;
         let rawler::RawImageData::Integer(px) = raw.data else { return Err(Error::Unsupported) };
-        Ok(Sensor { px, stride, cfa: raw.camera.cfa, x0, y0, width, height, black, scale, wb, matrix, gain, mosaic, rendered: false, orientation, exif, lens, ai: None })
+        Ok(Sensor { px, stride, cfa: raw.camera.cfa, x0, y0, width, height, black, scale, wb, matrix, gain, mosaic, rendered: false, orientation, exif, lens, dynamic: None, ai: None })
+    }
+
+    fn info(&self) -> exif::CameraInfo {
+        let info = self.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
+        // A finished picture has the camera's settings in it already.
+        if self.rendered { exif::CameraInfo { dynamic: 0, lut_strength: None, ..info } } else { info }
+    }
+
+    /// Lift the shadows as the camera's i.Dynamic did.
+    fn follow_dynamic(&mut self, on: bool) {
+        self.dynamic = (self.info().dynamic as usize).checked_sub(1).filter(|_| on).and_then(|i| DYNAMIC.get(i));
     }
 
     /// One sensor value in 0…1 after white balance, clipped so blown highlights stay neutral.
@@ -727,7 +765,11 @@ impl Sensor {
     #[inline]
     fn scene(&self, c: [f32; 3]) -> [f32; 3] {
         let m = &self.matrix;
-        [0, 1, 2].map(|i| (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]) * self.gain)
+        let c = [0, 1, 2].map(|i| (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2]) * self.gain);
+        let Some(table) = self.dynamic else { return c };
+        let y = c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
+        let gain = dynamic_gain((y.max(1e-6) / 0.18).log2(), table);
+        c.map(|v| v * gain)
     }
 
     /// Malvar–He–Cutler demosaic of one pixel; edges mirror by two to keep the filter pattern.
@@ -964,8 +1006,9 @@ fn shrunk(sensor: &Sensor, max_edge: usize, correct_lens: bool) -> (Vec<[f32; 3]
     (small, w, h)
 }
 
-pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount: f32, paths: Option<&denoise::Paths>) -> Result<Linear, Error> {
+pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, dynamic: bool, denoise_amount: f32, paths: Option<&denoise::Paths>) -> Result<Linear, Error> {
     let mut sensor = Sensor::open(path)?;
+    sensor.follow_dynamic(dynamic);
     sensor.denoise(path, denoise_amount, paths)?;
     let range = if sensor.rendered { RENDERED_RANGE } else { RANGE * (sensor.gain / BASE_GAIN).max(1.0) };
     let upright = |edge: usize| {
@@ -984,7 +1027,7 @@ pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, denoise_amount:
     };
     let (data, uw, uh) = upright(max_edge);
     let (small, small_width, small_height) = upright(effects::HALO_EDGE);
-    let info = sensor.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
+    let info = sensor.info();
     let (full_width, full_height) = upright_size(sensor.width, sensor.height, sensor.orientation);
     Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), rendered: sensor.rendered, range, width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
 }
@@ -1044,6 +1087,8 @@ pub struct Output {
     pub webp: Option<u8>,
     /// Correct lens distortion when the file has the values.
     pub lens: bool,
+    /// Lift the shadows as the camera's i.Dynamic did.
+    pub dynamic: bool,
     pub effects: Effects,
 }
 
@@ -1133,6 +1178,7 @@ fn finish(mut image: Rgb, output: &Output, caption: Option<&[u8]>) -> Rgb {
 /// Develop the whole file at full resolution into a JPG (or WebP, see `Output::webp`). `caption` is the frame's text mask.
 pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output, caption: Option<&[u8]>, quality: u8, paths: Option<&denoise::Paths>) -> Result<Vec<u8>, Error> {
     let mut sensor = Sensor::open(path)?;
+    sensor.follow_dynamic(output.dynamic);
     sensor.denoise(path, settings.clamped().denoise, paths)?;
     let px = &sensor.px;
     let settings = settings.clamped();
@@ -1345,6 +1391,21 @@ mod tests {
     }
 
     #[test]
+    fn i_dynamic_lifts_the_shadows_and_keeps_the_order() {
+        for (i, table) in DYNAMIC.iter().enumerate() {
+            assert!((dynamic_gain(-4.0, table).log2() - table[3]).abs() < 1e-5);
+            assert_eq!(dynamic_gain(3.0, table), 1.0);
+            assert!((dynamic_gain(-12.0, table).log2() - table[0]).abs() < 1e-5);
+            if i > 0 {
+                assert!(dynamic_gain(-3.0, table) > dynamic_gain(-3.0, &DYNAMIC[i - 1]));
+            }
+            // Darker stays darker.
+            let out: Vec<f32> = (-900..400).map(|v| v as f32 / 100.0).map(|v| v + dynamic_gain(v, table).log2()).collect();
+            assert!(out.windows(2).all(|w| w[1] > w[0]));
+        }
+    }
+
+    #[test]
     fn lens_correction_inverts_the_camera_formula_and_keeps_the_centre() {
         let lens = Lens { a: -0.027, b: -0.012, c: 0.0, scale: 1.0415 };
         for ru in [0.05, 0.4, 0.8, 1.0] {
@@ -1370,7 +1431,7 @@ mod tests {
         for (name, bytes) in [("a.JPG", image::encode_jpeg(&picture, 95, None, None, None).unwrap()), ("a.webp", image::encode_webp(&picture, 100, None, None, None).unwrap())] {
             let path = root.join(name);
             std::fs::write(&path, bytes).unwrap();
-            let p = preview(&path, 2048, true, 50.0, None).unwrap();
+            let p = preview(&path, 2048, true, true, 50.0, None).unwrap();
             // A small picture is not made smaller, and an odd side stays.
             assert_eq!((p.width, p.height, p.full_width, p.rendered, p.lens, p.denoise), (121, 80, 121, true, false, false));
             let light = p.data[(40 * 121 + 60) * 3] as f32 / 65535.0 * p.range;
@@ -1436,7 +1497,7 @@ mod tests {
         let ai = std::env::var_os("SOSANG_MODEL").map(|m| denoise::Paths { model: m.into() });
         let amount = if ai.is_some() { 100.0 } else { 0.0 };
         let t = std::time::Instant::now();
-        let p = preview(path, 1600, true, amount, ai.as_ref()).unwrap();
+        let p = preview(path, 1600, true, true, amount, ai.as_ref()).unwrap();
         eprintln!("preview {}x{} of {}x{} in {:?} model {:?}", p.width, p.height, p.full_width, p.full_height, t.elapsed(), p.info.model);
         let mut table = Vec::new();
         for b in 0..33 {

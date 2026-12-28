@@ -7,25 +7,28 @@ import { NO_COLOR, type Color } from './rawColor.ts'
 
 export type Edit = { look: string | null; paper: string | null; strength: number; develop: Develop; level: number; ratio: Ratio; offset: number
   /** Percent of the largest crop with this ratio, and where a smaller one sits along the side the ratio leaves whole. */
-  size: number; across: number; rating: number; flag: -1 | 0 | 1; lens: boolean; effects: Effects; curve: Curve; color: Color }
+  size: number; across: number; rating: number; flag: -1 | 0 | 1; lens: boolean
+  /** Lift the shadows as the camera's i.Dynamic did. Settings from before this existed lack it and stay without. */
+  dynamic: boolean; effects: Effects; curve: Curve; color: Color }
 export type Ratio = '' | '1:1' | '4:5' | '9:16' | '16:9'
 export const RATIOS: readonly Ratio[] = ['', '1:1', '4:5', '9:16', '16:9']
 export const LONG_EDGES = [0, 4096, 2048, 1080] as const
-export const NEW_EDIT: Edit = { look: null, paper: null, strength: 100, develop: NEUTRAL_DEVELOP, level: 0, ratio: '', offset: 0, size: 100, across: 0, rating: 0, flag: 0, lens: true, effects: NO_EFFECTS, curve: NO_CURVE, color: NO_COLOR }
+export const NEW_EDIT: Edit = { look: null, paper: null, strength: 100, develop: NEUTRAL_DEVELOP, level: 0, ratio: '', offset: 0, size: 100, across: 0, rating: 0, flag: 0, lens: true, dynamic: true, effects: NO_EFFECTS, curve: NO_CURVE, color: NO_COLOR }
 
 /** Stored settings from an earlier version lack the newer values. */
-export const complete = (edit: Partial<Edit> | undefined): Edit => ({ ...NEW_EDIT, ...edit, develop: { ...NEUTRAL_DEVELOP, ...edit?.develop }, effects: { ...NO_EFFECTS, ...edit?.effects }, curve: { ...NO_CURVE, ...edit?.curve }, color: { ...NO_COLOR, ...edit?.color } })
+export const complete = (edit: Partial<Edit> | undefined): Edit => ({ ...NEW_EDIT, ...edit, dynamic: edit ? edit.dynamic === true : true, develop: { ...NEUTRAL_DEVELOP, ...edit?.develop }, effects: { ...NO_EFFECTS, ...edit?.effects }, curve: { ...NO_CURVE, ...edit?.curve }, color: { ...NO_COLOR, ...edit?.color } })
 
-/** Only what differs from an untouched photo, for storing; `complete` fills in the rest. */
+/** Only what differs from an untouched photo, for storing; `complete` fills in the rest.
+ *  `dynamic` goes along with the others, as missing means off there. */
 export function lean(edits: Record<string, Partial<Edit>>): Record<string, Partial<Edit>> {
   const differs = (value: unknown, plain: unknown) => JSON.stringify(value) !== JSON.stringify(plain)
   const out: Record<string, Partial<Edit>> = {}
   for (const [path, edit] of Object.entries(edits)) {
-    const kept = Object.entries(edit).filter(([key, value]) => differs(value, NEW_EDIT[key as keyof Edit])).map(([key, value]) => {
+    const kept = Object.entries(edit).filter(([key, value]) => key !== 'dynamic' && differs(value, NEW_EDIT[key as keyof Edit])).map(([key, value]) => {
       const plain = NEW_EDIT[key as keyof Edit]
       return [key, isTree(value) && isTree(plain) ? Object.fromEntries(Object.entries(value).filter(([k, v]) => differs(v, (plain as Tree)[k]))) : value]
     })
-    if (kept.length) out[path] = Object.fromEntries(kept)
+    if (kept.length || edit.dynamic === false) out[path] = { ...Object.fromEntries(kept), ...(edit.dynamic === undefined ? {} : { dynamic: edit.dynamic }) }
   }
   return out
 }
@@ -56,6 +59,10 @@ export function hiddenCount(edit: Edit): number {
     + EFFECT_GROUPS.filter(group => edit.effects[group.key] > 0 && group.sliders.some(s => edit.effects[s.key] !== NO_EFFECTS[s.key])).length
     + (edit.lens ? 0 : 1)
 }
+/** The LUT for a photo; its first one starts at the strength the camera's LUT had. */
+export const pickLook = (edit: Edit, look: string | null, ofCamera: number | null | undefined): Partial<Edit> =>
+  ({ look, paper: null, ...(look ? { strength: firstStrength(edit, ofCamera) } : {}) })
+export const firstStrength = (edit: Edit, ofCamera: number | null | undefined) => !edit.look && edit.strength === NEW_EDIT.strength && ofCamera ? ofCamera : edit.strength
 export type PasteParts = { look: boolean; strength: boolean; develop: boolean; ratio: boolean; level?: boolean; effects?: boolean }
 
 export function paste(target: Edit, source: Edit, parts: PasteParts): Edit {

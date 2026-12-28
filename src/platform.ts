@@ -289,7 +289,11 @@ export function cameraLutName(filename: string): string {
 
 // Photo sending (app only). Shapes match src-tauri/src/courier.rs.
 export type CourierPhoto = { path: string; name: string; subfolder: string; modified: number | null }
-export type CourierInfo = { make: string | null; model: string | null; lens: string | null; exposure: [number, number] | null; fNumber: number | null; focalLength: number | null; iso: number | null; taken: string | null }
+export type CourierInfo = { make: string | null; model: string | null; lens: string | null; exposure: [number, number] | null; fNumber: number | null; focalLength: number | null; iso: number | null; taken: string | null
+  /** i.Dynamic when a RAW photo was taken: 0 off, 1 low, 2 standard, 3 high. */
+  dynamic?: number
+  /** Percent of the camera's LUT, when a RAW photo was taken with one. */
+  lutStrength?: number | null }
 export type CourierPreview = { width: number; height: number; info: CourierInfo; jpeg: Blob }
 export type CourierErrorCode = 'courier_unreadable' | 'courier_unsupported' | 'courier_encode' | 'courier_read' | 'courier_write' | 'unsupported_platform' | 'internal'
 
@@ -363,14 +367,16 @@ export type RawSaveEdit = { path: string; id: string | null; saved: number; edit
 export const rawFindEdits = (folder: string, recursive = true) => courierCall<RawFoundEdit[]>('raw_find_edits', { folder, recursive })
 /** Pairs of path and identity; the identity is empty for a photo that is none of `known`. */
 export const rawIdentify = (paths: string[], known: string[]) => courierCall<[string, string][]>('raw_identify', { paths, known })
+/** Percent of the camera's LUT, for the RAW photos taken with one. */
+export const rawLutStrengths = async (paths: string[]) => new Map(await courierCall<[string, number][]>('raw_lut_strengths', { paths }).catch(() => []))
 /** `edit` null removes the file. On a memory card nothing is written. */
 export const rawSaveEdits = (items: RawSaveEdit[]) => courierCall<{ path: string; id: string | null; state: 'written' | 'card' | 'failed' }[]>('raw_save_edits', { items })
 export async function rawThumbnail(path: string): Promise<Blob> {
   return new Blob([await courierCall<ArrayBuffer>('raw_thumbnail', { path })], { type: 'image/jpeg' })
 }
 /** Upright scene-linear V-Gamut pixels, three 16-bit values each. */
-export async function rawPreview(path: string, edge: number, lens = true, denoise = 0): Promise<RawPreview> {
-  const bytes = new Uint8Array(await courierCall<ArrayBuffer>('raw_preview', { path, edge, lens, denoise }))
+export async function rawPreview(path: string, edge: number, lens = true, dynamic = true, denoise = 0): Promise<RawPreview> {
+  const bytes = new Uint8Array(await courierCall<ArrayBuffer>('raw_preview', { path, edge, lens, dynamic, denoise }))
   const length = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Omit<RawPreview, 'data' | 'small'> & { smallWidth: number; smallHeight: number }
   const { smallWidth, smallHeight, ...rest } = header, from = 4 + length, middle = from + rest.width * rest.height * 6
@@ -389,7 +395,7 @@ export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { pat
 export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
 export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
 /** Develop at full size and save a JPG or WebP; returns the saved path. */
-export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; effects: Record<string, number> }
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; dynamic: boolean; effects: Record<string, number> }
 export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output, caption: caption && Array.from(caption) })
 
 export { levelZoom } from './level.ts'

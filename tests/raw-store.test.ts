@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { complete, NEW_EDIT, newHistory, record, undo, type Edit } from '../src/rawOutput.ts'
+import { complete, NEW_EDIT, pickLook, newHistory, record, undo, type Edit } from '../src/rawOutput.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, readPresets, reconcile, safeEdit, toIdentify, withEdits } from '../src/rawStore.ts'
 
 const edit = (next: Partial<Edit>): Edit => complete(next)
@@ -10,7 +10,7 @@ test('settings survive a trip through a file, and strange files do no harm', () 
   const full = edit({ look: 'portra', paper: 'pe', strength: 60, develop: { ...NEW_EDIT.develop, exposure: 1.25, denoise: 80 }, ratio: '4:5', offset: -20, level: 1.5, rating: 4, flag: -1, lens: false,
     curve: { ...NEW_EDIT.curve, rgb: [[0, 0.1], [0.5, 0.6], [1, 1]] }, color: { mixer: { red: { hue: 20 } }, grading: { shadows: { hue: 200, saturation: 30 }, balance: -10 }, calibration: { shadowTint: 5 } } })
   assert.deepEqual(safeEdit(JSON.parse(JSON.stringify(leanOne(full)))), full)
-  for (const value of [null, 3, 'x', [], { develop: 'x', curve: { rgb: [[0]] }, color: { mixer: [1] }, ratio: '7:1', rating: 'a', flag: 9 }]) assert.deepEqual(safeEdit(value), NEW_EDIT)
+  for (const value of [null, 3, 'x', [], { develop: 'x', curve: { rgb: [[0]] }, color: { mixer: [1] }, ratio: '7:1', rating: 'a', flag: 9 }]) assert.deepEqual(safeEdit(value), { ...NEW_EDIT, dynamic: false })
   const wild = safeEdit({ strength: 1e9, develop: { exposure: -99, other: 5 }, rating: 77 })
   assert.equal(wild.strength, 100); assert.equal(wild.develop.exposure, -3); assert.equal(wild.rating, 5); assert.ok(!('other' in wild.develop))
 })
@@ -63,4 +63,31 @@ test('a preset sets only its parts', () => {
   const [again] = readPresets(JSON.stringify([preset, { id: 1 }, null]))
   assert.deepEqual(applyPreset(target, again), out)
   assert.deepEqual(readPresets('{'), [])
+})
+
+test('i.Dynamic is on for untouched photos and stays off for settings made before it existed', () => {
+  assert.equal(complete(undefined).dynamic, true)
+  const old = complete({ look: 'portra', rating: 3 })
+  assert.equal(old.dynamic, false)
+  assert.equal(leanOne(NEW_EDIT), null)
+  assert.deepEqual(leanOne({ ...NEW_EDIT, dynamic: false }), { dynamic: false })
+  for (const dynamic of [true, false]) {
+    const kept = { ...NEW_EDIT, rating: 2, dynamic }
+    assert.deepEqual(complete(leanOne(kept)!), kept)
+    assert.equal(safeEdit(JSON.parse(JSON.stringify(leanOne(kept)))).dynamic, dynamic)
+  }
+  assert.equal(safeEdit(leanOne(old)).dynamic, false)
+  // A preset or pasted settings leave it as it is on the photo.
+  const preset = makePreset('p', 'p', { ...NEW_EDIT, look: 'x', dynamic: false }, { look: true, strength: true, develop: true, ratio: true, level: true, effects: true })
+  assert.equal(applyPreset(NEW_EDIT, preset).dynamic, true)
+  assert.equal(applyPreset(old, preset).dynamic, false)
+})
+
+test('the first LUT starts at the strength of the camera', () => {
+  assert.deepEqual(pickLook(NEW_EDIT, 'a', 80), { look: 'a', paper: null, strength: 80 })
+  assert.equal(pickLook(NEW_EDIT, 'a', null).strength, 100)
+  // A strength that is set, or a LUT that is on, stays in charge.
+  assert.equal(pickLook({ ...NEW_EDIT, strength: 40 }, 'a', 80).strength, 40)
+  assert.equal(pickLook({ ...NEW_EDIT, look: 'b' }, 'a', 80).strength, 100)
+  assert.deepEqual(pickLook({ ...NEW_EDIT, look: 'b', strength: 40 }, null, 80), { look: null, paper: null })
 })

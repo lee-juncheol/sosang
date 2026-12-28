@@ -51,6 +51,7 @@ pub fn run() {
             courier::raw_import,
             courier::raw_find_edits,
             courier::raw_identify,
+            courier::raw_lut_strengths,
             courier::raw_save_edits,
             courier::raw_thumbnail,
             courier::raw_preview,

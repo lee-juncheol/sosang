@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Translate } from './i18n'
 import type { Catalog } from './types'
-import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
+import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawLutStrengths, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
 import { cameraForSample, DEFAULT_CAMERA } from './lookSelection'
 import { folderName, formatExposure, inTextField, shortcutKey } from './courierUtils.ts'
 import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type Base, type DevelopKey } from './rawDevelop.ts'
 import { baseOf, cubeOf, tableFor, type LookFile } from './rawLooks.ts'
-import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted } from './rawOutput.ts'
+import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, firstStrength, pickLook, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted } from './rawOutput.ts'
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
 import { captionLines, captionMask, frameBorders, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
@@ -169,6 +169,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const preview = shown && shown.path === active ? shown.preview : null
   const info = preview?.info
   const camera = cameraOf(info)
+  const startStrength = firstStrength(edit, info?.lutStrength)
   const rendered = !!preview?.rendered
   const strip = useMemo(() => photos.filter(p => !atLeast || (atLeast < 0 ? edits[p.path]?.flag === 1 : (edits[p.path]?.rating ?? 0) >= atLeast)), [photos, atLeast, edits])
   const order = useMemo(() => strip.map(p => p.path), [strip])
@@ -227,6 +228,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!paths.length) return
     setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => [path, change(complete(h.present[path]))])) }, tag, performance.now()))
   }, [])
+  async function pickLookFor(paths: string[], look: string) {
+    const ofCamera = await rawLutStrengths(paths)
+    setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => { const e = complete(h.present[path]); return [path, { ...e, ...pickLook(e, look, ofCamera.get(path)) }] })) }, '', performance.now()))
+  }
   /** While set, changes are only noted here. */
   const reported = useRef<Partial<Edit>[] | null>(null)
   /** Settings of the open photo; with auto sync the chosen photos take the same change. */
@@ -250,9 +255,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     setDialog(null)
     try { await openFolder(folder, paths) } catch (e) { setSource(null); fail(e, folderName(folder)); return }
     const own = preset.startsWith(MY_PRESET) ? presets.find(p => p.id === preset.slice(MY_PRESET.length)) : null
-    if (preset && (own || !preset.startsWith(MY_PRESET))) setHistory(h => {
+    const ofCamera = preset && !preset.startsWith(MY_PRESET) ? await rawLutStrengths(paths) : null
+    if (preset && (own || ofCamera)) setHistory(h => {
       const fresh = paths.filter(path => !leanOne(h.present[path] && complete(h.present[path])))
-      return record(h, { ...h.present, ...Object.fromEntries(fresh.map(path => [path, own ? applyPreset(NEW_EDIT, own) : { ...NEW_EDIT, look: preset }])) }, '', performance.now())
+      return record(h, { ...h.present, ...Object.fromEntries(fresh.map(path => [path, own ? applyPreset(NEW_EDIT, own) : { ...NEW_EDIT, ...pickLook(NEW_EDIT, preset, ofCamera?.get(path)) }])) }, '', performance.now())
     })
     if (copied) say(note(counted('{0}장을 가져왔어요', paths.length), [paths.length]))
     if (failed) setError(note(counted('{0}장을 가져오지 못했어요', failed), [failed]))
@@ -303,11 +309,11 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     // Dragging the strength asks again only once it rests.
     const timer = window.setTimeout(() => {
       setDeveloping(aiAmount > 0)
-      rawPreview(active, PREVIEW_EDGE, edit.lens, aiAmount)
+      rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, aiAmount)
         .catch(async e => {
           if (!aiAmount) throw e
           // The photo still opens without noise reduction.
-          const plain = await rawPreview(active, PREVIEW_EDGE, edit.lens, 0)
+          const plain = await rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, 0)
           if (live) { setDenoiser({ supported: false, installed: false }); setError(note('이 컴퓨터에서는 AI 노이즈 제거를 실행하지 못했어요')) }
           return plain
         })
@@ -315,7 +321,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         .finally(() => { if (live) setDeveloping(false) })
     }, aiAmount > 0 ? 350 : 0)
     return () => { live = false; window.clearTimeout(timer); setDeveloping(false) }
-  }, [active, edit.lens, aiAmount])
+  }, [active, edit.lens, edit.dynamic, aiAmount])
   useEffect(() => setZoom(false), [active])
 
   const adapter = catalog?.cameraAdapters?.models.find(m => m.id === camera)?.asset
@@ -345,11 +351,11 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!hover || !adapter || !preview) return
     let live = true
     const timer = window.setTimeout(() => {
-      const trial = tried ? tableFor(tried, adapter, rendered, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: edit.strength }, adapter, rendered, lookFile, grade)
+      const trial = tried ? tableFor(tried, adapter, rendered, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: startStrength }, adapter, rendered, lookFile, grade)
       trial.then(table => { if (live) setHoverTable({ id: hover, table }) }, () => {})
     }, 120)
     return () => { live = false; window.clearTimeout(timer) }
-  }, [hover, tried, adapter?.sha256, rendered, !!preview, edit.strength, grade])
+  }, [hover, tried, adapter?.sha256, rendered, !!preview, startStrength, grade])
 
   const activeLook = edit.look && look?.key === lookKey ? look : null
   const table = useMemo(() => base?.key === baseKey ? composeCube(base.cubes, activeLook, edit.strength, gradeFunction(grade)) : null, [base, baseKey, activeLook, edit.strength, grade])
@@ -515,7 +521,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, dynamic: choice.dynamic, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }
@@ -689,8 +695,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         { label: t('자르기 초기화'), keys: key('mod+alt+R'), disabled: !isCropped(edit) && !edit.level, run: resetCrop }, '-',
         ...output, '-', clear]
       case 'look': return [
-        { label: t('적용'), disabled: !active, run: () => change({ look: on.id, paper: null }) },
-        ...(many ? [{ label: t('고른 {0}장에 적용', [targets.length]), run: () => write(targets, e => ({ ...e, look: on.id, paper: null })) }] : []), '-',
+        { label: t('적용'), disabled: !active, run: () => change(pickLook(edit, on.id, info?.lutStrength)) },
+        ...(many ? [{ label: t('고른 {0}장에 적용', [targets.length]), run: () => void pickLookFor(targets, on.id) }] : []), '-',
         { label: t(favorites.ids.has(on.id) ? '즐겨찾기 해제' : '즐겨찾기에 추가'), run: () => favorites.toggle(on.id) }]
       case 'preset': {
         const preset = presets.find(p => p.id === on.id)
@@ -826,7 +832,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         </div>
         {!source && recent.folder && <button type="button" className="courier-folder raw-recent" title={recent.folder} disabled={busy} onClick={() => void openRecent()}><span>{t('최근 폴더 열기')}</span><small>{folderName(recent.folder)}</small></button>}
       </div>
-      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change({ look: id, paper: null })} onHover={setHover} onListed={setListed} favorites={favorites}
+      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change(pickLook(edit, id, info?.lutStrength))} onHover={setHover} onListed={setListed} favorites={favorites}
         mine={presets} isOn={preset => !!active && hasPreset(edit, preset)} onPickMine={pickPreset} onNew={() => openPreset(null)} onChange={openPreset}/>
       <div className="raw-pair">
         <button type="button" className="courier-folder" disabled={!active} title={t('{0}: 바로 복사 · {1}: 항목 고르기', [keyLabel('mod+C', isMac), keyLabel('mod+shift+C', isMac)])} onClick={() => setDialog('copy')}>{t('복사…')}</button>
@@ -841,8 +847,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {savedFile && !justCleared && !busy && <button type="button" className="raw-undo" onClick={() => { rawReveal(savedFile).catch(e => fail(e, folderName(savedFile))) }}>{t('폴더 열기')}</button>}
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
-      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={look => lookLabel(look, t)}
-        onPick={lookId => { change({ look: lookId, paper: null }); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
+      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={{ ...edit, strength: startStrength }} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={look => lookLabel(look, t)}
+        onPick={lookId => { change(pickLook(edit, lookId, info?.lutStrength)); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
           onPointerDown={e => grab(e, null)}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}
           onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved && !framing) toggleZoom() }}>
@@ -924,6 +930,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
       <div className="raw-sections">
         <RawSection id="basic" title={t('기본')}>
           {GROUPS.filter(group => group.id !== 'noise').map(gauges)}
+          {!!info?.dynamic && <label className="courier-check"><input type="checkbox" checked={edit.dynamic} onChange={e => change({ dynamic: e.target.checked })}/>i.Dynamic · {['LOW', 'STANDARD', 'HIGH'][info.dynamic - 1]}</label>}
         </RawSection>
         {expert && <RawSection id="curve" title={t('톤 커브')}>
           <RawCurve t={t} curve={edit.curve} disabled={!active} onChange={(curve, tag) => change({ curve }, tag)}/>

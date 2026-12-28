@@ -13,7 +13,7 @@ export function sectionReset(id: string, edit: Edit, expert: boolean): Partial<E
   const zero = (keys: readonly DevelopKey[]) => ({ develop: { ...edit.develop, ...Object.fromEntries(keys.map(key => [key, 0])) } })
   switch (id) {
     case 'effects': return { effects: NO_EFFECTS, strength: 100, paper: null }
-    case 'basic': return zero(BASIC.filter(key => expert || SIMPLE.includes(key)))
+    case 'basic': return { ...zero(BASIC.filter(key => expert || SIMPLE.includes(key))), dynamic: true }
     case 'curve': return { curve: NO_CURVE }
     case 'mixer': case 'grading': case 'calibration': return { color: { ...edit.color, [id]: NO_COLOR[id] } }
     case 'detail': return zero(expert ? ['sharpen', 'noise', 'colorNoise', 'denoise'] : ['denoise'])

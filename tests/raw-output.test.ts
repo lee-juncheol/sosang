@@ -197,7 +197,7 @@ test('a chosen long edge includes the frame', () => {
 test('only changed values are stored and come back whole', () => {
   const edit = { ...NEW_EDIT, rating: 3, develop: { ...NEW_EDIT.develop, exposure: 0.5 } }
   const stored = lean({ a: edit, b: NEW_EDIT })
-  assert.deepEqual(stored, { a: { rating: 3, develop: { exposure: 0.5 } } })
+  assert.deepEqual(stored, { a: { rating: 3, develop: { exposure: 0.5 }, dynamic: true } })
   assert.deepEqual(complete(stored.a), edit)
 })
 

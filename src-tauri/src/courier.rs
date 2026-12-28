@@ -123,17 +123,34 @@ fn read_raw(path: &str) -> Result<Vec<u8>, CommandError> {
     std::fs::read(path).map_err(|e| Error::Read(e.to_string()).into())
 }
 
+/// The start of an RW2: the picture inside comes before the sensor data, which a card takes long to read.
+fn raw_head(path: &str) -> Option<Vec<u8>> {
+    if !path.to_ascii_lowercase().ends_with(".rw2") {
+        return None;
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(path).ok()?.take(4 * 1024 * 1024).read_to_end(&mut head).ok()?;
+    Some(head)
+}
+
+/// Strength in percent of the camera's LUT, for the photos taken with one.
+#[tauri::command]
+pub async fn raw_lut_strengths(paths: Vec<String>) -> Result<Vec<(String, u8)>, CommandError> {
+    blocking(move || {
+        Ok(paths.into_iter().filter_map(|path| {
+            let strength = raw::lut_strength(&raw_head(&path)?)?;
+            Some((path, strength))
+        }).collect())
+    })
+    .await
+}
+
 /// Small upright JPEG from the picture inside the RAW file.
 #[tauri::command]
 pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
     blocking(move || {
-        // The picture inside an RW2 comes before the sensor data, which a card takes long to read.
-        if path.to_ascii_lowercase().ends_with(".rw2") {
-            let mut head = Vec::new();
-            let read = std::fs::File::open(&path).and_then(|file| file.take(4 * 1024 * 1024).read_to_end(&mut head));
-            if let (Ok(_), Ok(small)) = (read, raw::thumbnail(head, 160)) {
-                return Ok(Response::new(small));
-            }
+        if let Some(Ok(small)) = raw_head(&path).map(|head| raw::thumbnail(head, 160)) {
+            return Ok(Response::new(small));
         }
         Ok(Response::new(raw::thumbnail(read_raw(&path)?, 160)?))
     })
@@ -213,12 +230,12 @@ pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
 /// fullWidth, fullHeight, info, lens, denoise, rendered, range, smallWidth, smallHeight}), the header, then 16-bit little-endian
 /// RGB of the preview and of the small copy (see `raw::Linear::small`).
 #[tauri::command]
-pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
+pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, dynamic: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
     blocking(move || {
         if !scan::is_developable(path.as_ref()) {
             return Err(Error::Unsupported.into());
         }
-        let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
+        let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), dynamic.unwrap_or(false), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
         let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "rendered": p.rendered, "range": p.range, "smallWidth": p.small_width, "smallHeight": p.small_height });
         let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
         let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);
