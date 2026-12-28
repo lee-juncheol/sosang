@@ -97,6 +97,47 @@ test('pasted recipe text is read and B&W simulations are refused', () => {
   assert.equal(bw.settings, null); assert.equal(bw.unsupportedSimulation, 'Acros+R')
 })
 
+test('full-width characters and long dashes read like plain ones', () => {
+  const read = (text: string) => parseRecipeFields(fieldsFromText(`Film Simulation: Classic Chrome\n${text}`)).settings
+  const plain = read('DR: 200\nHighlight: -1\nShadow: -2\nColor: +2\nWhite Balance: 5200K, +1 Red & -6 Blue')
+  assert.deepEqual([plain?.dr, plain?.highlight, plain?.shadow, plain?.color, plain?.kelvin, plain?.wbR, plain?.wbB], [200, -1, -2, 2, 5200, 1, -6])
+  assert.deepEqual(read('DR：\u3000２００\nHighlight：\u3000－１\nShadow：－２\nColor：\u3000＋２\nWhite Balance：５２００Ｋ，＋１ Red ＆ －６ Blue'), plain)
+  assert.deepEqual(read('ＤＲ：２００\nＨｉｇｈｌｉｇｈｔ：－１\nＳｈａｄｏｗ：－２\nＣｏｌｏｒ：＋２\nＷＢ：５２００Ｋ、＋１Ｒ、－６Ｂ'), plain)
+  for (const dash of ['–', '—', '−', '‐', 'ー'])
+    assert.deepEqual(read(`DR: 200\nHighlight: ${dash}1\nShadow: ${dash} 2\nColor: +2\nWhite Balance: 5200K, +1 Red & ${dash}6 Blue`), plain, dash)
+  assert.equal(parseRecipeFields(fieldsFromText('Film Simulation: Provia\nISO: 200–800')).iso, '200–800')
+})
+
+test('the ways recipe sites write white balance, tone curve and simulation are read', () => {
+  const parse = (text: string) => parseRecipeFields(fieldsFromText(text))
+  const read = (line: string) => parse(`Film Simulation: Classic Chrome\n${line}`).settings!
+  for (const wb of ['Shade, R: 3, B: -1', 'Shade, +3 Red & -1 Blue', 'Shade, Red +3 Blue -1', 'Shade, +3R -1B', 'Shade R+3 B-1', 'Shade (R:3/B:-1)', 'Shade, B: -1, R: 3', 'Shade, Red: 3 & Blue: −1', 'Shade, 3 Red / -1 Blue']) {
+    const s = read(`White Balance: ${wb}`)
+    assert.deepEqual([s.kelvin, s.wbR, s.wbB], [5650, 3, -1], wb)
+  }
+  for (const line of ['WB Shift: R:-7 B:8 + 10,000K', 'WB: 10000K, R-7 B+8', 'White Balance: 10.000 K, -7 Red & +8 Blue']) {
+    const s = read(line)
+    assert.deepEqual([s.kelvin, s.wbR, s.wbB], [10000, -7, 8], line)
+  }
+  const kept = read('White Balance: 5200K\nWB Shift: R: 2, B: -5')
+  assert.deepEqual([kept.kelvin, kept.wbR, kept.wbB], [5200, 2, -5])
+  for (const line of ['Tone Curve: H: -2, S: +1.5', 'Tone Curve: H-2 S+1.5', 'Tone Curve: Highlight -2 / Shadow +1.5', 'Tone Curve: -2H, +1.5S']) {
+    const p = parse(`Film Simulation: Classic Chrome\n${line}`)
+    assert.deepEqual([p.settings?.highlight, p.settings?.shadow, p.notInLut], [-2, 1.5, []], line)
+  }
+  assert.equal(parse('Provia\nTone Curve: soft').notInLut.length, 1)
+  // The name alone on a line, as Fuji X Weekly writes it; a recipe title is not one.
+  for (const [name, base] of [['Classic Chrome', 'classic_chrome'], ['PROVIA/Standard', 'provia'], ['PRO Neg. Hi', 'pro_neg'], ['Eterna Bleach Bypass', 'eterna_bleach_bypass'], ['Classic Negative', 'classic_neg'], ['ETERNA (Cinema)', 'eterna'], ['Ｃｌａｓｓｉｃ　Ｃｈｒｏｍｅ', 'classic_chrome']])
+    assert.equal(parse(`Kodak Portra 400\n${name}\nHighlight: -1`).settings?.base, `fuji_sim_${base}`, name)
+  assert.equal(parse('Classic Chrome Summer\nHighlight: -1').settings, null)
+  assert.equal(parse('Classic Chrome\nFilm Simulation: Velvia').settings?.base, 'fuji_sim_velvia')
+  assert.equal(parse('Acros\nShadow: +2').unsupportedSimulation, 'Acros')
+  // DR-Auto is listed with the settings a LUT cannot hold.
+  assert.deepEqual([parse('Provia\nDynamic Range: DR-Auto').settings?.dr, parse('Provia\nDynamic Range: DR-Auto').notInLut], [100, [{ label: 'Dynamic Range', value: 'DR-Auto' }]])
+  assert.deepEqual([parse('Provia\nDynamic Range: DR400').settings?.dr, parse('Provia\nDynamic Range: DR400').notInLut], [400, []])
+  assert.equal(parse('Provia\nD-Range Priority: Strong').notInLut.length, 1)
+})
+
 test('saved recipes survive storage and backup round trips without overwriting', () => {
   const memory = new Map<string, string>()
   const storage = { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => { memory.set(k, v) } }
