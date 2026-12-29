@@ -56,6 +56,7 @@ test('usage reports carry only the body, the result and the app version', () => 
   assert.equal(usageReport('camera_list_luts', 'unknown_layout', 5000, camera, '0.1.19', 'Windows', null, 'no_titles', 'n41.l1.611.0_p-').shape, 'n41.l1.611.0_p-')
   assert.equal('shape' in usageReport('camera_list_luts', 'unknown_layout', 5000, camera, '0.1.19', 'Windows', null, 'no_titles', 'MY LUT NAME')!, false)
   assert.equal(usageReport('camera_register_lut', 'unconfirmed', 30000, camera, '1.3.2', 'macOS', null, null, null, 'verify-2019.verify-usbm9900')!.step, 'verify-2019.verify-usbm9900')
+  assert.equal(usageReport('camera_restore_backup', 'verify_failed', 18000, camera, '1.4.2', 'macOS', null, null, null, 'verify-item0460n2')!.step, 'verify-item0460n2')
   for (const step of ['MY LUT NAME', 'verify-', 'verify-2019.', 'other-2019', 'verify-Jane']) assert.equal('step' in usageReport('camera_register_lut', 'unconfirmed', 1, camera, '1.3.2', 'macOS', null, null, null, step)!, false)
   assert.equal(usageReport('courier_list', 'ok', 1, camera, '0.1.9', 'macOS'), null)
   assert.equal(usageSupport({ writeSupported: true, writeExperimental: false }), 'supported')

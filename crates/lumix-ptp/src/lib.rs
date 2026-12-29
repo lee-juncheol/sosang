@@ -249,7 +249,10 @@ impl Camera {
     /// example `verify-2019.verify-usb`. Stages are `read`, `write`, `verify` and `restore`;
     /// causes are a PTP response code in hex, `usb` with the system's error number, `timeout`,
     /// `data`, `session` or `other`; `s` and `l` before a code are the answers to the vendor
-    /// session and to the LUT list, see [`Camera::read_settings`]. Fixed words and numbers only, so it can go in a usage report.
+    /// session and to the LUT list, see [`Camera::read_settings`]. A restore that reads back
+    /// differently gives the settings items that differ and their byte counts
+    /// (`verify-item0460n2`), or only the count when the items are not known (`verify-bytes2`).
+    /// Fixed words and numbers only, so it can go in a usage report.
     pub fn faults(&self) -> Option<String> {
         let faults = self.faults.borrow();
         (!faults.is_empty()).then(|| faults.join("."))
@@ -617,8 +620,8 @@ fn json_string(s: &str) -> String {
 pub struct RestoreReport {
     /// Backup of the settings as they were just before the restore.
     pub backup: PathBuf,
-    /// Bytes of camera-kept state that still differ from the file (item `0x2F3` and the
-    /// checksum; see [`SettingsBlob::differences_outside_camera_state`]).
+    /// Bytes of camera-kept state that still differ from the file (item `0x2F3`, the `0x460`
+    /// mark and the checksum; see [`SettingsBlob::differences_outside_camera_state`]).
     pub camera_state_bytes: usize,
 }
 
@@ -637,8 +640,13 @@ pub fn restore_settings(camera: &Camera, saved: &SettingsBlob, backup_dir: &Path
     let backup = save_backup(camera, &current, backup_dir, "before restoring a backup")?;
 
     let after = write_and_read_back(camera, &current, saved, true, &mut progress)?;
-    let n = saved.differences_outside_camera_state(&after).len();
+    let different = saved.differences_outside_camera_state(&after);
+    let n = different.len();
     if n > 0 {
+        match saved.items_holding(&different) {
+            Some(items) => items.iter().for_each(|(id, n)| camera.note_fault(&format!("item{id:04x}n{n}"))),
+            None => camera.note_fault(&format!("bytes{n}")),
+        }
         return Err(PtpError::Verify(format!("{n} bytes differ from the restored file")));
     }
     let camera_state_bytes = after.as_bytes().iter().zip(saved.as_bytes()).filter(|(a, b)| a != b).count();

@@ -59,6 +59,7 @@ test('reports outside the fixed shape are refused', () => {
   // Failed steps come only with a failure, and only as fixed words and codes.
   const failed = { ...good, result: 'unconfirmed', step: 'verify-2019.verify-usbm9900' };
   assert.equal(usageRow(failed).step, failed.step);
+  assert.equal(usageRow({ ...failed, result: 'verify_failed', step: 'verify-item0460n2.verify-bytes9197673' }).step, 'verify-item0460n2.verify-bytes9197673');
   assert.equal(usageRow({ ...failed, result: 'ok' }), null);
   for (const bad of ['MY LUT NAME', 'verify-', 'verify-2019.', 'other-2019', 'verify-Jane', 'x'.repeat(200), 2019]) assert.equal(usageRow({ ...failed, step: bad }), null, String(bad));
   for (const change of [

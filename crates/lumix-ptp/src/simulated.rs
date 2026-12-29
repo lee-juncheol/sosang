@@ -29,6 +29,10 @@ enum Fault {
     NeverReads,
     /// The same, and does not answer Panasonic's session either.
     NoVendorSession,
+    /// Stores the write with its own mark in copies 1 and 2 of item 0x460.
+    KeepsMark,
+    /// The same, and one more byte of that item changed.
+    KeepsMarkAndMore,
 }
 
 struct Body {
@@ -78,6 +82,18 @@ impl Transport for SimSession {
                     Fault::Garbled if b.writes.get() == 1 => {
                         let old = SettingsBlob::parse(b.settings.borrow().clone()).unwrap();
                         *b.settings.borrow_mut() = old.with_lut(40, "GARBLED", BaseStyle::Standard, &lut(9), true).unwrap().as_bytes().to_vec();
+                    }
+                    Fault::KeepsMark | Fault::KeepsMarkAndMore => {
+                        let mut new = new;
+                        for seq in 1..3 {
+                            let header = [0x60, 0x04, seq, 0, 0xC0, 0x01, 0, 0];
+                            let at = new.windows(8).position(|w| w == header).unwrap();
+                            new[at + 17] = 1;
+                            new[at + 30] ^= (seq == 1 && b.fault == Fault::KeepsMarkAndMore) as u8;
+                        }
+                        let n = new.len();
+                        new[n - 1] = new[0x0C..n - 1].iter().fold(0u8, |a, x| a.wrapping_add(*x)).wrapping_neg();
+                        *b.settings.borrow_mut() = new;
                     }
                     _ => *b.settings.borrow_mut() = new,
                 }
@@ -239,6 +255,18 @@ fn a_failed_write_is_still_judged_by_what_the_camera_holds() {
         assert!(result.is_ok() && applied(&body, op), "{op}: {result:?}");
         assert_eq!(body.writes.get(), 1, "{op}");
     }
+}
+
+#[test]
+fn a_restore_passes_when_only_the_camera_mark_differs() {
+    let Some(c) = capture() else { return };
+    let (result, camera, body) = run(&c, "restore", Fault::KeepsMark);
+    assert!(result.is_ok() && applied(&body, "restore"), "{result:?}");
+    assert_eq!(camera.faults(), None);
+    // Any other difference still fails, and the report says which item it was in.
+    let (result, camera, _) = run(&c, "restore", Fault::KeepsMarkAndMore);
+    assert!(matches!(result, Err(PtpError::Verify(_))), "{result:?}");
+    assert_eq!(camera.faults().as_deref(), Some("verify-item0460n1"));
 }
 
 #[test]

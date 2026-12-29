@@ -22,6 +22,13 @@ pub const GRID: usize = 33;
 /// [`SettingsBlob::differences_outside_camera_state`]), and its payload length.
 const CAMERA_STATE_ITEM: u16 = 0x2F3;
 const CAMERA_STATE_LEN: usize = 28;
+/// Item with a mark that is 0 in the earliest capture of a body and 1 in copies 1 and 2 of every
+/// later one (DC-S1M2 fw 1.5, DC-L10 fw 1.2), its length and the mark's place in the payload.
+const CAMERA_MARK_ITEM: u16 = 0x460;
+const CAMERA_MARK_LEN: usize = 448;
+const CAMERA_MARK_AT: usize = 9;
+/// Where the chain of items starts in a USB read (DC-S1M2, DC-L10).
+const FIRST_ITEM: usize = 0x60;
 pub const LUT_ENTRIES: usize = GRID * GRID * GRID;
 
 const ITEM_TITLES: u16 = 0x02F4;
@@ -676,11 +683,15 @@ impl SettingsBlob {
     }
 
     /// Offsets where `other` differs from this blob, leaving out state the camera keeps to
-    /// itself: the payloads of item `0x2F3` (three 28-byte copies) and the checksum byte.
+    /// itself: the payloads of item `0x2F3` (three 28-byte copies), one mark byte in copies 1 and
+    /// 2 of item `0x460`, and the checksum byte.
     ///
     /// The camera changes `0x2F3` when the LUT menu is used and keeps its own value when a
     /// settings file is written, so a restored backup reads back with it unchanged (DC-S1M2
-    /// fw 1.5, 2026-12-05). A body without that item is compared byte for byte, checksum aside.
+    /// fw 1.5, 2026-12-05). The `0x460` mark goes from 0 to 1 once and was never seen to go back,
+    /// so a backup from before that is expected to read back with it at 1 (inferred from captures,
+    /// not yet seen in a restore). A body without these items is compared byte for byte, checksum
+    /// aside.
     /// Blobs of different length differ everywhere past the shorter one.
     pub fn differences_outside_camera_state(&self, other: &SettingsBlob) -> Vec<usize> {
         let (a, b) = (self.as_bytes(), other.as_bytes());
@@ -688,9 +699,39 @@ impl SettingsBlob {
             .filter_map(|seq| find_item_at(a, CAMERA_STATE_ITEM, seq, |_, len| len == CAMERA_STATE_LEN).ok())
             .map(|p| p..p + CAMERA_STATE_LEN)
             .collect();
+        skip.extend(
+            (1..3u16)
+                .filter_map(|seq| find_item_at(a, CAMERA_MARK_ITEM, seq, |_, len| len == CAMERA_MARK_LEN).ok())
+                .map(|p| p + CAMERA_MARK_AT..p + CAMERA_MARK_AT + 1),
+        );
         skip.push(a.len() - 1..a.len());
         let longest = a.len().max(b.len());
         (0..longest).filter(|&i| a.get(i) != b.get(i) && !skip.iter().any(|r| r.contains(&i))).collect()
+    }
+
+    /// Which items the bytes at `offsets` (ascending) belong to, as `(item id, bytes)` in file
+    /// order, all copies of an item together. `None` when the items cannot be followed from start
+    /// to end (other layouts, such as DC-S9) or a byte lies outside them.
+    pub fn items_holding(&self, offsets: &[usize]) -> Option<Vec<(u16, usize)>> {
+        let b = &self.bytes;
+        let mut out: Vec<(u16, usize)> = Vec::new();
+        let mut left = offsets.iter().peekable();
+        let mut o = FIRST_ITEM;
+        // The length counts the 8-byte header; a few bytes and the checksum follow the last item.
+        while o + 8 <= b.len() {
+            let (id, len) = (u16_at(b, o), u32_at(b, o + 4) as usize);
+            if len < 8 || len > b.len() - o {
+                return None;
+            }
+            while left.next_if(|&&d| (o..o + len).contains(&d)).is_some() {
+                match out.iter_mut().find(|(i, _)| *i == id) {
+                    Some((_, n)) => *n += 1,
+                    None => out.push((id, 1)),
+                }
+            }
+            o += len;
+        }
+        left.peek().is_none().then_some(out)
     }
 
     /// The LUT the camera renders for a used entry (the record its link points at).

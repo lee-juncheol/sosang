@@ -517,6 +517,43 @@ fn a_restore_differs_only_in_camera_kept_state() {
     bytes[n - 1] = sum.wrapping_neg();
     let touched = SettingsBlob::parse(bytes).unwrap();
     assert_eq!(saved.differences_outside_camera_state(&touched), vec![name_table_byte]);
+    assert_eq!(saved.items_holding(&[name_table_byte]), Some(vec![(0x2F4, 1)]));
+}
+
+/// The mark in copies 1 and 2 of item 0x460 is 0 in the first capture of a body and 1 later. Only
+/// those two bytes are left out when a restore is checked.
+#[test]
+fn the_0x460_mark_does_not_fail_a_restore() {
+    let read = [
+        fixture("s1m2_fw15_first_read.bin").map(|b| SettingsBlob::parse(b).unwrap()),
+        fixture("l10_camset_original.dat").map(|b| SettingsBlob::from_card_file(&b).unwrap()),
+    ];
+    for first in read.into_iter().flatten() {
+        let b = first.as_bytes();
+        let copies: Vec<usize> = (0..3u8)
+            .map(|seq| {
+                let header = [0x60, 0x04, seq, 0, 0xC0, 0x01, 0, 0];
+                b.windows(8).position(|w| w == header).unwrap()
+            })
+            .collect();
+        let change = |offsets: &[usize]| {
+            let mut c = b.to_vec();
+            offsets.iter().for_each(|&o| c[o] ^= 1);
+            let n = c.len();
+            c[n - 1] = c[0x0C..n - 1].iter().fold(0u8, |a, x| a.wrapping_add(*x)).wrapping_neg();
+            SettingsBlob::parse(c).unwrap()
+        };
+        let marks = [copies[1] + 17, copies[2] + 17];
+        assert_eq!([b[copies[0] + 17], b[marks[0]], b[marks[1]]], [0, 0, 0], "{}", first.model());
+        assert!(first.differences_outside_camera_state(&change(&marks)).is_empty(), "{}", first.model());
+        // The same byte of copy 0 and the bytes around the marks still count.
+        for other in [copies[0] + 17, marks[0] - 1, marks[0] + 1, marks[1] - 1, marks[1] + 1] {
+            let found = first.differences_outside_camera_state(&change(&[marks[0], marks[1], other]));
+            assert_eq!(found, vec![other], "{}", first.model());
+            assert_eq!(first.items_holding(&found), Some(vec![(0x460, 1)]), "{}", first.model());
+        }
+        assert_eq!(first.items_holding(&[0x20]), None);
+    }
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
