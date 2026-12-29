@@ -28,7 +28,7 @@ export function MoreMenu({ locale, setLocale, t, contactIcon, aboutIcon, onConta
       {unread && <i className="more-dot" aria-hidden="true"/>}
     </button>
     <div className="more-menu" hidden={!open}>
-      <div onClickCapture={leave}><PatchNotesButton locale={locale} t={t} onRead={() => setUnread(false)}/></div>
+      <div onClickCapture={leave}><PatchNotesButton locale={locale} t={t} near={open} onRead={() => setUnread(false)}/></div>
       <div className="more-language"><span>{t("언어")}</span><div ref={languages} className="locale-switch segmented" role="group" aria-label={t("언어 선택")}><button type="button" aria-label={t("한국어로 전환")} aria-pressed={locale === 'ko'} className={locale === 'ko' ? 'active' : ''} onClick={() => setLocale('ko')}>KO</button><button type="button" aria-label={t("영어로 전환")} aria-pressed={locale === 'en'} className={locale === 'en' ? 'active' : ''} onClick={() => setLocale('en')}>EN</button></div></div>
       <button type="button" className="about-button" onClick={() => { leave(); onContact() }}>{contactIcon}<span>{t("문의")}</span></button>
       {/* The introduction page (scripts/intro-pages.mjs) opens in its own tab, so an uploaded photo stays here. The desktop app keeps one entry: its dialog also holds the update check. */}

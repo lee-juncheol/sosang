@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { browserLocale, createLocalePreference, LOCALE_STORAGE_KEY, readSavedLocale, runtimeMessage, sampleText, translate } from '../src/i18n.ts'
+import { browserLocale, createLocalePreference, LOCALE_STORAGE_KEY, readSavedLocale, runtimeMessage, sampleText, translate, loadEnglish } from '../src/i18n.ts'
 import type { Sample } from '../src/types.ts'
 import { english } from '../src/translations/en.ts'
+import { PATCH_NOTES } from '../src/patchNotes.ts'
+import { LATEST_PATCH_NOTE } from '../src/patchNotesLatest.ts'
+
+await loadEnglish()
 
 test('saved choices are validated and take priority without a location request', async () => {
   let requests = 0
@@ -98,4 +102,8 @@ test('camera adapter warnings translate into Korean without changing the English
   assert.equal(runtimeMessage('ko', source), 'DC-L10 전용입니다. 구형 DMC-L10과 호환되지 않습니다.')
   assert.equal(runtimeMessage('en', source), source)
   assert.match(runtimeMessage('ko', 'Matched controlled capture validation is pending for this camera model.'), /통제 촬영 검증 전/)
+})
+
+test('the unread dot knows the newest update entry', () => {
+  assert.equal(LATEST_PATCH_NOTE, PATCH_NOTES[0].id)
 })

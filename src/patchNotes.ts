@@ -1,6 +1,7 @@
 // User-facing update history shown in the topbar's "업데이트 내역" layer, newest first.
 // Add a new entry at the top for each release; its id (unique, the date plus the app version when a
-// day has two releases) marks it as unread until the visitor opens the layer.
+// day has two releases) marks it as unread until the visitor opens the layer. Put the same id in
+// patchNotesLatest.ts: this file is loaded only when the menu opens.
 import type { Locale } from './i18n'
 
 export type PatchNote = {
@@ -281,6 +282,3 @@ export const PATCH_NOTES: readonly PatchNote[] = [
     ko: ['첫 버전: 필름 룩을 LUMIX STD·V-Log LUT로 만들어요.', '슬라이드 필름 룩을 넣었어요.'],
     en: ['First version: film looks as LUMIX STD and V-Log LUTs.', 'Added slide film looks.'] } },
 ]
-
-export const PATCH_NOTES_STORAGE_KEY = 'sosang-patch-notes-seen'
-export const latestPatchNote = () => PATCH_NOTES[0].id

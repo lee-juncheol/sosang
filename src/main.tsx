@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Asset, Catalog, Combination, NegativeProcessMode, Sample, Stock } from './types'
 import { fetchVerifiedAsset } from './assets'
@@ -26,7 +26,9 @@ import { installAppLinkHandler, isApp, isMobileApp, reportDownload, saveFile, se
 import { LutManager } from './LutManager'
 import { EasyMode, easyFilename } from './EasyMode'
 import { RecipeStudio } from './recipe/RecipeStudio'
-import { SendView, type SendTab } from './SendView'
+import type { SendTab } from './SendView'
+import './photoCourier.css'
+import './rawDevelop.css'
 import type { RawLook } from './rawLooks.ts'
 import { CameraRegister } from './CameraRegister'
 import { UpdateBanner, UpdateCheck } from './UpdateBanner'
@@ -39,6 +41,11 @@ import { AppPromoButton } from './AppPromo'
 import { useSegmentPill } from './segmentPill'
 import { filmFamilies, type FilmFamily } from './filmFamilies'
 import { FAVORITE_FILMS_KEY, FAVORITE_PAPERS_KEY, favoritesFirst, useFavorites } from './favorites'
+
+// Photo sending and RAW developing exist only in the desktop app; the web never fetches them. Their
+// styles stay above, in their old place in the order.
+const loadSendView = () => import('./SendView')
+const SendView = lazy(() => loadSendView().then(part => ({ default: part.SendView })))
 
 const paths: Record<string, React.ReactNode> = {
   upload: <><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v5h16v-5"/></>,
@@ -736,7 +743,7 @@ function App() {
         {view === 'studio' && !put && !phone && <div className="colour-tools"><LutUsageGuide locale={locale} t={t}/><div className="catalog-stat"><b>{catalog.counts.ready + suppliedLooks.length}</b><span>{t("가지 색 조합")}</span></div></div>}</div>}
       {/* In the app it stays mounted once opened, so the camera list read once serves the next look too. */}
       {(put || (isApp() && lastPut.current)) && <PutScreen info={(put || lastPut.current)!} hidden={!put} locale={locale} t={t} onBack={() => window.history.back()} onSaved={() => { lastPut.current = { ...lastPut.current!, saved: true }; setPut(lastPut.current) }}/>}
-      {sendTab && isApp() && <div hidden={!sending}><SendView shown={sending} tab={sendTab} onTab={navigate} locale={locale} t={t} catalog={catalog} lookFile={rawLook}/></div>}
+      {sendTab && isApp() && <div hidden={!sending}><Suspense><SendView shown={sending} tab={sendTab} onTab={navigate} locale={locale} t={t} catalog={catalog} lookFile={rawLook}/></Suspense></div>}
       <div hidden={putOpen}>
       {view === 'easy' ? <EasyMode catalog={catalog} locale={locale} t={t} download={easyDownload} cube={easyCube} openStudio={openStudioLook} openRecipes={() => navigate('recipes')}/> : view === 'luts' ? (isApp() ? <LutManager locale={locale} t={t}/> : <AppPage page="luts" locale={locale} t={t}/>) : sending ? (isApp() ? null : <AppPage page="send" locale={locale} t={t}/>) : view === 'recipes' ? <RecipeStudio catalog={catalog} locale={locale} t={t} onPut={openPut}/> : <>
       <h1 className="sr-only">{t("스튜디오")}</h1>
@@ -870,6 +877,7 @@ function App() {
 }
 
 installAppLinkHandler()
+if (isApp() && !isMobileApp()) window.setTimeout(() => void loadSendView(), 1500)
 if (isMobileApp()) {
   // Draw under the status bar too (the top bar pads itself by the safe area), so the strip above
   // the page is the page's colour, not the web view's white.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { english } from './translations/en.ts'
 import type { Sample } from './types.ts'
 import { serverUrl } from './platform.ts'
+import { reloadForMissingPart } from './latePart.ts'
 
 export type Locale = 'ko' | 'en'
 export type Translate = (message: string | undefined, values?: readonly unknown[]) => string
@@ -32,6 +32,14 @@ export function createLocalePreference(saved: unknown) {
       return current || next
     },
   }
+}
+
+// Only English readers fetch the English copy. Until it is here, translate() gives the Korean text,
+// so useLocale() switches to English only afterwards.
+let english: Readonly<Record<string, string>> = {}
+let englishLoad: Promise<void> | undefined
+export function loadEnglish(): Promise<void> {
+  return englishLoad ??= import('./translations/en.ts').then(part => { english = part.english }, error => { englishLoad = undefined; throw error })
 }
 
 export function translate(locale: Locale, message: string | undefined, values: readonly unknown[] = []): string {
@@ -87,9 +95,24 @@ export function useLocale() {
   const preference = useRef<ReturnType<typeof createLocalePreference> | null>(null)
   if (!preference.current) preference.current = createLocalePreference(saved)
   const [locale, updateLocale] = useState<Locale>(saved || browserLocale(navigator.language))
-  const [ready, setReady] = useState(!!saved)
+  const [ready, setReady] = useState(saved === 'ko')
+  /** The language asked for last: a slow English part must not undo a later choice. */
+  const wanted = useRef<Locale | null>(saved)
+  const show = useCallback(async (next: Locale) => {
+    wanted.current = next
+    if (next === 'en') {
+      try { await loadEnglish() } catch {
+        if (await reloadForMissingPart()) return
+        // Offline: Korean stays, or opens, rather than an empty page.
+        if (wanted.current === 'en') { updateLocale('ko'); setReady(true) }
+        return
+      }
+    }
+    if (wanted.current === next) { updateLocale(next); setReady(true) }
+  }, [])
   useEffect(() => {
-    if (saved) return
+    if (saved) { if (saved === 'en') void show('en'); return }
+    if (browserLocale(navigator.language) === 'en') void loadEnglish().catch(() => { /* show() handles it. */ })
     let active = true
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 2000)
@@ -98,17 +121,17 @@ export function useLocale() {
       if (!response.ok) throw new Error('Locale unavailable')
       return response.json()
     }, navigator.language).then(next => {
-      if (active) { updateLocale(next); setReady(true) }
+      if (active) void show(next)
     }).finally(() => window.clearTimeout(timeout))
     return () => { active = false; controller.abort(); window.clearTimeout(timeout) }
-  }, [saved])
+  }, [saved, show])
   const setLocale = useCallback((next: Locale) => {
     preference.current!.select(next)
-    updateLocale(next); setReady(true)
     try { window.localStorage.setItem(LOCALE_STORAGE_KEY, next) } catch { /* Still switch in privacy modes. */ }
-  }, [])
-  const t = useCallback<Translate>((message, values) => translate(locale, message, values), [locale])
-  const message = useCallback((value: string | undefined) => runtimeMessage(locale, value), [locale])
+    void show(next)
+  }, [show])
+  const t = useCallback<Translate>((message, values) => translate(locale, message, values), [locale, ready])
+  const message = useCallback((value: string | undefined) => runtimeMessage(locale, value), [locale, ready])
   useEffect(() => {
     if (!ready) return
     document.documentElement.lang = locale

@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { translate } from '../src/i18n.ts'
+import { translate, loadEnglish } from '../src/i18n.ts'
 import { allLooks, lookLabel, lookName, matchesLook, searchWords } from '../src/rawLookList.ts'
+
+await loadEnglish()
 
 const catalog = JSON.parse(readFileSync(new URL('../public/catalog.json', import.meta.url), 'utf8'))
 const looks = allLooks(catalog)
