@@ -11,6 +11,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-29-1.5.1', date: '2026-12-29', app: '1.5.1', items: {
+    ko: ['백업 되돌리기가 끝난 뒤 확인하는 방법을 다듬었어요.'],
+    en: ['The check that runs after restoring a backup has been refined.'] } },
   { id: '2026-12-29-1.5.0', date: '2026-12-29', app: '1.5.0', items: {
     ko: ['[RAW 현상]이 카메라의 i.Dynamic 설정을 따라 어두운 곳을 밝혀요. [기본]의 i.Dynamic 스위치로 켜고 꺼요.',
       '카메라에서 LUT를 쓴 RAW는 처음 고른 LUT가 카메라와 같은 강도로 시작해요.',
