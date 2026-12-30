@@ -99,6 +99,25 @@ function Preview({ sample, combo, mode, resultPath, processingError, retry, look
   const error = blockedReason || (failed ? t("이미지를 불러오지 못했어요. 다시 시도해 주세요.") : runtimeMessage(locale, processingError))
   const sampleName = sampleText(sample, 'name', locale)
   const zoom = usePreviewZoom()
+  // Zoomed in, a drag on the picture moves it, so the split is dragged by its line instead of
+  // the full-size range. `grip` keeps the distance between the pointer and the line.
+  const grip = useRef<{ id: number; offset: number } | null>(null)
+  const dividerDrag = {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      const box = zoom.ref.current!.getBoundingClientRect()
+      grip.current = { id: e.pointerId, offset: e.clientX - box.left - box.width * split / 100 }
+      e.currentTarget.setPointerCapture(e.pointerId)
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (grip.current?.id !== e.pointerId) return
+      const box = zoom.ref.current!.getBoundingClientRect()
+      setSplit(Math.min(100, Math.max(0, Math.round((e.clientX - box.left - grip.current.offset) / box.width * 1000) / 10)))
+    },
+    onPointerUp: () => { grip.current = null },
+    onPointerCancel: () => { grip.current = null },
+  }
   return <div ref={zoom.ref} className={`preview ${mode}${zoom.zoomed ? ' zoomed' : ''}`} style={zoom.style} aria-busy={(!ready || computing) && !error} {...zoom.handlers}>
     <img className="preview-image" src={serverUrl(sample.path)} alt={`${sampleName}: ${beforeLabel}`} onLoad={() => setSourceLoaded(true)} onError={() => setFailed(true)} />
     {/* Kept mounted while hidden: an older layer's object URL may already be revoked, so it must not reload. */}
@@ -107,7 +126,7 @@ function Preview({ sample, combo, mode, resultPath, processingError, retry, look
     </div>}
     {ready && available && !failed && <>
       {mode !== 'look' && <span className="image-tag before">{beforeLabel}</span>}
-      {mode === 'compare' && <><div className="divider" style={{ left: `${split}%` }} aria-hidden="true"><span className="divider-handle"><Icon name="splitArrows" size={20}/></span></div><input className="comparison-range" type="range" min="0" max="100" value={split} onChange={e => setSplit(+e.target.value)} aria-label={t("이미지 비교 경계")} aria-valuetext={t("기준 이미지 {0}%, 필름 적용 {1}%", [split, 100 - split])} /></>}
+      {mode === 'compare' && <><div className="divider" style={{ left: `${split}%` }} aria-hidden="true" {...dividerDrag}><span className="divider-handle"><Icon name="splitArrows" size={20}/></span></div><input className="comparison-range" type="range" min="0" max="100" value={split} onChange={e => setSplit(+e.target.value)} aria-label={t("이미지 비교 경계")} aria-valuetext={t("기준 이미지 {0}%, 필름 적용 {1}%", [Math.round(split), 100 - Math.round(split)])} /></>}
       {showResult && <span className={`image-tag after${computing ? ' busy' : ''}`}><i/> {computing ? t("색을 입히는 중…") : t("LUT {0}%", [strength])}</span>}
     </>}
     {controls && <div className="preview-controls" onDoubleClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>{controls}</div>}
