@@ -12,6 +12,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-30-1.5.2', date: '2026-12-30', app: '1.5.2', items: {
+    ko: ['[스튜디오]에서 사진을 확대한 채로 비교 막대를 끌 수 있어요.'],
+    en: ['In [Studio], you can drag the compare line while zoomed in on the photo.'] } },
   { id: '2026-12-29-1.5.1', date: '2026-12-29', app: '1.5.1', items: {
     ko: ['백업 되돌리기가 끝난 뒤 확인하는 방법을 다듬었어요.'],
     en: ['The check that runs after restoring a backup has been refined.'] } },
