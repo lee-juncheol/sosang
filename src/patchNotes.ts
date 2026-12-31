@@ -12,6 +12,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-31-1.6.2', date: '2026-12-31', app: '1.6.2', items: {
+    ko: ['[사진 보내기]에서도 할레이션과 그레인의 세부 조절을 할 수 있어요. 번지는 범위, 불빛 세기, 붉은 정도와 입자의 크기, 거칠기를 정해요.',
+      '[세부 조절]이 더 잘 보여요.'],
+    en: ['Halation and grain in [Send photos] now have fine settings too: how far the glow spreads, light strength and redness, plus grain size and roughness.',
+      '[Fine-tune] is easier to spot.'] } },
   { id: '2026-12-31-1.6.1', date: '2026-12-31', app: '1.6.1', items: {
     ko: ['[사진 보내기]와 [RAW 현상]에서 사진을 HEIF로 저장할 수 있어요. 촬영 정보와 색 프로파일도 함께 저장돼요.'],
     en: ['You can now save photos as HEIF in [Send photos] and the [RAW] tab, with their capture details and colour profile.'] } },
