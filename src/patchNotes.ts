@@ -12,6 +12,17 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-31-1.6.0', date: '2026-12-31', app: '1.6.0', items: {
+    ko: ['[사진 보내기]에서도 할레이션과 그레인을 넣을 수 있어요.',
+      '할레이션과 그레인이 실제 필름을 계산하는 방식으로 바뀌었어요. 밝은 불빛 둘레가 필름처럼 붉게 번져요.',
+      '[RAW 현상] 할레이션의 세부 조절에 [불빛 세기]가 생겼어요.',
+      '프레임의 위, 아래, 왼쪽, 오른쪽 여백을 각각 따로 정할 수 있어요.',
+      '저장할 때 [EXIF 지우기]를 켜면 촬영 정보 없이 저장돼요.'],
+    en: ['You can now add halation and grain in [Send photos] too.',
+      'Halation and grain now follow a calculation of real film. Bright lights bleed red around the edges, as on film.',
+      'Halation in the [RAW] tab has a new fine setting, [Light strength].',
+      'The top, bottom, left and right borders of a frame can each have their own width.',
+      'Turn on [Remove EXIF] to save photos without their capture details.'] } },
   { id: '2026-12-30-1.5.2', date: '2026-12-30', app: '1.5.2', items: {
     ko: ['[스튜디오]에서 사진을 확대한 채로 비교 막대를 끌 수 있어요.'],
     en: ['In [Studio], you can drag the compare line while zoomed in on the photo.'] } },
