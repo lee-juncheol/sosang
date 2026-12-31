@@ -12,6 +12,9 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2026-12-31-1.6.1', date: '2026-12-31', app: '1.6.1', items: {
+    ko: ['[사진 보내기]와 [RAW 현상]에서 사진을 HEIF로 저장할 수 있어요. 촬영 정보와 색 프로파일도 함께 저장돼요.'],
+    en: ['You can now save photos as HEIF in [Send photos] and the [RAW] tab, with their capture details and colour profile.'] } },
   { id: '2026-12-31-1.6.0', date: '2026-12-31', app: '1.6.0', items: {
     ko: ['[사진 보내기]에서도 할레이션과 그레인을 넣을 수 있어요.',
       '할레이션과 그레인이 실제 필름을 계산하는 방식으로 바뀌었어요. 밝은 불빛 둘레가 필름처럼 붉게 번져요.',
