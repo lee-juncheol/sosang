@@ -20,6 +20,8 @@ pub enum Format {
     Original,
     /// Lossy WebP at this quality (1–100).
     WebP(u8),
+    /// HEIC. Unchanged HEIF photos are copied byte for byte.
+    Heif,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -46,6 +48,9 @@ pub struct Job {
 /// Quality of re-encoded JPGs.
 pub const JPEG_QUALITY: u8 = 96;
 
+/// Quality of saved HEIFs: about a quarter smaller than the JPG.
+pub const HEIF_QUALITY: u8 = 70;
+
 /// Write the photo and return the path it was saved under.
 pub fn export(job: &Job) -> Result<PathBuf, Error> {
     let data = fs::read(&job.source).map_err(|e| Error::Read(e.to_string()))?;
@@ -60,7 +65,12 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
     // Some phones and apps name a JPG ".heic". When JPG was asked for, its copy gets the right name.
     let copy_ext = if job.heif_to_jpeg && data.starts_with(&[0xFF, 0xD8]) { jpeg_ext.clone() } else { source_ext.to_string() };
     let long_edge = job.long_edge.filter(|&e| e >= 64);
-    let same = level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) && job.frame.is_none();
+    let as_it_is = match job.format {
+        Format::Original => !(heif && job.heif_to_jpeg),
+        Format::Heif => heif,
+        Format::WebP(_) => false,
+    };
+    let same = level == 0.0 && adjust.is_identity() && as_it_is && job.frame.is_none();
     // An unchanged photo goes out as its own file; without its details where that works in place.
     let own = |data: &[u8]| if job.strip { strip::strip(data) } else { Some(data.to_vec()) };
     let whole = if same && long_edge.is_none() {
@@ -106,6 +116,7 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
         match job.format {
             Format::Original => (image::encode_jpeg(&upright, JPEG_QUALITY, tiff.as_deref(), icc, xmp)?, jpeg_ext),
             Format::WebP(q) => (image::encode_webp(&upright, q.clamp(1, 100), tiff.as_deref(), icc, xmp)?, "webp".to_string()),
+            Format::Heif => (crate::heif::encode(upright, HEIF_QUALITY, tiff.as_deref(), icc, xmp)?, "heic".to_string()),
         }
     };
     write_new(&job.destination, stem, &ext, &bytes)
@@ -304,7 +315,7 @@ mod tests {
         let mut mask = Rgb::new(80, 20);
         mask.pixels[(10 * 80 + 36) * 3..(10 * 80 + 44) * 3].fill(255);
         let frame = Frame { color: [255, 255, 255], text: [0, 0, 0], top: 10.0, bottom: 25.0, left: 10.0, right: 10.0 };
-        for format in [Format::Original, Format::WebP(100)] {
+        for format in [Format::Original, Format::WebP(100), Format::Heif] {
             let caption = Some(image::encode_jpeg(&mask, 95, None, None, None).unwrap());
             let saved = open(export(&Job { frame: Some(frame), caption, format, ..base.clone() }).unwrap()).image;
             assert_eq!((saved.width, saved.height), (96, 148), "{format:?}");
@@ -363,7 +374,7 @@ mod tests {
         assert_eq!((kept.image, kept.orientation, kept.xmp), (image::decode(&original, None).unwrap().image, 6, None));
         assert_eq!(crate::exif::Tiff::new(&kept.exif.unwrap()).unwrap().info().iso, None);
         // Changed: no details at all.
-        for format in [Format::Original, Format::WebP(80)] {
+        for format in [Format::Original, Format::WebP(80), Format::Heif] {
             let plain = open(Job { level: 1.0, format, ..base.clone() });
             assert!(plain.exif.is_none() && plain.xmp.is_none(), "{format:?}");
         }
@@ -373,6 +384,27 @@ mod tests {
         assert_eq!(crate::exif::Tiff::new(saved.exif.as_deref().unwrap()).unwrap().info().iso, Some(800));
         let untouched = open(Job { level: 0.0, format: Format::WebP(100), ..base.clone() });
         assert_ne!(saved.image, untouched.image);
+        assert_eq!(fs::read(dir.join("P1.JPG")).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn photos_are_saved_as_heif() {
+        let dir = temp_dir("to-heif");
+        let original = sample_jpeg(6);
+        fs::write(dir.join("P1.JPG"), &original).unwrap();
+        let base = Job { source: dir.join("P1.JPG"), destination: dir.clone(), format: Format::Heif, heif_to_jpeg: true, ..Job::default() };
+        let saved = export(&base).unwrap();
+        assert_eq!(saved, dir.join("P1.heic"));
+        let whole = fs::read(&saved).unwrap();
+        let back = image::decode(&whole, None).unwrap();
+        assert_eq!((back.image.width, back.image.height, back.orientation), (80, 120, 1));
+        assert_eq!(crate::exif::Tiff::new(back.exif.as_deref().unwrap()).unwrap().info().iso, Some(800));
+        assert!(back.xmp.is_some());
+        // An unchanged HEIF is the same file again, a changed one a new picture.
+        let from = Job { source: saved, ..base };
+        assert_eq!(fs::read(export(&from).unwrap()).unwrap(), whole);
+        assert_ne!(fs::read(export(&Job { level: 2.0, ..from }).unwrap()).unwrap(), whole);
         assert_eq!(fs::read(dir.join("P1.JPG")).unwrap(), original);
         fs::remove_dir_all(dir).unwrap();
     }

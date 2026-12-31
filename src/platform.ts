@@ -336,9 +336,12 @@ export async function courierPreview(path: string, edge: number): Promise<Courie
 export type CourierFinish = { longEdge: number | null; frame: RawOutput['frame']; caption: Uint8Array | null
   /** Leave the capture details (EXIF) out. */
   strip?: boolean }
-/** Send one photo; returns the saved path. `webp` = WebP quality, null keeps JPG. */
-export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, webp: number | null, heifToJpeg: boolean, finish?: CourierFinish) =>
-  courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg, longEdge: finish?.longEdge ?? null, frame: finish?.frame ?? null, caption: finish?.caption ? Array.from(finish.caption) : null, strip: finish?.strip ?? false })
+/** What a picture is saved as: JPG, HEIF or WebP at this quality. */
+export type SavedAs = 'jpg' | 'heif' | 72 | 100
+const savedAs = (as: SavedAs) => ({ webp: typeof as === 'number' ? as : null, heif: as === 'heif' })
+/** Send one photo; returns the saved path. */
+export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, as: SavedAs, heifToJpeg: boolean, finish?: CourierFinish) =>
+  courierCall<string>('courier_export', { source, destination, level, adjust, ...savedAs(as), heifToJpeg, longEdge: finish?.longEdge ?? null, frame: finish?.frame ?? null, caption: finish?.caption ? Array.from(finish.caption) : null, strip: finish?.strip ?? false })
 
 // RAW developing (app only). Shapes match src-tauri/src/courier.rs.
 export type RawPreview = { width: number; height: number; fullWidth: number; fullHeight: number; info: CourierInfo; lens: boolean; data: Uint16Array
@@ -398,9 +401,9 @@ export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { pat
 /** AI noise reduction: whether this build has it and whether the model is downloaded. */
 export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
 export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
-/** Develop at full size and save a JPG or WebP; returns the saved path. */
-export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; top: number; bottom: number; left: number; right: number } | null; webp: number | null; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
-export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output, caption: caption && Array.from(caption) })
+/** Develop at full size and save a JPG, WebP or HEIF; returns the saved path. */
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; top: number; bottom: number; left: number; right: number } | null; as: SavedAs; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
+export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output: { ...output, ...savedAs(output.as) }, caption: caption && Array.from(caption) })
 
 export { levelZoom } from './level.ts'
 

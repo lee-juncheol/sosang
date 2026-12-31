@@ -37,14 +37,14 @@ function writeSetting(key: string, value: unknown) {
 }
 
 /** How every sent photo is saved. `original` keeps each file's own format, `jpg` turns HEIF into
- *  JPG, `webp` turns everything into WebP. */
-type Output = { format: 'original' | 'jpg' | 'webp'; quality: 72 | 100; longEdge: number; frame: Frame; strip: boolean }
+ *  JPG, `webp` and `heif` turn everything into WebP or HEIF. */
+type Output = { format: 'original' | 'jpg' | 'webp' | 'heif'; quality: 72 | 100; longEdge: number; frame: Frame; strip: boolean }
 function readOutput(): Output {
   const webp = readSetting<{ on?: boolean; quality?: number } | null>(WEBP_KEY, null)
   const before = webp?.on ? 'webp' : readSetting(HEIF_JPEG_KEY, true) ? 'jpg' : 'original'
   const stored = readSetting<Partial<Output> | null>(OUTPUT_KEY, null)
   return {
-    format: stored?.format === 'original' || stored?.format === 'jpg' || stored?.format === 'webp' ? stored.format : before,
+    format: stored?.format && ['original', 'jpg', 'webp', 'heif'].includes(stored.format) ? stored.format : before,
     quality: (stored?.quality ?? webp?.quality) === 100 ? 100 : 72,
     longEdge: LONG_EDGES.find(edge => edge === stored?.longEdge) ?? 0,
     frame: frameFrom(stored?.frame),
@@ -263,7 +263,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
       const place = done + failed.length + 1
       setStatus(t => t("전송 중 · {0}/{1} · {2}", [place, items.length, name]))
       try {
-        await courierExport(path, destination, levels[path] ?? 0, adjusts[path] ? changed(adjusts[path]) : null, output.format === 'webp' ? output.quality : null, output.format === 'jpg', await finish(path))
+        await courierExport(path, destination, levels[path] ?? 0, adjusts[path] ? changed(adjusts[path]) : null, output.format === 'webp' ? output.quality : output.format === 'heif' ? 'heif' : 'jpg', output.format === 'jpg', await finish(path))
       } catch (e) {
         failed.push({ name, error: e })
         // The folder itself cannot be written, so the rest would end the same way.
@@ -511,8 +511,8 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
         </div>
         <div className="courier-card">
           <h2>{t("저장 형식")}</h2>
-          <div className="courier-segmented" role="group" aria-label={t("파일 형식")}>
-            {([['original', t("원본 그대로")], ['jpg', 'JPG'], ['webp', 'WebP']] as const).map(([id, label]) => <button key={id} disabled={sending} aria-pressed={output.format === id} className={output.format === id ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, format: id }))}>{label}</button>)}
+          <div className="courier-segmented courier-formats" role="group" aria-label={t("파일 형식")}>
+            {([['original', t("원본 그대로")], ['jpg', 'JPG'], ['webp', 'WebP'], ['heif', 'HEIF']] as const).map(([id, label]) => <button key={id} disabled={sending} aria-pressed={output.format === id} className={output.format === id ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, format: id }))}>{label}</button>)}
           </div>
           {output.format === 'webp' && <div className="courier-segmented" role="group" aria-label={t("WebP 품질")}>
             {([72, 100] as const).map(q => <button key={q} disabled={sending} aria-pressed={output.quality === q} className={output.quality === q ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, quality: q }))}>{q}%</button>)}

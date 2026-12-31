@@ -2,6 +2,9 @@
 //! `heic-rs`. Normal (SDR) photos keep their colour profile; HLG and PQ photos, which LUMIX
 //! records in its HLG Photo mode, are turned into ordinary sRGB with their highlights rolled
 //! off, the way an SDR screen would show them.
+//!
+//! Saving (`encode`) writes 8-bit HEIC. The encoder makes the picture only, so the capture details
+//! and the colour profile are added to its file here.
 
 use crate::image::{Decoded, Rgb};
 use crate::Error;
@@ -67,6 +70,170 @@ pub fn decode(data: &[u8], max_edge: Option<u32>) -> Result<Decoded, Error> {
         full_width: width as u32,
         full_height: height as u32,
     })
+}
+
+/// HEIC at `quality` (0–100), with Exif (TIFF bytes), ICC and XMP as given.
+pub fn encode(image: Rgb, quality: u8, exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> Result<Vec<u8>, Error> {
+    let (width, height) = (image.width as u32, image.height as u32);
+    let picture = heic_rs::Image { data: image.pixels, width, height, layout: PixelLayout::Rgb8 };
+    let file = heic_rs::encode(&picture, &heic_rs::EncodeOptions::lossy(quality)).map_err(|e| match e {
+        heic_rs::Error::Unsupported(_) => Error::Unsupported,
+        _ => Error::Encode,
+    })?;
+    drop(picture);
+    if exif.is_none() && icc.is_none() && xmp.is_none() {
+        return Ok(file);
+    }
+    with_metadata(&file, exif, icc, xmp).ok_or(Error::Encode)
+}
+
+/// The boxes in `data`: kind and content.
+fn boxes(mut data: &[u8]) -> Option<Vec<([u8; 4], &[u8])>> {
+    let mut found = Vec::new();
+    while !data.is_empty() {
+        let size = u32::from_be_bytes(data.get(..4)?.try_into().ok()?) as usize;
+        found.push((data.get(4..8)?.try_into().ok()?, data.get(8..size)?));
+        data = &data[size..];
+    }
+    Some(found)
+}
+
+fn put(out: &mut Vec<u8>, kind: &[u8; 4], content: &[u8]) {
+    out.extend_from_slice(&(content.len() as u32 + 8).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(content);
+}
+
+/// Add capture details and a colour profile to a file `heic_rs::encode` made: `ftyp`, `meta` and
+/// `mdat`, with 16-bit item ids and 32-bit positions. None when it is laid out in another way.
+fn with_metadata(file: &[u8], exif: Option<&[u8]>, icc: Option<&[u8]>, xmp: Option<&[u8]>) -> Option<Vec<u8>> {
+    let top = boxes(file)?;
+    let [(ftyp_kind, ftyp), (meta_kind, meta), (mdat_kind, mdat)] = top[..] else { return None };
+    if (&ftyp_kind, &meta_kind, &mdat_kind) != (b"ftyp", b"meta", b"mdat") {
+        return None;
+    }
+    let children = boxes(meta.get(4..)?)?;
+    let child = |kind: &[u8; 4]| children.iter().find(|(k, _)| k == kind).map(|(_, content)| *content);
+    let primary = child(b"pitm")?.get(4..6)?;
+    let iloc = child(b"iloc")?;
+    // Positions and lengths of four bytes, no base offset, one stretch per item.
+    if iloc.get(..6)? != [0, 0, 0, 0, 0x44, 0] {
+        return None;
+    }
+    let count = u16::from_be_bytes(iloc.get(6..8)?.try_into().ok()?);
+    let mut extra: Vec<(&[u8], Vec<u8>)> = Vec::new();
+    if let Some(exif) = exif {
+        // The number is where the TIFF header starts after it.
+        extra.push((b"Exif\0", [&[0, 0, 0, 6], &b"Exif\0\0"[..], exif].concat()));
+    }
+    if let Some(xmp) = xmp {
+        extra.push((b"mime\0application/rdf+xml\0", xmp.to_vec()));
+    }
+    let ids: Vec<[u8; 2]> = (1..=extra.len() as u16).map(|n| count.checked_add(n).map(u16::to_be_bytes)).collect::<Option<_>>()?;
+    let total = (count + extra.len() as u16).to_be_bytes();
+
+    // Everything in `mdat` moves by `shift`, the bytes that `meta` grew.
+    let rebuilt = |shift: u32| -> Option<Vec<u8>> {
+        let mut out = meta[..4].to_vec();
+        for (kind, content) in &children {
+            match kind {
+                b"iloc" => {
+                    let mut body = [&content[..6], &total[..]].concat();
+                    for item in content.get(8..)?.chunks(14) {
+                        let at = u32::from_be_bytes(item.get(6..10)?.try_into().ok()?).checked_add(shift)?;
+                        body.extend_from_slice(&item[..6]);
+                        body.extend_from_slice(&at.to_be_bytes());
+                        body.extend_from_slice(item.get(10..14)?);
+                    }
+                    let mut at = u32::try_from(file.len()).ok()?.checked_add(shift)?;
+                    for (id, (_, data)) in ids.iter().zip(&extra) {
+                        body.extend_from_slice(id);
+                        body.extend_from_slice(&[0, 0, 0, 1]);
+                        body.extend_from_slice(&at.to_be_bytes());
+                        body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+                        at = at.checked_add(data.len() as u32)?;
+                    }
+                    put(&mut out, kind, &body);
+                }
+                b"iinf" => {
+                    let mut body = [content.get(..4)?, &total[..], content.get(6..)?].concat();
+                    for (id, (name, _)) in ids.iter().zip(&extra) {
+                        // Version 2, hidden: not a picture of its own.
+                        put(&mut body, b"infe", &[&[2, 0, 0, 1], &id[..], &[0, 0], name].concat());
+                    }
+                    put(&mut out, kind, &body);
+                    if child(b"iref").is_none() && !extra.is_empty() {
+                        put(&mut out, b"iref", &described([0; 4].to_vec(), &ids, primary));
+                    }
+                }
+                b"iref" => put(&mut out, kind, &described(content.to_vec(), &ids, primary)),
+                b"iprp" if icc.is_some() => put(&mut out, kind, &with_profile(content, icc?)?),
+                _ => put(&mut out, kind, content),
+            }
+        }
+        Some(out)
+    };
+    let shift = u32::try_from(rebuilt(0)?.len().checked_sub(meta.len())?).ok()?;
+    let mut out = Vec::with_capacity(file.len() + shift as usize + extra.iter().map(|e| e.1.len()).sum::<usize>());
+    put(&mut out, b"ftyp", ftyp);
+    put(&mut out, b"meta", &rebuilt(shift)?);
+    let size = mdat.len() + 8 + extra.iter().map(|e| e.1.len()).sum::<usize>();
+    out.extend_from_slice(&u32::try_from(size).ok()?.to_be_bytes());
+    out.extend_from_slice(b"mdat");
+    out.extend_from_slice(mdat);
+    for (_, data) in &extra {
+        out.extend_from_slice(data);
+    }
+    Some(out)
+}
+
+/// `iref` with a line for each item in `ids`: it describes the `primary` picture.
+fn described(mut iref: Vec<u8>, ids: &[[u8; 2]], primary: &[u8]) -> Vec<u8> {
+    for id in ids {
+        put(&mut iref, b"cdsc", &[&id[..], &[0, 1], primary].concat());
+    }
+    iref
+}
+
+/// `iprp` with an ICC profile on every picture that has a coded colour description. That one stays
+/// for its YUV matrix and leaves the colours themselves to the profile.
+fn with_profile(iprp: &[u8], icc: &[u8]) -> Option<Vec<u8>> {
+    let parts = boxes(iprp)?;
+    let [(ipco_kind, ipco), (ipma_kind, ipma)] = parts[..] else { return None };
+    if (&ipco_kind, &ipma_kind) != (b"ipco", b"ipma") {
+        return None;
+    }
+    let props = boxes(ipco)?;
+    let coded = props.iter().position(|(kind, content)| kind == b"colr" && content.starts_with(b"nclx"))? as u8 + 1;
+    let profile = u8::try_from(props.len() + 1).ok().filter(|&n| n < 0x80)?;
+    let mut list = Vec::with_capacity(ipco.len() + icc.len() + 12);
+    for (kind, content) in &props {
+        if kind == b"colr" && content.starts_with(b"nclx") {
+            // Primaries and transfer 2: not stated here.
+            put(&mut list, kind, &[b"nclx", &[0, 2, 0, 2][..], content.get(8..)?].concat());
+        } else {
+            put(&mut list, kind, content);
+        }
+    }
+    put(&mut list, b"colr", &[b"prof", icc].concat());
+    let mut uses = ipma.get(..8)?.to_vec();
+    let mut rest = &ipma[8..];
+    while !rest.is_empty() {
+        let n = *rest.get(2)? as usize;
+        let own = rest.get(3..3 + n)?;
+        let has = own.iter().any(|p| p & 0x7F == coded);
+        uses.extend_from_slice(&rest[..2]);
+        uses.push((n + has as usize) as u8);
+        uses.extend_from_slice(own);
+        if has {
+            uses.push(profile);
+        }
+        rest = &rest[3 + n..];
+    }
+    let mut out = Vec::with_capacity(list.len() + uses.len() + 16);
+    put(&mut out, b"ipco", &list);
+    put(&mut out, b"ipma", &uses);
+    Some(out)
 }
 
 fn to_8bit(samples: &[u16], width: usize, height: usize) -> Rgb {
@@ -153,6 +320,31 @@ fn hdr_to_srgb(samples: &[u16], width: usize, height: usize, transfer: Transfer,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One coded picture and a grid of tiles: details, profile and pixels all come back.
+    #[test]
+    fn a_saved_heif_keeps_its_details() {
+        let icc = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+        let exif: Vec<u8> = b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec();
+        let xmp = b"<x:xmpmeta>rating</x:xmpmeta>";
+        for (width, height) in [(65, 47), (1100, 700)] {
+            let mut picture = Rgb::new(width, height);
+            for (i, p) in picture.pixels.chunks_exact_mut(3).enumerate() {
+                p.copy_from_slice(&[(i % width * 255 / width) as u8, (i / width * 255 / height) as u8, 90]);
+            }
+            let plain = decode(&encode(picture.clone(), 90, None, None, None).unwrap(), None).unwrap();
+            assert!(plain.exif.is_none() && plain.icc.is_none() && plain.xmp.is_none());
+            for (exif, icc, xmp) in [(Some(&exif[..]), Some(&icc[..]), Some(&xmp[..])), (Some(&exif[..]), None, None), (None, Some(&icc[..]), None), (None, None, Some(&xmp[..]))] {
+                let file = encode(picture.clone(), 90, exif, icc, xmp).unwrap();
+                assert!(sniff(&file));
+                let back = decode(&file, None).unwrap();
+                assert_eq!((back.exif.as_deref(), back.icc.as_deref(), back.xmp.as_deref()), (exif, icc, xmp), "{width}");
+                assert!(back.image == plain.image, "the pixels are the same with and without details");
+            }
+            let far = plain.image.pixels.iter().zip(&picture.pixels).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(far <= 12, "{width}: {far}");
+        }
+    }
 
     #[test]
     fn recognises_heif_brands_only() {

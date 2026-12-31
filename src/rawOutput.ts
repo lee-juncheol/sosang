@@ -34,9 +34,9 @@ export function lean(edits: Record<string, Partial<Edit>>): Record<string, Parti
 }
 
 /** A finished picture (JPG, WebP, HEIF) with nothing set needs no new picture: the file itself is
- *  the result. Only a chosen WebP turns the others into one. Lens correction is for RAW files only. */
-export function keepsFile(path: string, edit: Edit, format: 'jpg' | 'webp'): boolean {
-  if (!(format === 'webp' ? /\.webp$/i : /\.(jpe?g|webp|hif|heic|heif)$/i).test(path) || edit.look || edit.level || isCropped(edit)) return false
+ *  the result. Only a chosen WebP or HEIF turns the others into one. Lens correction is for RAW files only. */
+export function keepsFile(path: string, edit: Edit, format: 'jpg' | 'webp' | 'heif'): boolean {
+  if (!(format === 'webp' ? /\.webp$/i : format === 'heif' ? /\.(hif|heic|heif)$/i : /\.(jpe?g|webp|hif|heic|heif)$/i).test(path) || edit.look || edit.level || isCropped(edit)) return false
   const same = (value: unknown, plain: unknown): boolean => isTree(value) && isTree(plain)
     ? Object.keys({ ...plain, ...value }).every(key => same(value[key], plain[key])) : JSON.stringify(value) === JSON.stringify(plain)
   return (['develop', 'effects', 'curve', 'color'] as const).every(key => same(edit[key], NEW_EDIT[key]))

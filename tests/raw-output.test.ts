@@ -208,5 +208,6 @@ test('an untouched picture is saved as the file it is', () => {
   assert.ok(keepsFile('/a/P1.jpeg', complete({ develop: {} as never }), 'jpg'))
   assert.ok(!keepsFile('/a/P1.RW2', NEW_EDIT, 'jpg') && !keepsFile('/a/P1.DNG', NEW_EDIT, 'webp'))
   assert.ok(keepsFile('/a/P1.webp', NEW_EDIT, 'webp') && !keepsFile('/a/P1.JPG', NEW_EDIT, 'webp') && !keepsFile('/a/P1.HIF', NEW_EDIT, 'webp'))
+  assert.ok(keepsFile('/a/P1.HIF', NEW_EDIT, 'heif') && !keepsFile('/a/P1.JPG', NEW_EDIT, 'heif') && !keepsFile('/a/P1.webp', NEW_EDIT, 'heif'))
   for (const change of [{ look: 'x' }, { level: 1 }, { ratio: '1:1' as const }, { size: 80 }, { develop: { ...NEW_EDIT.develop, exposure: 0.1 } }, { effects: { ...NEW_EDIT.effects, grain: 10 } }]) for (const name of ['P1.JPG', 'P1.HIF', 'P1.webp']) assert.ok(!keepsFile(`/a/${name}`, { ...NEW_EDIT, ...change }, 'jpg'), JSON.stringify(change))
 })

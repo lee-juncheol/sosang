@@ -248,7 +248,7 @@ pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<b
 }
 
 /// Develop one photo at full size with `develop` and `cube` (V-Log in, red fastest) and save
-/// it as JPG, or as WebP when `output.webp` is set; returns the saved path. The photo itself is only read.
+/// it as JPG, or as WebP or HEIF when `output` says so; returns the saved path. The photo itself is only read.
 #[tauri::command]
 pub async fn raw_export(app: AppHandle, source: String, destination: String, develop: raw::Develop, cube: Vec<f32>, output: Option<raw::Output>, caption: Option<Vec<u8>>) -> Result<String, CommandError> {
     blocking(move || {
@@ -257,7 +257,7 @@ pub async fn raw_export(app: AppHandle, source: String, destination: String, dev
             return Err(Error::Unsupported.into());
         }
         let output = output.unwrap_or_default();
-        let extension = if output.webp.is_some() { "webp" } else { "jpg" };
+        let extension = if output.heif { "heic" } else if output.webp.is_some() { "webp" } else { "jpg" };
         let bytes = raw::render_jpeg(&source, develop, &raw::Cube::new(cube)?, &output, caption.as_deref(), export::JPEG_QUALITY, denoiser(&app).as_ref())?;
         let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
         Ok(export::write_new(destination.as_ref(), stem, extension, &bytes)?.display().to_string())
@@ -314,14 +314,14 @@ pub async fn courier_preview(path: String, edge: u32) -> Result<Response, Comman
     .await
 }
 
-/// Send one photo; returns the saved path. `webp` = WebP quality, null keeps the JPG format.
+/// Send one photo; returns the saved path. `webp` = WebP quality and `heif` = save as HEIF; without them the JPG format stays.
 /// `adjust` = slider values (missing ones count as 0). `heifToJpeg` (default true) saves
 /// unchanged HEIF photos as JPG instead of copying them. `long_edge` shrinks the picture to that
 /// size and `frame` puts a border around it, with `caption` as its text mask. `strip` leaves the
 /// capture details out.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>, long_edge: Option<u32>, frame: Option<raw::Frame>, caption: Option<Vec<u8>>, strip: Option<bool>) -> Result<String, CommandError> {
+pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif: Option<bool>, heif_to_jpeg: Option<bool>, long_edge: Option<u32>, frame: Option<raw::Frame>, caption: Option<Vec<u8>>, strip: Option<bool>) -> Result<String, CommandError> {
     blocking(move || {
         if !scan::is_sendable(source.as_ref()) && !scan::is_webp(source.as_ref()) {
             return Err(Error::Unsupported.into());
@@ -331,7 +331,7 @@ pub async fn courier_export(source: String, destination: String, level: f64, adj
             destination: destination.into(),
             level: if level.is_finite() { level } else { 0.0 },
             adjust: adjust.unwrap_or_default(),
-            format: webp.map_or(Format::Original, Format::WebP),
+            format: if heif == Some(true) { Format::Heif } else { webp.map_or(Format::Original, Format::WebP) },
             heif_to_jpeg: heif_to_jpeg.unwrap_or(true),
             strip: strip.unwrap_or(false),
             long_edge,

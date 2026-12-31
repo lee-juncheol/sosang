@@ -1113,6 +1113,8 @@ pub struct Output {
     pub frame: Option<Frame>,
     /// Save as WebP at this quality (1–100) instead of JPG.
     pub webp: Option<u8>,
+    /// Save as HEIF instead of JPG.
+    pub heif: bool,
     /// Correct lens distortion when the file has the values.
     pub lens: bool,
     /// Lift the shadows as the camera's i.Dynamic did.
@@ -1205,7 +1207,7 @@ fn finish(mut image: Rgb, output: &Output, caption: Option<&[u8]>) -> Rgb {
     image
 }
 
-/// Develop the whole file at full resolution into a JPG (or WebP, see `Output::webp`). `caption` is the frame's text mask.
+/// Develop the whole file at full resolution into a JPG (or WebP or HEIF, see `Output`). `caption` is the frame's text mask.
 pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output, caption: Option<&[u8]>, quality: u8, paths: Option<&denoise::Paths>) -> Result<Vec<u8>, Error> {
     let mut sensor = Sensor::open(path)?;
     sensor.follow_dynamic(output.dynamic);
@@ -1288,6 +1290,9 @@ pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output,
     }
     let image = finish(image, output, caption);
     let tiff = sensor.exif.as_deref().filter(|_| !output.strip).and_then(|t| exif::normalized(t, image.width as u32, image.height as u32));
+    if output.heif {
+        return crate::heif::encode(image, crate::export::HEIF_QUALITY, tiff.as_deref(), None, None);
+    }
     match output.webp {
         Some(q) => image::encode_webp(&image, q.clamp(1, 100), tiff.as_deref(), None, None),
         None => image::encode_jpeg(&image, quality, tiff.as_deref(), None, None),
@@ -1546,6 +1551,8 @@ mod tests {
         let small = Output { webp: Some(72), long_edge: Some(1080), ..Default::default() };
         let webp = render_jpeg(path, Develop::default(), &Cube::new(vec![0.5; 33 * 33 * 33 * 3]).unwrap(), &small, None, 92, None).unwrap();
         assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
+        let heif = render_jpeg(path, Develop::default(), &Cube::new(vec![0.5; 33 * 33 * 33 * 3]).unwrap(), &Output { webp: None, heif: true, ..small }, None, 92, None).unwrap();
+        assert!(crate::heif::sniff(&heif) && image::decode(&heif, None).unwrap().exif.is_some());
         let t = std::time::Instant::now();
         let thumb = thumbnail(std::fs::read(path).unwrap(), 160).unwrap();
         eprintln!("thumbnail in {:?}, range {}, denoise {}, lens {}, {:?}", t.elapsed(), p.range, p.denoise, p.lens, p.info);

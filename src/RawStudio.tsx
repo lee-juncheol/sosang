@@ -132,7 +132,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const favorites = useFavorites(FAVORITE_FILMS_KEY)
   const [menu, setMenu] = useState<{ x: number; y: number; on: MenuTarget } | null>(null)
   const [clipboard, setClipboard] = useState<{ edit: Edit; parts: PasteParts } | null>(null)
-  const [saving, setSaving] = useState<Saving>(() => { const stored = read<{ use: string; longEdge: number; frame: unknown; format: string; quality: number; strip?: boolean }>(OUTPUT_KEY, { use: '', longEdge: 0, frame: null, format: 'jpg', quality: 72 }); return { use: stored.use in USES ? stored.use as Use : '', longEdge: stored.longEdge, frame: frameFrom(stored.frame), format: stored.format === 'webp' ? 'webp' : 'jpg', quality: stored.quality === 100 ? 100 : 72, strip: stored.strip === true } })
+  const [saving, setSaving] = useState<Saving>(() => { const stored = read<{ use: string; longEdge: number; frame: unknown; format: string; quality: number; strip?: boolean }>(OUTPUT_KEY, { use: '', longEdge: 0, frame: null, format: 'jpg', quality: 72 }); return { use: stored.use in USES ? stored.use as Use : '', longEdge: stored.longEdge, frame: frameFrom(stored.frame), format: stored.format === 'webp' || stored.format === 'heif' ? stored.format : 'jpg', quality: stored.quality === 100 ? 100 : 72, strip: stored.strip === true } })
   const [shot, setShot] = useState<HTMLCanvasElement | null>(null)
   /** Cut photos with a ratio of their own as well; asked anew for every export. */
   const [cutAll, setCutAll] = useState(false)
@@ -503,7 +503,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const cut = planOf(choice, known.fullWidth, known.fullHeight)
           const size = outputSize(known.fullWidth, known.fullHeight, cut.ratio, cut.longEdge, cut.size)
           if (keepsFile(path, choice, saving.format) && !saving.frame.on && size.width === known.fullWidth && size.height === known.fullHeight) {
-            last = await courierExport(path, folder, 0, null, null, false, { longEdge: null, frame: null, caption: null, strip: saving.strip })
+            last = await courierExport(path, folder, 0, null, saving.format === 'heif' ? 'heif' : 'jpg', false, { longEdge: null, frame: null, caption: null, strip: saving.strip })
             saved++
             continue
           }
@@ -518,7 +518,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, as: saving.format === 'webp' ? saving.quality : saving.format, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }

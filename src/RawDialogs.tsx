@@ -6,7 +6,7 @@ import { keyLabel, SHORTCUTS } from './rawShortcuts.ts'
 import type { UserPreset } from './rawStore.ts'
 import { counted, LONG_EDGES, USES, withBorders, type Borders, type PasteParts, type Use } from './rawOutput.ts'
 
-export type Saving = { use: Use; longEdge: number; frame: Frame; format: 'jpg' | 'webp'; quality: 72 | 100; strip: boolean }
+export type Saving = { use: Use; longEdge: number; frame: Frame; format: 'jpg' | 'webp' | 'heif'; quality: 72 | 100; strip: boolean }
 
 /** `locked` keeps it open while something runs in it. */
 export function Dialog({ title, onClose, children, wide, locked = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | 'import'; locked?: boolean }) {
@@ -141,7 +141,7 @@ export function ExportDialog({ t, count, folder, saving, photo, size, own, cutAl
         {saving.use && own > 0 && <label className="courier-check raw-own"><input type="checkbox" checked={cutAll} onChange={e => onCutAll(e.target.checked)}/>{t('따로 자른 {0}장도 {1} 비율로 자르기', [own, USES[saving.use].ratio])}</label>}
         <label className="raw-field raw-wide"><span>{t('크기 (긴 변)')}</span><select value={saving.use ? 'use' : saving.longEdge} onChange={e => onSaving({ ...saving, use: '', longEdge: Number(e.target.value) })}>{saving.use && <option value="use">{USES[saving.use].width} × {USES[saving.use].height}</option>}{LONG_EDGES.map(edge => <option key={edge} value={edge}>{edge ? `${edge}px` : t('원본 크기')}</option>)}</select></label>
         {size && <div className="raw-field raw-size"><span>{count > 1 ? t('저장 크기 (지금 사진)') : t('저장 크기')}</span><output>{size.width} × {size.height}</output></div>}
-        <div className="courier-segmented" role="group" aria-label={t('파일 형식')}>{([['jpg', 'JPG'], ['webp', 'WebP']] as const).map(([id, label]) => <button key={id} type="button" className={saving.format === id ? 'active' : ''} aria-pressed={saving.format === id} onClick={() => onSaving({ ...saving, format: id })}>{label}</button>)}</div>
+        <div className="courier-segmented" role="group" aria-label={t('파일 형식')}>{([['jpg', 'JPG'], ['webp', 'WebP'], ['heif', 'HEIF']] as const).map(([id, label]) => <button key={id} type="button" className={saving.format === id ? 'active' : ''} aria-pressed={saving.format === id} onClick={() => onSaving({ ...saving, format: id })}>{label}</button>)}</div>
         {saving.format === 'webp' && <div className="courier-segmented" role="group" aria-label={t('WebP 품질')}>{([72, 100] as const).map(quality => <button key={quality} type="button" className={saving.quality === quality ? 'active' : ''} aria-pressed={saving.quality === quality} onClick={() => onSaving({ ...saving, quality })}>{quality}%</button>)}</div>}
         <label className="courier-check"><input type="checkbox" checked={saving.strip} onChange={e => onSaving({ ...saving, strip: e.target.checked })}/>{t('EXIF 지우기')}</label>
         <FrameControls t={t} frame={frame} lut onFrame={next => onSaving({ ...saving, frame: next })}/>
