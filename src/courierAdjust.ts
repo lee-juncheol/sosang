@@ -2,8 +2,8 @@
 // `crates/photo-courier/src/adjust.rs`; the preview runs the same formula here (a WebGL shader,
 // with `adjustPixel` as the plain reference). Change both together: the sample table in
 // tests/courier-adjust.test.ts is also checked on the Rust side. Halation and grain are those of
-// the RAW tab (filmEffects.ts and `film::Finish`), at its usual size, warmth and roughness.
-import { FilmTextures, FULL_TONES, GRAIN_GLSL, HALATION_GLSL, halationEdge, halationStrength } from './filmEffects.ts'
+// the RAW tab (filmEffects.ts and `film::Finish`).
+import { FilmTextures, FULL_TONES, GRAIN_GLSL, HALATION_GLSL, halationEdge, halationStrength, type FilmSettings } from './filmEffects.ts'
 import { NO_EFFECTS } from './rawEffects.ts'
 import { RENDERED_WHITE } from './rawDevelop.ts'
 
@@ -15,13 +15,13 @@ export type Adjust = {
   temperature: number
   tint: number
   saturation: number
-  /** Film effects, 0…100, on top of the finished colours. */
-  halation: number
-  grain: number
-}
+  /** The film effects, on top of the finished colours, run 0…100. */
+} & FilmSettings
 export type AdjustKey = keyof Adjust
 
-export const NEUTRAL: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0, halation: 0, grain: 0 }
+export const NEUTRAL: Adjust = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0,
+  halation: 0, halationSize: NO_EFFECTS.halationSize, halationLights: NO_EFFECTS.halationLights, halationWarmth: NO_EFFECTS.halationWarmth,
+  grain: 0, grainSize: NO_EFFECTS.grainSize, grainRough: NO_EFFECTS.grainRough }
 
 /** Slider order and ranges. Exposure is in EV; the rest run −100…+100. */
 export const SLIDERS: readonly { key: AdjustKey; label: string; min: number; max: number; step: number }[] = [
@@ -34,20 +34,15 @@ export const SLIDERS: readonly { key: AdjustKey; label: string; min: number; max
   { key: 'saturation', label: '채도', min: -100, max: 100, step: 1 },
 ]
 
-export const FILM: typeof SLIDERS = [
-  { key: 'halation', label: '할레이션', min: 0, max: 100, step: 1 },
-  { key: 'grain', label: '그레인', min: 0, max: 100, step: 1 },
-]
-export const ALL_SLIDERS = [...SLIDERS, ...FILM]
-
+/** Whether the photo stays as it is. The finer settings of an effect that is off change nothing. */
 export function isNeutral(a: Adjust | undefined): boolean {
-  return !a || ALL_SLIDERS.every(s => a[s.key] === 0)
+  return !a || SLIDERS.every(s => a[s.key] === 0) && !a.halation && !a.grain
 }
 
 /** Only the sliders that moved, for sending to the app and storing per photo. */
 export function changed(a: Adjust): Partial<Adjust> {
   const out: Partial<Adjust> = {}
-  for (const s of ALL_SLIDERS) if (a[s.key] !== 0) out[s.key] = a[s.key]
+  for (const key of Object.keys(NEUTRAL) as AdjustKey[]) if (a[key] !== NEUTRAL[key]) out[key] = a[key]
   return out
 }
 
@@ -166,6 +161,7 @@ export class AdjustRenderer {
   private film: FilmTextures
   /** The small copy of the photo; unit 1 holds it. */
   private small: Pixels | null = null
+  private smallEdge = 0
   private glowKey = ''
   private source: TexImageSource | null = null
 
@@ -216,9 +212,9 @@ export class AdjustRenderer {
     this.small = null; this.glowKey = ''
   }
 
-  /** The photo at `halationEdge`, as the shader reads it, in its own colour profile. */
-  private shrunk(): Pixels {
-    if (this.small) return this.small
+  /** The photo at most `edge` long, as the shader reads it, in its own colour profile. */
+  private shrunk(edge: number): Pixels {
+    if (this.small && this.smallEdge === edge) return this.small
     const gl = this.gl, { width, height } = gl.canvas
     const frame = gl.createFramebuffer(), data = new Uint8Array(width * height * 4)
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
@@ -226,14 +222,15 @@ export class AdjustRenderer {
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.deleteFramebuffer(frame)
-    const small = shrink({ data, width, height }, halationEdge(NO_EFFECTS))
+    const small = shrink({ data, width, height }, edge)
     gl.activeTexture(gl.TEXTURE1)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, small.width, small.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, small.data instanceof Uint8Array ? small.data : new Uint8Array(small.data))
+    this.smallEdge = edge
     return this.small = small
   }
 
   draw(a: Adjust) {
-    const gl = this.gl, p = this.program, effects = { ...NO_EFFECTS, halation: a.halation, grain: a.grain }
+    const gl = this.gl, p = this.program, edge = halationEdge(a)
     const at = (name: string) => gl.getUniformLocation(p, name)
     gl.useProgram(p)
     gl.uniform3fv(at('wb'), whiteBalance(a.temperature, a.tint))
@@ -242,13 +239,13 @@ export class AdjustRenderer {
     gl.uniform1f(at('highlights'), a.highlights / 100)
     gl.uniform1f(at('contrast'), a.contrast / 100)
     gl.uniform1f(at('saturation'), a.saturation / 100)
-    const grey = (a.halation > 0 || a.grain > 0) && isGrey(this.shrunk(), a), halates = a.halation > 0 && this.film.halates
+    const grey = (a.halation > 0 || a.grain > 0) && isGrey(this.shrunk(edge), a), halates = a.halation > 0 && this.film.halates
     // The light follows the tone sliders, but not the halation's own strength.
-    const key = SLIDERS.map(s => a[s.key]).join()
-    if (halates) this.film.setLights(p, adjustPixel(a, [1, 1, 1]).map(toLight), effects)
+    const key = [...SLIDERS.map(s => a[s.key]), a.halationSize, a.halationLights].join()
+    if (halates) this.film.setLights(p, adjustPixel(a, [1, 1, 1]).map(toLight), a)
     if (halates && key !== this.glowKey) {
-      const small = this.shrunk()
-      this.film.spread(small.width, small.height, effects, () => {
+      const small = this.shrunk(edge)
+      this.film.spread(small.width, small.height, a, () => {
         gl.uniform1i(at('image'), 1); gl.uniform1i(at('lightOnly'), 1)
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
         gl.uniform1i(at('image'), 0); gl.uniform1i(at('lightOnly'), 0)
@@ -256,8 +253,8 @@ export class AdjustRenderer {
       gl.useProgram(p)
       this.glowKey = key
     }
-    gl.uniform3fv(at('halation'), halates ? halationStrength(effects, grey) : [0, 0, 0])
-    this.film.setGrain(p, Math.max(gl.canvas.width, gl.canvas.height), { ...FULL_TONES, grey }, effects)
+    gl.uniform3fv(at('halation'), halates ? halationStrength(a, grey) : [0, 0, 0])
+    this.film.setGrain(p, Math.max(gl.canvas.width, gl.canvas.height), { ...FULL_TONES, grey }, a)
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }

@@ -27,6 +27,8 @@ test('values read with a sign', () => {
 test('halation and grain count as changes, and a black and white photo is told apart', () => {
   assert.equal(isNeutral({ ...NEUTRAL, halation: 100 }), false)
   assert.deepEqual(changed({ ...NEUTRAL, grain: 12 }), { grain: 12 })
+  assert.equal(isNeutral({ ...NEUTRAL, halationSize: 90 }), true)
+  assert.deepEqual(changed({ ...NEUTRAL, halation: 50, halationSize: 90, grainRough: 50 }), { halation: 50, halationSize: 90 })
   const photo = (r: number) => ({ data: new Uint8Array([90, 90, 90, 255, r, 60, 60, 255]), width: 2, height: 1 })
   assert.deepEqual([isGrey(photo(63), NEUTRAL), isGrey(photo(80), NEUTRAL), isGrey(photo(80), { ...NEUTRAL, saturation: -100 }), isGrey(photo(63), { ...NEUTRAL, tint: 5 })], [true, false, true, false])
 })

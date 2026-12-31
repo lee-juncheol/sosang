@@ -4,8 +4,10 @@ import { courierExport, CourierError, courierList, courierListSaved, courierPick
 import { inTextField, shortcutKey, folderName, formatExposure, formatLevel, requestThumbnail, roundLevel, sortPhotos, type SortOrder } from './courierUtils.ts'
 import './photoCourier.css'
 import { FeatureGuide } from './FeatureGuide'
-import { AdjustRenderer, ALL_SLIDERS, changed, FILM, isNeutral, NEUTRAL, SLIDERS, type Adjust, type AdjustKey } from './courierAdjust.ts'
+import { AdjustRenderer, changed, isNeutral, NEUTRAL, SLIDERS, type Adjust, type AdjustKey } from './courierAdjust.ts'
 import { RawGauge } from './RawGauge'
+import { EffectGauges } from './RawEffectsPanel'
+import { EFFECT_GROUPS } from './rawEffects.ts'
 import { FrameControls } from './FrameControls'
 import { captionLines, captionMask, drawCaption, framedPlan, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
 import { LONG_EDGES } from './rawOutput.ts'
@@ -92,6 +94,8 @@ function Thumb({ photo }: { photo: CourierPhoto }) {
   }, [photo])
   return <span ref={box} className={`courier-thumb${failed ? ' failed' : ''}`}>{url ? <img src={url} alt="" draggable={false}/> : <i>{/\.(hif|heic|heif)$/i.test(photo.name) ? 'HEIF' : 'JPG'}</i>}</span>
 }
+
+const untouched = (adjust: Adjust) => !Object.keys(changed(adjust)).length
 
 /** The preview photo with adjustments drawn by WebGL; the plain image when none are set or
  *  WebGL is missing. */
@@ -384,15 +388,15 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
   function setAdjustment(next: Adjust) {
     if (!selected || sending) return
     const path = selected.path
-    setAdjusts(all => { const copy = { ...all }; if (isNeutral(next)) delete copy[path]; else copy[path] = next; return copy })
+    setAdjusts(all => { const copy = { ...all }; if (untouched(next)) delete copy[path]; else copy[path] = next; return copy })
   }
   function setSlider(key: AdjustKey, value: number) {
-    const slider = ALL_SLIDERS.find(s => s.key === key)!
+    const slider = SLIDERS.find(s => s.key === key)!
     const rounded = Math.round(Math.min(slider.max, Math.max(slider.min, value)) / slider.step) * slider.step
     setAdjustment({ ...adjust, [key]: Number(rounded.toFixed(2)) })
   }
 
-  const rowNote = (photo: CourierPhoto) => [levels[photo.path] ? formatLevel(levels[photo.path]) : '', adjusts[photo.path] ? t("조정") : '', photo.subfolder].filter(Boolean).join(' · ')
+  const rowNote = (photo: CourierPhoto) => [levels[photo.path] ? formatLevel(levels[photo.path]) : '', !isNeutral(adjusts[photo.path]) ? t("조정") : '', photo.subfolder].filter(Boolean).join(' · ')
   const percent = progress ? Math.round(progress.done / Math.max(1, progress.total) * 100) : 0
 
   return <section className="courier" aria-label={t("사진 보내기")}>
@@ -445,7 +449,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
         {queue.length ? <>
           <ul>{queue.map(path => { const photo = byPath.get(path); return <li key={path}>
             {photo && <Thumb photo={photo}/>}
-            <span><strong>{photo?.name || folderName(path)}</strong>{levels[path] || adjusts[path] ? <small>{[levels[path] ? `${t("수평")} ${formatLevel(levels[path])}` : '', adjusts[path] ? t("조정") : ''].filter(Boolean).join(' · ')}</small> : null}</span>
+            <span><strong>{photo?.name || folderName(path)}</strong>{levels[path] || !isNeutral(adjusts[path]) ? <small>{[levels[path] ? `${t("수평")} ${formatLevel(levels[path])}` : '', !isNeutral(adjusts[path]) ? t("조정") : ''].filter(Boolean).join(' · ')}</small> : null}</span>
             <button aria-label={t("대기 취소: {0}", [photo?.name || folderName(path)])} disabled={sending} onClick={() => setQueue(q => q.filter(p => p !== path))}><CloseIcon/></button>
           </li> })}</ul>
           <button className="courier-clear" disabled={sending} onClick={() => setQueue([])}>{t("모두 비우기")}</button>
@@ -485,14 +489,14 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
         </div>
         <div className="courier-card">
           <div className="courier-panel-head"><h2>{t("조정")}</h2>
-            <button className="raw-link" disabled={!selected || isNeutral(adjust) || sending} onClick={() => setAdjustment(NEUTRAL)}>{t("모두 되돌리기")}</button>
+            <button className="raw-link" disabled={!selected || untouched(adjust) || sending} onClick={() => setAdjustment(NEUTRAL)}>{t("모두 되돌리기")}</button>
           </div>
           <div className="courier-gauges">
             {SLIDERS.map(slider => <RawGauge key={slider.key} label={t(slider.label)} min={slider.min} max={slider.max} step={slider.step} value={adjust[slider.key]} disabled={!selected || sending} onChange={value => setSlider(slider.key, value)}/>)}
           </div>
           <h3>{t("필름 효과")}</h3>
           <div className="courier-gauges">
-            {FILM.map(slider => <RawGauge key={slider.key} label={t(slider.label)} min={slider.min} max={slider.max} step={slider.step} value={adjust[slider.key]} disabled={!selected || sending} onChange={value => setSlider(slider.key, value)}/>)}
+            {EFFECT_GROUPS.filter(group => group.key !== 'vignette').map(group => <EffectGauges key={group.key} t={t} group={group} values={adjust} fine disabled={!selected || sending} onValue={(key, value) => setAdjustment({ ...adjust, [key]: value })}/>)}
           </div>
           <div className="courier-nudge">
             <button disabled={!selected || isNeutral(adjust)} title={`${MOD}C`} onClick={copyAdjust}>{t("복사")}</button>

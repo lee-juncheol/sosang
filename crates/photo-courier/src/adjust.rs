@@ -3,12 +3,13 @@
 //! WebGL shader in `src/courierAdjust.ts`) runs the same formula on screen. Keep the two in step:
 //! (Halation and grain sit here only as settings.) `tests/courier-adjust.test.ts` and the test below check the same sample values.
 
+use crate::effects::Effects;
 use crate::image::Rgb;
 use serde::Deserialize;
 
 /// Slider values as the app shows them. Exposure is in EV (−3…+3); the rest run −100…+100.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Adjust {
     pub exposure: f32,
     pub contrast: f32,
@@ -17,9 +18,36 @@ pub struct Adjust {
     pub temperature: f32,
     pub tint: f32,
     pub saturation: f32,
-    /// Film effects, 0…100, on the finished colours (`effects::film`).
+    /// Film effects, 0…100, on the finished colours (`film::Finish`).
     pub halation: f32,
+    pub halation_size: f32,
+    pub halation_lights: f32,
+    pub halation_warmth: f32,
     pub grain: f32,
+    pub grain_size: f32,
+    pub grain_rough: f32,
+}
+
+impl Default for Adjust {
+    fn default() -> Self {
+        let Effects { halation, halation_size, halation_lights, halation_warmth, grain, grain_size, grain_rough, .. } = Effects::default();
+        Adjust {
+            exposure: 0.0,
+            contrast: 0.0,
+            highlights: 0.0,
+            shadows: 0.0,
+            temperature: 0.0,
+            tint: 0.0,
+            saturation: 0.0,
+            halation,
+            halation_size,
+            halation_lights,
+            halation_warmth,
+            grain,
+            grain_size,
+            grain_rough,
+        }
+    }
 }
 
 impl Adjust {
@@ -34,14 +62,41 @@ impl Adjust {
             temperature: c(self.temperature, 100.0),
             tint: c(self.tint, 100.0),
             saturation: c(self.saturation, 100.0),
-            halation: c(self.halation, 100.0).max(0.0),
-            grain: c(self.grain, 100.0).max(0.0),
+            ..self.with(self.effects())
         }
+    }
+
+    fn with(self, e: Effects) -> Adjust {
+        Adjust {
+            halation: e.halation,
+            halation_size: e.halation_size,
+            halation_lights: e.halation_lights,
+            halation_warmth: e.halation_warmth,
+            grain: e.grain,
+            grain_size: e.grain_size,
+            grain_rough: e.grain_rough,
+            ..self
+        }
+    }
+
+    /// The film effects, inside their ranges.
+    pub fn effects(&self) -> Effects {
+        Effects {
+            halation: self.halation,
+            halation_size: self.halation_size,
+            halation_lights: self.halation_lights,
+            halation_warmth: self.halation_warmth,
+            grain: self.grain,
+            grain_size: self.grain_size,
+            grain_rough: self.grain_rough,
+            ..Effects::default()
+        }
+        .clamped()
     }
 
     /// The tone and colour sliders alone.
     fn tone(self) -> Adjust {
-        Adjust { halation: 0.0, grain: 0.0, ..self }
+        self.with(Effects::default())
     }
 
     /// One colour, channels 0…1 in sRGB.
@@ -49,8 +104,9 @@ impl Adjust {
         if self.tone().is_identity() { rgb } else { pixel(self, white_balance(self.temperature, self.tint), rgb) }
     }
 
+    /// Whether the photo stays as it is. The finer settings of an effect that is off change nothing.
     pub fn is_identity(&self) -> bool {
-        *self == Adjust::default()
+        self.halation == 0.0 && self.grain == 0.0 && self.tone() == Adjust::default()
     }
 }
 
@@ -161,6 +217,16 @@ mod tests {
         let c = Adjust { contrast: 100.0, ..Default::default() };
         assert!(run(c, [64, 64, 64])[0] < 64 && run(c, [192, 192, 192])[0] > 192);
         assert_eq!(run(Adjust { saturation: -100.0, ..Default::default() }, [200, 80, 40]).iter().collect::<std::collections::HashSet<_>>().len(), 1);
+    }
+
+    #[test]
+    fn film_settings_arrive_from_the_app() {
+        let a: Adjust = serde_json::from_str(r#"{"halation":80,"halationSize":65,"halationLights":900,"grainRough":20}"#).unwrap();
+        let e = a.clamped().effects();
+        assert_eq!([e.halation, e.halation_size, e.halation_lights, e.halation_warmth], [80.0, 65.0, 100.0, 60.0]);
+        assert_eq!([e.grain, e.grain_size, e.grain_rough], [0.0, 35.0, 20.0]);
+        assert!(!a.is_identity());
+        assert!(Adjust { halation_size: 90.0, grain_size: 10.0, ..Adjust::default() }.is_identity());
     }
 
     /// The same table is in tests/courier-adjust.test.ts; the preview must match within 1.

@@ -118,7 +118,11 @@
 .raw-histogram[hidden]{display:none}
 .raw-effects h2{margin:0}
 .raw-effect{display:flex;flex-direction:column;gap:6px}
-.raw-effect details summary{display:flex;align-items:center;justify-content:space-between;list-style:none;padding:3px 0;font-size:12px;color:var(--muted);cursor:pointer}
+.raw-effect details summary{display:flex;align-items:center;justify-content:space-between;min-height:28px;margin:2px 0 6px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--raised);list-style:none;font-size:12px;color:var(--text);cursor:pointer;user-select:none}
+.raw-effect details summary::-webkit-details-marker{display:none}
+.raw-effect details summary::after{content:'▸';font-size:13px;color:var(--text)}
+.raw-effect details summary:hover{border-color:var(--muted)}
+.raw-effect details summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .raw-effect details[open]{display:flex;flex-direction:column;gap:6px}
 .raw-curve{display:flex;flex-direction:column;gap:8px}
 .raw-curve svg{width:100%;aspect-ratio:1;background:var(--well);border-radius:6px;touch-action:none;cursor:crosshair}

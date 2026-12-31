@@ -2,7 +2,6 @@
 //! appears under its final name in one step, and an existing file is never replaced.
 
 use crate::adjust::{self, Adjust};
-use crate::effects::Effects;
 use crate::film::{self, Finish};
 use crate::exif;
 use crate::image::{self, Rgb};
@@ -93,7 +92,7 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
             decoded.icc = decoded.icc.take().or_else(|| strip::adobe_profile(decoded.exif.as_deref()));
             (decoded.exif, decoded.xmp) = (None, None);
         }
-        let effects = Effects { halation: adjust.halation, grain: adjust.grain, ..Effects::default() };
+        let effects = adjust.effects();
         let film = (effects.halation > 0.0 || effects.grain > 0.0).then(|| Finish::new(&image::upright(&film::small(&decoded.image, &effects), decoded.orientation), &adjust, &effects));
         adjust::apply(&mut decoded.image, &adjust);
         let mut upright: Rgb = image::upright(&decoded.image, decoded.orientation);
