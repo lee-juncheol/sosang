@@ -4,7 +4,7 @@ import { drawFramed, FRAME_LIMITS, frameBorders, type Frame } from './rawFrame.t
 import type { Translate } from './i18n'
 import { keyLabel, SHORTCUTS } from './rawShortcuts.ts'
 import type { UserPreset } from './rawStore.ts'
-import { counted, LONG_EDGES, USES, type PasteParts, type Use } from './rawOutput.ts'
+import { counted, LONG_EDGES, USES, withBorders, type Borders, type PasteParts, type Use } from './rawOutput.ts'
 
 export type Saving = { use: Use; longEdge: number; frame: Frame; format: 'jpg' | 'webp'; quality: 72 | 100; strip: boolean }
 
@@ -82,10 +82,11 @@ export function DenoiseDialog({ t, onConfirm, onClose }: { t: Translate; onConfi
   </Dialog>
 }
 
+type Side = keyof Borders
 /** The framed picture as it will be saved. Its borders can be dragged. */
 function FramePreview({ t, photo, frame, lines, onFrame }: { t: Translate; photo: HTMLCanvasElement | null; frame: Frame; lines: string[]; onFrame: (next: Frame) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const drag = useRef<{ key: 'side' | 'bottom'; from: number; start: number; perPixel: number } | null>(null)
+  const drag = useRef<{ key: Side; from: number; start: number; perPixel: number } | null>(null)
   const [, redraw] = useState(0)
   useEffect(() => {
     if (!photo || !canvas.current) return
@@ -93,29 +94,32 @@ function FramePreview({ t, photo, frame, lines, onFrame }: { t: Translate; photo
     redraw(n => n + 1)
   }, [photo, frame, lines.join('|')])
   const borders = photo && frame.on ? frameBorders(photo.width, photo.height, frame) : null
-  const size = photo && borders ? { width: photo.width + borders.side * 2, height: photo.height + borders.side + borders.bottom } : null
-  const grab = (key: 'side' | 'bottom') => (event: React.PointerEvent<HTMLButtonElement>) => {
+  const size = photo && borders && withBorders(photo, borders)
+  const across = (key: Side) => key === 'left' || key === 'right'
+  const grab = (key: Side) => (event: React.PointerEvent<HTMLButtonElement>) => {
     if (!photo || !canvas.current || !size) return
     // Screen pixels to percent of the picture's short side, as shown when the drag starts.
     const shown = canvas.current.getBoundingClientRect().width / size.width
-    drag.current = { key, from: key === 'side' ? event.clientX : event.clientY, start: frame[key], perPixel: 100 / (Math.min(photo.width, photo.height) * shown) }
+    drag.current = { key, from: across(key) ? event.clientX : event.clientY, start: frame[key], perPixel: 100 / (Math.min(photo.width, photo.height) * shown) }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   const move = (event: React.PointerEvent) => {
     const d = drag.current
     if (!d) return
-    // The side grip sits on the photo's left edge: dragging it right widens the border.
-    const delta = (d.key === 'side' ? event.clientX : event.clientY) - d.from
+    // The grips sit on the photo's edges, where dragging inwards widens the border; the lower one
+    // sits on the frame's edge.
+    const delta = ((across(d.key) ? event.clientX : event.clientY) - d.from) * (d.key === 'right' ? -1 : 1)
     const [min, max] = FRAME_LIMITS[d.key]
     onFrame({ ...frame, [d.key]: Math.round(Math.min(max, Math.max(min, d.start + delta * d.perPixel)) * 10) / 10 })
   }
   const release = () => { drag.current = null }
+  const middle = photo && borders ? { x: borders.left + photo.width / 2, y: borders.top + photo.height / 2 } : { x: 0, y: 0 }
   return <div className="raw-export-preview">
     <div className="raw-export-canvas">
       <canvas ref={canvas}/>
       {size && borders && <>
-        <button type="button" className="raw-grip side" style={{ left: `${borders.side / size.width * 100}%`, top: `${(borders.side + photo!.height / 2) / size.height * 100}%` }} aria-label={t('테두리 두께 끌기')} onPointerDown={grab('side')} onPointerMove={move} onPointerUp={release}/>
-        <button type="button" className="raw-grip bottom" style={{ left: '50%', top: '100%' }} aria-label={t('아래 여백 끌기')} onPointerDown={grab('bottom')} onPointerMove={move} onPointerUp={release}/>
+        {([['top', '위 여백 끌기', middle.x, borders.top], ['bottom', '아래 여백 끌기', middle.x, size.height], ['left', '왼쪽 여백 끌기', borders.left, middle.y], ['right', '오른쪽 여백 끌기', borders.left + photo!.width, middle.y]] as const).map(([key, label, x, y]) =>
+          <button key={key} type="button" className={`raw-grip ${across(key) ? 'side' : 'bottom'}`} style={{ left: `${x / size.width * 100}%`, top: `${y / size.height * 100}%` }} aria-label={t(label)} onPointerDown={grab(key)} onPointerMove={move} onPointerUp={release}/>)}
       </>}
     </div>
   </div>

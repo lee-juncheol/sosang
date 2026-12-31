@@ -7,7 +7,7 @@ import { cameraForSample, DEFAULT_CAMERA } from './lookSelection'
 import { folderName, formatExposure, inTextField, shortcutKey } from './courierUtils.ts'
 import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type Base, type DevelopKey } from './rawDevelop.ts'
 import { baseOf, cubeOf, tableFor, type LookFile } from './rawLooks.ts'
-import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, firstStrength, pickLook, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted } from './rawOutput.ts'
+import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, firstStrength, pickLook, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted, NO_BORDERS, withBorders } from './rawOutput.ts'
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
 import { captionLines, captionMask, frameBorders, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
@@ -462,9 +462,9 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const savedSize = useMemo(() => {
     if (!preview || !plan) return null
     const inner = outputSize(preview.fullWidth, preview.fullHeight, plan.ratio, plan.longEdge, plan.size)
-    const borders = saving.frame.on ? frameBorders(inner.width, inner.height, plan.frame ?? saving.frame) : { side: 0, bottom: 0 }
-    return { width: inner.width + borders.side * 2, height: inner.height + borders.side + borders.bottom }
-  }, [preview, plan?.ratio, plan?.longEdge, plan?.size, plan?.frame?.side, plan?.frame?.bottom, saving.frame])
+    const borders = saving.frame.on ? frameBorders(inner.width, inner.height, plan.frame ?? saving.frame) : NO_BORDERS
+    return withBorders(inner, borders)
+  }, [preview, plan?.ratio, plan?.longEdge, plan?.size, JSON.stringify(plan?.frame), saving.frame])
 
   /** The open photo as it will be saved, for the export preview: drawn again and copied at
    *  once, then levelled and cropped. */
@@ -518,7 +518,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }

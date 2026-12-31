@@ -178,10 +178,14 @@ export type Use = '' | keyof typeof USES
 /** The photo has a crop ratio of its own that `use` would replace. */
 export const ownRatio = (edit: { ratio: Ratio }, use: Use) => !!use && !!edit.ratio && edit.ratio !== USES[use].ratio
 
-type Borders = { side: number; bottom: number }
-/** A picture size and borders in pixels, with the borders as percent of the picture's short side. */
-const inPercent = (width: number, height: number, { side, bottom }: Borders): Borders => ({ side: side / Math.min(width, height) * 100, bottom: bottom / Math.min(width, height) * 100 })
-const inPixels = (short: number, { side, bottom }: Borders): Borders => ({ side: Math.round(short * side / 100), bottom: Math.round(short * bottom / 100) })
+/** A frame's four borders, in pixels or as percent of the picture's short side. */
+export type Borders = { top: number; bottom: number; left: number; right: number }
+export const NO_BORDERS: Borders = { top: 0, bottom: 0, left: 0, right: 0 }
+const each = ({ top, bottom, left, right }: Borders, f: (v: number) => number): Borders => ({ top: f(top), bottom: f(bottom), left: f(left), right: f(right) })
+const inPercent = (short: number, borders: Borders) => each(borders, v => v / short * 100)
+export const inPixels = (short: number, borders: Borders) => each(borders, v => Math.round(short * v / 100))
+/** A picture with borders in pixels around it. */
+export const withBorders = (picture: { width: number; height: number }, b: Borders) => ({ width: picture.width + b.left + b.right, height: picture.height + b.top + b.bottom })
 
 /** The long side of the picture that, with its frame around it, is `longEdge` long, and the frame
  *  for it. Picture and borders round on their own, so a pixel or two that is left over goes to the
@@ -189,17 +193,17 @@ const inPixels = (short: number, { side, bottom }: Borders): Borders => ({ side:
 function edgeInside(width: number, height: number, ratio: string, size: number, longEdge: number, frame: Borders): { longEdge: number; frame: Borders } {
   const inner = (edge: number) => outputSize(width, height, ratio, edge, size)
   const total = (edge: number, borders?: Borders) => {
-    const picture = inner(edge), { side, bottom } = borders ?? inPixels(Math.min(picture.width, picture.height), frame)
-    return Math.max(picture.width + side * 2, picture.height + side + bottom)
+    const picture = inner(edge), whole = withBorders(picture, borders ?? inPixels(Math.min(picture.width, picture.height), frame))
+    return Math.max(whole.width, whole.height)
   }
   let edge = longEdge
   while (edge > 64 && total(edge) > longEdge) edge--
   const picture = inner(edge), borders = inPixels(Math.min(picture.width, picture.height), frame)
   const first = edge
   while (edge < longEdge && total(edge + 1, borders) <= longEdge) edge++
-  if (edge === first) return { longEdge: edge, frame: { side: frame.side, bottom: frame.bottom } }
+  if (edge === first) return { longEdge: edge, frame: each(frame, v => v) }
   const grown = inner(edge)
-  return { longEdge: edge, frame: inPercent(grown.width, grown.height, borders) }
+  return { longEdge: edge, frame: inPercent(Math.min(grown.width, grown.height), borders) }
 }
 
 /** Crop and size of one saved photo of `width`×`height`; the photo's settings stay as they are.
@@ -212,15 +216,15 @@ export function exportPlan(edit: Crop & { ratio: Ratio }, use: Use, longEdge: nu
   const goal = USES[use]
   if (ownRatio(edit, use) && !all) {
     const crop = cropRect(width, height, edit)
-    const inner = goal.width / (1 + 2 * (frame?.side ?? 0) / 100 * Math.min(crop.width, crop.height) / crop.width)
+    const inner = goal.width / (1 + ((frame?.left ?? 0) + (frame?.right ?? 0)) / 100 * Math.min(crop.width, crop.height) / crop.width)
     return { ratio: own, offset, size, across, longEdge: Math.round(inner * Math.max(crop.width, crop.height) / crop.width) }
   }
   let ratio: string = goal.ratio, edge: number = goal.height
   if (frame) {
     // The borders are percent of the picture's short side, so look for the side that fits.
     const inside = (short: number) => {
-      const side = Math.round(short * frame.side / 100), bottom = Math.round(short * frame.bottom / 100)
-      return { width: goal.width - side * 2, height: goal.height - side - bottom }
+      const { top, bottom, left, right } = inPixels(short, frame)
+      return { width: goal.width - left - right, height: goal.height - top - bottom }
     }
     let best = inside(goal.width), off = Infinity
     for (let short = goal.width; short > 0; short--) {

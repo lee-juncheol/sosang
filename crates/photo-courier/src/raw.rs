@@ -1086,10 +1086,11 @@ pub struct Frame {
     pub color: [u8; 3],
     /// Colour of the caption.
     pub text: [u8; 3],
-    /// Left, right and top border, percent of the picture's short side.
-    pub side: f64,
-    /// Lower border, percent of the short side.
+    /// The borders, percent of the picture's short side.
+    pub top: f64,
     pub bottom: f64,
+    pub left: f64,
+    pub right: f64,
 }
 
 /// What happens to the developed picture before it is saved.
@@ -1141,11 +1142,11 @@ fn crop_rect(width: usize, height: usize, output: &Output) -> (usize, usize, usi
     (at(x, width - w), at(y, height - h), w, h)
 }
 
-/// (side, bottom) border widths of the frame.
-fn frame_borders(width: usize, height: usize, frame: &Frame) -> (usize, usize) {
+/// (top, bottom, left, right) border widths of the frame.
+fn frame_borders(width: usize, height: usize, frame: &Frame) -> (usize, usize, usize, usize) {
     let short = width.min(height) as f64;
     let px = |percent: f64| (short * if percent.is_finite() { percent.clamp(0.0, 50.0) } else { 0.0 } / 100.0).round() as usize;
-    (px(frame.side), px(frame.bottom))
+    (px(frame.top), px(frame.bottom), px(frame.left), px(frame.right))
 }
 
 fn cut(image: &Rgb, (x, y, w, h): (usize, usize, usize, usize)) -> Rgb {
@@ -1159,20 +1160,20 @@ fn cut(image: &Rgb, (x, y, w, h): (usize, usize, usize, usize)) -> Rgb {
 
 /// The picture on the frame colour. `mask` covers the lower border: white where the caption is.
 pub(crate) fn framed(image: &Rgb, frame: &Frame, mask: Option<&Rgb>) -> Rgb {
-    let (side, bottom) = frame_borders(image.width, image.height, frame);
-    let (w, h) = (image.width + side * 2, image.height + side + bottom);
+    let (top, bottom, left, right) = frame_borders(image.width, image.height, frame);
+    let (w, h) = (image.width + left + right, image.height + top + bottom);
     let mut out = Rgb { width: w, height: h, pixels: frame.color.repeat(w * h) };
     for row in 0..image.height {
-        let to = ((side + row) * w + side) * 3;
+        let to = ((top + row) * w + left) * 3;
         out.pixels[to..to + image.width * 3].copy_from_slice(&image.pixels[row * image.width * 3..(row + 1) * image.width * 3]);
     }
     if let Some(mask) = mask {
-        let x = w.saturating_sub(mask.width) / 2;
+        let x = left + image.width.saturating_sub(mask.width) / 2;
         for row in 0..mask.height.min(bottom) {
             for col in 0..mask.width.min(w - x) {
                 // Near-black is the background of the JPEG mask.
                 let a = (mask.pixels[(row * mask.width + col) * 3] as f32 - 6.0).max(0.0) / 249.0;
-                let at = ((side + image.height + row) * w + x + col) * 3;
+                let at = ((top + image.height + row) * w + x + col) * 3;
                 for k in 0..3 {
                     let (from, to) = (frame.color[k] as f32, frame.text[k] as f32);
                     out.pixels[at + k] = (from + (to - from) * a.min(1.0) + 0.5) as u8;
@@ -1403,8 +1404,8 @@ mod tests {
         assert_eq!(crop(6000, 4000, Some([1, 1]), 50.0, Some(50.0), -100.0), (3000, 0, 2000, 2000));
         assert_eq!(crop(6000, 4000, None, 100.0, Some(33.3), 0.0), (2001, 2668, 1998, 1332));
         assert_eq!(crop(5776, 4336, Some([16, 9]), -20.0, Some(61.7), 35.0), (1493, 932, 3564, 2005));
-        let frame = Frame { color: [10, 20, 30], text: [200, 200, 200], side: 4.0, bottom: 13.0 };
-        assert_eq!(frame_borders(1638, 2048, &frame), (66, 213));
+        let frame = Frame { color: [10, 20, 30], text: [200, 200, 200], top: 4.0, bottom: 13.0, left: 4.0, right: 4.0 };
+        assert_eq!(frame_borders(1638, 2048, &frame), (66, 213, 66, 66));
         let mut picture = Rgb::new(100, 50);
         picture.pixels.fill(7);
         let mut mask = Rgb::new(100, 7);
@@ -1414,6 +1415,11 @@ mod tests {
         assert_eq!(&out.pixels[..3], &[10, 20, 30]);
         assert_eq!(out.pixels[(2 * 104 + 2) * 3], 7);
         assert_eq!(&out.pixels[((52 + 3) * 104 + 52) * 3..((52 + 3) * 104 + 52) * 3 + 3], &[200, 200, 200]);
+        // Every border has its own width, and the caption stays under the picture.
+        let out = framed(&picture, &Frame { top: 20.0, bottom: 14.0, left: 0.0, right: 30.0, ..frame }, Some(&mask));
+        assert_eq!((out.width, out.height), (115, 67));
+        let at = |x: usize, y: usize| out.pixels[(y * 115 + x) * 3];
+        assert_eq!((at(0, 9), at(0, 10), at(99, 59), at(100, 59), at(0, 60), at(50, 63)), (10, 7, 7, 10, 10, 200));
     }
 
     #[test]

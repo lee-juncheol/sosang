@@ -254,7 +254,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
       return {
         strip: output.strip,
         longEdge: plan.longEdge || null,
-        frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: plan.frame.side, bottom: plan.frame.bottom },
+        frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: plan.frame.top, bottom: plan.frame.bottom, left: plan.frame.left, right: plan.frame.right },
         caption: await captionMask(plan.frame, captionLines(known.info, null, frame.items), plan.picture.width, plan.picture.height),
       }
     }
@@ -365,9 +365,9 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
   const plan = visible ? framedPlan(visible.width, visible.height, output.longEdge, output.frame) : null
   const mat = plan && box.width && box.height ? (() => {
     const scale = Math.min(box.width / plan.width, box.height / plan.height)
-    const side = Math.round(plan.borders.side * scale)
     const width = Math.floor(plan.picture.width * scale), height = Math.floor(plan.picture.height * scale)
-    return { side, width, height, bottom: Math.round(plan.borders.bottom * scale) }
+    const [top, right, bottom, left] = [plan.borders.top, plan.borders.right, plan.borders.bottom, plan.borders.left].map(v => Math.round(v * scale))
+    return { width, height, top, right, bottom, left }
   })() : null
   const shownLevel = visible ? levels[visible.path] ?? 0 : 0
   const zoom = visible ? levelZoom(visible.width, visible.height, shownLevel) : 1
@@ -452,14 +452,14 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
         </> : <p>{t("→ 키로 선택한 사진을 대기열에 넣으세요")}</p>}
       </div>}
       <div ref={stage} className="courier-stage">
-        {visible && mat ? <div className="courier-mat" style={{ padding: `${mat.side}px ${mat.side}px ${mat.bottom}px`, background: output.frame.on ? output.frame.color : undefined }}><div className="courier-frame" style={{ width: mat.width, height: mat.height }}>
+        {visible && mat ? <div className="courier-mat" style={{ padding: `${mat.top}px ${mat.right}px ${mat.bottom}px ${mat.left}px`, background: output.frame.on ? output.frame.color : undefined }}><div className="courier-frame" style={{ width: mat.width, height: mat.height }}>
           <AdjustedImage url={visible.url} alt={selected?.name || ''} adjust={adjusts[visible.path] ?? NEUTRAL} style={{ transform: shownLevel ? `rotate(${-shownLevel}deg) scale(${zoom})` : undefined }}/>
           {grid && shownLevel !== 0 && <div className="courier-grid" aria-hidden="true"/>}
           {(camera || exposure || info?.taken) && <div className="courier-exif">
             {camera && <span>{camera}</span>}{exposure && <span>{exposure}</span>}{info?.taken && <span>{info.taken.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1.$2.$3')}</span>}
           </div>}
         </div>
-          {output.frame.on && mat.bottom >= 4 && <FrameCaption frame={output.frame} lines={captionLines(visible.info, null, output.frame.items)} width={mat.width} height={mat.bottom} short={Math.min(mat.width, mat.height)} style={{ left: mat.side, bottom: 0 }}/>}
+          {output.frame.on && mat.bottom >= 4 && <FrameCaption frame={output.frame} lines={captionLines(visible.info, null, output.frame.items)} width={mat.width} height={mat.bottom} short={Math.min(mat.width, mat.height)} style={{ left: mat.left, bottom: 0 }}/>}
         </div> : <p className="courier-placeholder">{selected ? '' : source ? t("목록에서 사진을 고르세요") : t("왼쪽에서 원본 폴더를 먼저 고르세요")}</p>}
         {previewError && <p className="courier-preview-error">{previewError.line(t)}</p>}
         {keycast && pressed && <kbd key={pressed.at} className="courier-keycast" aria-hidden="true">{KEY_LABELS[pressed.key]}</kbd>}

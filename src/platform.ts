@@ -399,7 +399,7 @@ export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { pat
 export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
 export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
 /** Develop at full size and save a JPG or WebP; returns the saved path. */
-export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; top: number; bottom: number; left: number; right: number } | null; webp: number | null; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
 export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output, caption: caption && Array.from(caption) })
 
 export { levelZoom } from './level.ts'

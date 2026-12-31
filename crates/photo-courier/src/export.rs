@@ -303,7 +303,7 @@ mod tests {
 
         let mut mask = Rgb::new(80, 20);
         mask.pixels[(10 * 80 + 36) * 3..(10 * 80 + 44) * 3].fill(255);
-        let frame = Frame { color: [255, 255, 255], text: [0, 0, 0], side: 10.0, bottom: 25.0 };
+        let frame = Frame { color: [255, 255, 255], text: [0, 0, 0], top: 10.0, bottom: 25.0, left: 10.0, right: 10.0 };
         for format in [Format::Original, Format::WebP(100)] {
             let caption = Some(image::encode_jpeg(&mask, 95, None, None, None).unwrap());
             let saved = open(export(&Job { frame: Some(frame), caption, format, ..base.clone() }).unwrap()).image;

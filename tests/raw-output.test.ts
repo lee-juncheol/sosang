@@ -3,7 +3,7 @@ import { keyLabel, SHORTCUTS } from '../src/rawShortcuts.ts'
 import { english } from '../src/translations/en.ts'
 import { captionLines, DEFAULT_FRAME, frameBorders, framedPlan, frameFrom, textColor } from '../src/rawFrame.ts'
 import assert from 'node:assert/strict'
-import { complete, cropRect, dragPicture, exportPlan, pullCrop, moveCrop, hiddenCount, NEW_EDIT, newHistory, outputSize, paste, record, redo, select, typedNumber, undo, counted, carry, keepsFile, lean } from '../src/rawOutput.ts'
+import { complete, cropRect, dragPicture, exportPlan, pullCrop, moveCrop, hiddenCount, NEW_EDIT, newHistory, outputSize, paste, record, redo, select, typedNumber, undo, counted, carry, keepsFile, lean, inPixels, NO_BORDERS, withBorders, type Borders } from '../src/rawOutput.ts'
 
 // The same numbers as crates/photo-courier/src/raw.rs (crop_and_frame_match_the_preview).
 test('crop keeps the ratio and slides along the cut side', () => {
@@ -15,8 +15,8 @@ test('crop keeps the ratio and slides along the cut side', () => {
   assert.deepEqual(cropRect(6000, 4000, { ratio: '', offset: 100, size: 33.3, across: 0 }), { x: 2001, y: 2668, width: 1998, height: 1332 })
   assert.deepEqual(cropRect(5776, 4336, { ratio: '16:9', offset: -20, size: 61.7, across: 35 }), { x: 1493, y: 932, width: 3564, height: 2005 })
   assert.deepEqual(outputSize(6000, 4000, '4:5', 2048), { width: 1638, height: 2048 })
-  assert.deepEqual(frameBorders(1638, 2048, DEFAULT_FRAME), { side: 66, bottom: 213 })
-  assert.deepEqual(frameBorders(2000, 1000, { side: 0, bottom: 25 }), { side: 0, bottom: 250 })
+  assert.deepEqual(frameBorders(1638, 2048, DEFAULT_FRAME), { top: 66, bottom: 213, left: 66, right: 66 })
+  assert.deepEqual(frameBorders(2000, 1000, { top: 0, bottom: 25, left: 3, right: 12 }), { top: 0, bottom: 250, left: 30, right: 120 })
 })
 
 test('paste copies only the chosen parts', () => {
@@ -54,19 +54,20 @@ test('the frame shows only the chosen details', () => {
   assert.equal(textColor('#ffffff'), '#111111')
   assert.equal(textColor('#000000'), '#f2f2f2')
   assert.equal(frameFrom(true).on, true)
-  assert.equal(frameFrom({ side: 7 }).items.iso, true)
+  // Settings from before the four borders were apart.
+  assert.deepEqual(frameFrom({ side: 7, bottom: 20 }), { ...DEFAULT_FRAME, top: 7, left: 7, right: 7, bottom: 20 })
 })
 
 test('a sent photo and its frame together have the chosen long edge', () => {
   const on = { ...DEFAULT_FRAME, on: true }
-  assert.deepEqual(framedPlan(6000, 4000, 0, DEFAULT_FRAME), { longEdge: 0, frame: DEFAULT_FRAME, picture: { width: 6000, height: 4000 }, borders: { side: 0, bottom: 0 }, width: 6000, height: 4000 })
+  assert.deepEqual(framedPlan(6000, 4000, 0, DEFAULT_FRAME), { longEdge: 0, frame: DEFAULT_FRAME, picture: { width: 6000, height: 4000 }, borders: { top: 0, bottom: 0, left: 0, right: 0 }, width: 6000, height: 4000 })
   assert.deepEqual(framedPlan(6000, 4000, 2048, DEFAULT_FRAME).picture, { width: 2048, height: 1365 })
   for (const [w, h] of [[6000, 4000], [4000, 6000], [3000, 3000], [5776, 4336], [3024, 4032], [4100, 4000]]) for (const edge of [4096, 2048, 1080]) {
-    for (const [side, bottom] of [[4, 13], [0, 13], [7.3, 0], [20, 40], [1.1, 5.7]]) {
-      const plan = framedPlan(w, h, edge, { ...on, side, bottom }), short = Math.min(plan.picture.width, plan.picture.height)
-      if (Math.max(w, h) >= edge) assert.equal(Math.max(plan.width, plan.height), edge, `${w}×${h} ${side} ${bottom}`)
+    for (const [top, bottom, left, right] of [[4, 13, 4, 4], [0, 13, 0, 0], [7.3, 0, 7.3, 7.3], [20, 40, 20, 20], [40, 40, 40, 40], [1.1, 5.7, 0, 33.3]]) {
+      const plan = framedPlan(w, h, edge, { ...on, top, bottom, left, right }), short = Math.min(plan.picture.width, plan.picture.height)
+      if (Math.max(w, h) >= edge) assert.equal(Math.max(plan.width, plan.height), edge, `${w}×${h} ${top} ${bottom} ${left} ${right}`)
       // The borders stay as chosen, to the pixel.
-      assert.ok(Math.abs(plan.borders.side - short * side / 100) <= 1.5 && Math.abs(plan.borders.bottom - short * bottom / 100) <= 1.5)
+      for (const [key, percent] of Object.entries({ top, bottom, left, right })) assert.ok(Math.abs(plan.borders[key as 'top'] - short * percent / 100) <= 1.5)
       assert.ok(Math.abs(plan.picture.width / plan.picture.height - w / h) < 0.002)
     }
   }
@@ -127,17 +128,18 @@ test('an Instagram size stays inside a crop made by hand', () => {
 })
 
 test('Instagram sizes: exact with and without a frame, and a ratio of its own is kept', () => {
-  const total = (edit: { ratio: '' | '1:1' | '4:5' | '16:9'; offset: number }, use: 'feed' | 'story', all: boolean, frame: { side: number; bottom: number } | null, w: number, h: number) => {
+  const total = (edit: { ratio: '' | '1:1' | '4:5' | '16:9'; offset: number }, use: 'feed' | 'story', all: boolean, frame: Borders | null, w: number, h: number) => {
     const plan = exportPlan(edit, use, 0, all, frame, w, h)
     const size = outputSize(w, h, plan.ratio, plan.longEdge)
     const short = Math.min(size.width, size.height), px = (n: number) => Math.round(short * n / 100)
-    return [size.width + px(frame?.side ?? 0) * 2, size.height + px(frame?.side ?? 0) + px(frame?.bottom ?? 0)]
+    const { top, bottom, left, right } = frame ?? NO_BORDERS
+    return [size.width + px(left) + px(right), size.height + px(top) + px(bottom)]
   }
   const none = { ratio: '' as const, offset: 0 }
   for (const [w, h] of [[6000, 4000], [4000, 6000], [5776, 4336]]) {
     assert.deepEqual(total(none, 'feed', false, null, w, h), [1080, 1350])
     assert.deepEqual(total(none, 'story', false, null, w, h), [1080, 1920])
-    for (const frame of [{ side: 4, bottom: 13 }, { side: 0, bottom: 40 }, { side: 20, bottom: 40 }, { side: 7.3, bottom: 0 }]) for (const [use, goal] of [['feed', [1080, 1350]], ['story', [1080, 1920]]] as const) {
+    for (const frame of [[4, 13, 4, 4], [0, 40, 0, 0], [20, 40, 20, 20], [7.3, 0, 7.3, 7.3], [40, 40, 40, 40], [0, 9.1, 35, 2]].map(([top, bottom, left, right]) => ({ top, bottom, left, right }))) for (const [use, goal] of [['feed', [1080, 1350]], ['story', [1080, 1920]]] as const) {
       const got = total(none, use, false, frame, w, h)
       assert.ok(Math.abs(got[0] - goal[0]) <= 1 && Math.abs(got[1] - goal[1]) <= 1, `${use} ${JSON.stringify(frame)} ${got}`)
     }
@@ -184,12 +186,12 @@ test('shortcuts are written as on each system', () => {
 })
 
 test('a chosen long edge includes the frame', () => {
-  const frame = { side: 4, bottom: 13 }
+  const frame = { top: 4, bottom: 13, left: 0, right: 9 }
   for (const [w, h] of [[6000, 4000], [4000, 6000]]) {
     const plan = exportPlan({ ratio: '', offset: 0 }, '', 2048, false, frame, w, h)
     const inner = outputSize(w, h, plan.ratio, plan.longEdge), short = Math.min(inner.width, inner.height)
-    const side = Math.round(short * plan.frame!.side / 100), bottom = Math.round(short * plan.frame!.bottom / 100)
-    assert.equal(Math.max(inner.width + side * 2, inner.height + side + bottom), 2048)
+    const whole = withBorders(inner, inPixels(short, plan.frame!))
+    assert.equal(Math.max(whole.width, whole.height), 2048)
   }
   assert.equal(exportPlan({ ratio: '', offset: 0 }, '', 0, false, frame, 6000, 4000).longEdge, 0)
 })
