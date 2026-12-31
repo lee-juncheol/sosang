@@ -5,8 +5,9 @@
 // colour up in one cube that already holds the chosen look, its strength and, for looks that
 // only exist for Standard, the way back from V-Log to Standard.
 
+import { FilmTextures, FULL_TONES, GRAIN_GLSL, HALATION_GLSL, halationEdge, halationStrength, tonesOf } from './filmEffects.ts'
 import type { Cube } from './lut'
-import type { Effects } from './rawEffects.ts'
+import { NO_EFFECTS, type Effects } from './rawEffects.ts'
 import type { Detail } from './rawDetail.ts'
 import { levelZoom } from './level.ts'
 
@@ -184,7 +185,7 @@ export function invertAdapter(adapter: Cube): Cube {
   })
 }
 
-const RENDERED_WHITE = 4.24245
+export const RENDERED_WHITE = 4.24245
 /** V-Log → the colours of a finished picture (JPG, HEIF, WebP): `rendered_light` in
  *  `crates/photo-courier/src/raw.rs` turned around, so an untouched picture keeps its colours. */
 export function renderedBase(): Cube {
@@ -229,7 +230,7 @@ precision highp float; precision highp int; precision highp usampler2D; precisio
 uniform usampler2D image; uniform sampler3D cube;
 uniform vec3 wb; uniform float range, gain, middle, dark, highlights, shadows, whites, whitesFrom, whitesOver, blacks, contrastDark, contrastLight, clarityUp, clarityDown, clarityPivot;
 uniform sampler2D textureMap, clarityMap, veilMap; uniform float texture_, clarity, dehaze, haze, photoMiddle;
-uniform sampler2D halo; uniform vec3 haloTint; uniform float haloStrength;
+uniform bool lightOnly;${HALATION_GLSL}
 out vec4 color;
 float ramp(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float vlog(float x) { return x < 0.01 ? 5.6 * x + 0.125 : 0.241514 * log(x + 0.00873) / log(10.0) + 0.598206; }
@@ -289,33 +290,20 @@ void main() {
   c *= gain * exp2(steeper + first + whites * ramp((t + whitesFrom) / whitesOver));
   c = vec3(bend(c.r), bend(c.g), bend(c.b));
   vec2 at = vec2(here) + 0.5;
-  if (haloStrength > 0.0) {
-    float light = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c += mapAt(halo, at / vec2(size)) * haloStrength * (1.0 - clamp(light / 1.2, 0.0, 1.0)) * haloTint;
-  }
+  if (lightOnly) { color = vec4(raisedLight(c), 1.0); return; }
+  if (halation != vec3(0.0)) c = halated(c, at / vec2(size));
   vec3 result = look(vec3(vlog(c.r), vlog(c.g), vlog(c.b)));
   color = vec4(result, 1.0);
 }`
 
 // Second pass over the developed picture: noise reduction and sharpening (matching
-// effects::detail), then grain and vignette.
+// effects::detail), then grain (filmEffects.ts) and vignette.
 const FINISH = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D picture;
 uniform float noiseAmount, colorNoise, sharpen;
-uniform float grain, grainSize, grainRough, vignette, vignetteSize; uniform vec4 crop; uniform vec2 turn;
+uniform float vignette, vignetteSize; uniform vec4 crop; uniform vec2 turn;${GRAIN_GLSL}
 out vec4 color;
-float hash(uint x, uint y, uint seed) {
-  uint h = (x * 0x8da6b343u) ^ (y * 0xd8163841u) ^ seed;
-  h = (h ^ (h >> 13)) * 0x5bd1e995u;
-  h ^= h >> 15;
-  return float(h & 0xffffu) / 65535.0;
-}
-float noise(vec2 p, uint seed) {
-  vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
-  uint x = uint(i.x), y = uint(i.y);
-  return mix(mix(hash(x, y, seed), hash(x + 1u, y, seed), f.x), mix(hash(x, y + 1u, seed), hash(x + 1u, y + 1u, seed), f.x), f.y) * 2.0 - 1.0;
-}
 float ramp(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 void main() {
@@ -351,18 +339,7 @@ void main() {
   vec3 result = clamp(chroma + light, 0.0, 1.0);
   // Upright position in the picture, top left first.
   vec2 at = vec2(float(here.x), float(size.y - 1 - here.y)) + 0.5;
-  if (grain > 0.0) {
-    vec2 uv = at / float(max(size.x, size.y));
-    float cells = 1600.0 - grainSize * 11.0, rough = grainRough / 200.0;
-    // The mean over the pixel: the saved file has several pixels where the preview has one.
-    float n = 0.0, part = 0.42 / float(max(size.x, size.y));
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 p = uv + vec2(i, j) * part;
-      n += (noise(p * cells, 11u) * (1.0 - rough) + noise(p * cells * 2.3, 29u) * rough) / 9.0;
-    }
-    float l = clamp(luma(result), 0.0, 1.0);
-    result = clamp(result + n * grain / 100.0 * 0.14 * sqrt(4.0 * l * (1.0 - l)), 0.0, 1.0);
-  }
+  if (grain > 0.0) result = grained(result, ivec2(here.x, size.y - 1 - here.y));
   if (vignette > 0.0) {
     // Where this pixel ends up after levelling: the darker corners stay on the saved corners.
     vec2 p = at - vec2(size) / 2.0;
@@ -381,7 +358,13 @@ export class RawRenderer {
   private finish: WebGLProgram
   private frame: WebGLFramebuffer
   private developed: WebGLTexture
+  private film: FilmTextures
+  private image: { data: Uint16Array; width: number; height: number } | null = null
+  /** Which small copy unit 7 holds. */
+  private copy = { edge: 0, width: 0, height: 0 }
+  private tones = FULL_TONES
   private range = RANGE
+  private white = 1
   private tone = TYPICAL_TONE
 
   static create(canvas: HTMLCanvasElement): RawRenderer | null {
@@ -418,22 +401,25 @@ export class RawRenderer {
     const at = gl.getAttribLocation(program, 'p')
     gl.enableVertexAttribArray(at)
     gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0)
-    for (const [unit, target, name] of [[0, gl.TEXTURE_2D, 'image'], [1, gl.TEXTURE_3D, 'cube'], [2, gl.TEXTURE_2D, 'halo'], [3, gl.TEXTURE_2D, 'textureMap'], [4, gl.TEXTURE_2D, 'clarityMap'], [5, gl.TEXTURE_2D, 'veilMap']] as const) {
+    for (const [unit, target, name] of [[0, gl.TEXTURE_2D, 'image'], [1, gl.TEXTURE_3D, 'cube'], [3, gl.TEXTURE_2D, 'textureMap'], [4, gl.TEXTURE_2D, 'clarityMap'], [5, gl.TEXTURE_2D, 'veilMap']] as const) {
       gl.activeTexture(gl.TEXTURE0 + unit)
       gl.bindTexture(target, gl.createTexture())
       for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, key, gl.NEAREST)
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    this.setHalo(null); this.setDetail(null)
+    this.setDetail(null)
+    this.film = new FilmTextures(gl, 7)
+    this.film.bind(program); this.film.bind(this.finish)
     gl.useProgram(this.finish)
     gl.uniform1i(gl.getUniformLocation(this.finish, 'picture'), 6)
     gl.useProgram(program)
   }
 
-  setImage(data: Uint16Array, width: number, height: number, range = RANGE) {
+  setImage(data: Uint16Array, width: number, height: number, range = RANGE, white = range) {
     const gl = this.gl
-    this.range = range
+    this.range = range; this.white = white
+    this.image = { data, width, height }; this.copy.edge = 0
     gl.canvas.width = width; gl.canvas.height = height
     gl.activeTexture(gl.TEXTURE0)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, width, height, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, data)
@@ -450,6 +436,7 @@ export class RawRenderer {
     const gl = this.gl
     gl.activeTexture(gl.TEXTURE1)
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 0, gl.RGB, gl.FLOAT, table)
+    this.tones = tonesOf(table)
   }
 
   private setMap(unit: number, map: { data: Float32Array; width: number; height: number } | null) {
@@ -457,9 +444,6 @@ export class RawRenderer {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, map?.width ?? 1, map?.height ?? 1, 0, gl.RED, gl.FLOAT, map?.data ?? new Float32Array(1))
   }
-
-  /** The glow map of `haloMap`; null turns halation off. */
-  setHalo(map: { data: Float32Array; width: number; height: number } | null) { this.setMap(2, map) }
 
   /** The maps of `detailMaps`, set with each photo; null turns texture, clarity and dehaze off. */
   setDetail(detail: Detail | null) {
@@ -481,9 +465,25 @@ export class RawRenderer {
     for (const [name, value] of Object.entries(toneStages(d, this.tone))) set(name, value)
     set('range', this.range); set('haze', hazeOf(this.tone)); set('photoMiddle', this.tone.middle)
     set('texture_', d.texture / 100); set('clarity', d.clarity / 100); set('dehaze', d.dehaze / 100)
-    set('haloStrength', (effects?.halation ?? 0) / 100 * 3)
-    const k = (effects?.halationWarmth ?? 0) / 100
-    gl.uniform3f(gl.getUniformLocation(p, 'haloTint'), 1, 0.45 - 0.33 * k, 0.2 - 0.18 * k)
+    const halates = !!effects?.halation && this.film.halates && !!this.image
+    if (halates) {
+      const edge = halationEdge(effects!)
+      if (this.copy.edge !== edge) {
+        const small = shrinkLinear(this.image!.data, this.image!.width, this.image!.height, edge)
+        gl.activeTexture(gl.TEXTURE7)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, small.width, small.height, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, small.data)
+        this.copy = { edge, width: small.width, height: small.height }
+      }
+      this.film.setLights(p, developPixel(d, [this.white, this.white, this.white], this.tone), effects!)
+      this.film.spread(this.copy.width, this.copy.height, effects!, () => {
+        gl.uniform1i(gl.getUniformLocation(p, 'image'), 7); gl.uniform1i(gl.getUniformLocation(p, 'lightOnly'), 1)
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+        gl.uniform1i(gl.getUniformLocation(p, 'image'), 0); gl.uniform1i(gl.getUniformLocation(p, 'lightOnly'), 0)
+      })
+      gl.useProgram(p)
+      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height)
+    }
+    gl.uniform3fv(gl.getUniformLocation(p, 'halation'), halates ? halationStrength(effects!) : [0, 0, 0])
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -491,7 +491,7 @@ export class RawRenderer {
     gl.useProgram(f)
     const after = (name: string, value: number) => gl.uniform1f(gl.getUniformLocation(f, name), value)
     after('noiseAmount', d.noise / 100); after('colorNoise', d.colorNoise / 100); after('sharpen', d.sharpen / 100)
-    after('grain', effects?.grain ?? 0); after('grainSize', effects?.grainSize ?? 0); after('grainRough', effects?.grainRough ?? 0)
+    this.film.setGrain(f, Math.max(gl.canvas.width, gl.canvas.height), this.tones, effects ?? NO_EFFECTS)
     after('vignette', effects?.vignette ?? 0); after('vignetteSize', effects?.vignetteSize ?? 0)
     gl.uniform4f(gl.getUniformLocation(f, 'crop'), crop?.x ?? 0, crop?.y ?? 0, crop?.width ?? gl.canvas.width, crop?.height ?? gl.canvas.height)
     const zoom = levelZoom(gl.canvas.width, gl.canvas.height, level), angle = level * Math.PI / 180

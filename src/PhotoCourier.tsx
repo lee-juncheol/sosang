@@ -4,7 +4,7 @@ import { courierExport, CourierError, courierList, courierListSaved, courierPick
 import { inTextField, shortcutKey, folderName, formatExposure, formatLevel, requestThumbnail, roundLevel, sortPhotos, type SortOrder } from './courierUtils.ts'
 import './photoCourier.css'
 import { FeatureGuide } from './FeatureGuide'
-import { AdjustRenderer, changed, isNeutral, NEUTRAL, SLIDERS, type Adjust, type AdjustKey } from './courierAdjust.ts'
+import { AdjustRenderer, ALL_SLIDERS, changed, FILM, isNeutral, NEUTRAL, SLIDERS, type Adjust, type AdjustKey } from './courierAdjust.ts'
 import { RawGauge } from './RawGauge'
 import { FrameControls } from './FrameControls'
 import { captionLines, captionMask, drawCaption, framedPlan, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
@@ -38,7 +38,7 @@ function writeSetting(key: string, value: unknown) {
 
 /** How every sent photo is saved. `original` keeps each file's own format, `jpg` turns HEIF into
  *  JPG, `webp` turns everything into WebP. */
-type Output = { format: 'original' | 'jpg' | 'webp'; quality: 72 | 100; longEdge: number; frame: Frame }
+type Output = { format: 'original' | 'jpg' | 'webp'; quality: 72 | 100; longEdge: number; frame: Frame; strip: boolean }
 function readOutput(): Output {
   const webp = readSetting<{ on?: boolean; quality?: number } | null>(WEBP_KEY, null)
   const before = webp?.on ? 'webp' : readSetting(HEIF_JPEG_KEY, true) ? 'jpg' : 'original'
@@ -48,6 +48,7 @@ function readOutput(): Output {
     quality: (stored?.quality ?? webp?.quality) === 100 ? 100 : 72,
     longEdge: LONG_EDGES.find(edge => edge === stored?.longEdge) ?? 0,
     frame: frameFrom(stored?.frame),
+    strip: stored?.strip === true,
   }
 }
 
@@ -247,10 +248,11 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
     const failed: { name: string; error: unknown }[] = []
     const { frame } = output
     const finish = async (path: string): Promise<CourierFinish> => {
-      if (!frame.on) return { longEdge: output.longEdge || null, frame: null, caption: null }
+      if (!frame.on) return { longEdge: output.longEdge || null, frame: null, caption: null, strip: output.strip }
       const known = shown?.path === path ? shown : await courierPreview(path, 256)
       const plan = framedPlan(known.width, known.height, output.longEdge, frame)
       return {
+        strip: output.strip,
         longEdge: plan.longEdge || null,
         frame: { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: plan.frame.side, bottom: plan.frame.bottom },
         caption: await captionMask(plan.frame, captionLines(known.info, null, frame.items), plan.picture.width, plan.picture.height),
@@ -385,7 +387,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
     setAdjusts(all => { const copy = { ...all }; if (isNeutral(next)) delete copy[path]; else copy[path] = next; return copy })
   }
   function setSlider(key: AdjustKey, value: number) {
-    const slider = SLIDERS.find(s => s.key === key)!
+    const slider = ALL_SLIDERS.find(s => s.key === key)!
     const rounded = Math.round(Math.min(slider.max, Math.max(slider.min, value)) / slider.step) * slider.step
     setAdjustment({ ...adjust, [key]: Number(rounded.toFixed(2)) })
   }
@@ -488,6 +490,10 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
           <div className="courier-gauges">
             {SLIDERS.map(slider => <RawGauge key={slider.key} label={t(slider.label)} min={slider.min} max={slider.max} step={slider.step} value={adjust[slider.key]} disabled={!selected || sending} onChange={value => setSlider(slider.key, value)}/>)}
           </div>
+          <h3>{t("필름 효과")}</h3>
+          <div className="courier-gauges">
+            {FILM.map(slider => <RawGauge key={slider.key} label={t(slider.label)} min={slider.min} max={slider.max} step={slider.step} value={adjust[slider.key]} disabled={!selected || sending} onChange={value => setSlider(slider.key, value)}/>)}
+          </div>
           <div className="courier-nudge">
             <button disabled={!selected || isNeutral(adjust)} title={`${MOD}C`} onClick={copyAdjust}>{t("복사")}</button>
             <button disabled={!selected || !copied || sending} title={`${MOD}V`} onClick={pasteAdjust}>{t("붙여넣기")}</button>
@@ -511,6 +517,7 @@ export function PhotoCourier({ locale, t, active }: { locale: Locale; t: Transla
           {output.format === 'webp' && <div className="courier-segmented" role="group" aria-label={t("WebP 품질")}>
             {([72, 100] as const).map(q => <button key={q} disabled={sending} aria-pressed={output.quality === q} className={output.quality === q ? 'active' : ''} onClick={() => setOutput(o => ({ ...o, quality: q }))}>{q}%</button>)}
           </div>}
+          <label className="courier-check"><input type="checkbox" checked={output.strip} disabled={sending} onChange={e => setOutput(o => ({ ...o, strip: e.target.checked }))}/>{t("EXIF 지우기")}</label>
         </div>
       </div>
       <div className="courier-send">

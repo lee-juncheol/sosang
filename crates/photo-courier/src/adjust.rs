@@ -1,7 +1,7 @@
 //! Basic tone and colour adjustments: exposure, contrast, highlights, shadows, temperature,
 //! tint and saturation. Every step depends only on the pixel's own colour, so the preview (a
 //! WebGL shader in `src/courierAdjust.ts`) runs the same formula on screen. Keep the two in step:
-//! `tests/courier-adjust.test.ts` and the test below check the same sample values.
+//! (Halation and grain sit here only as settings.) `tests/courier-adjust.test.ts` and the test below check the same sample values.
 
 use crate::image::Rgb;
 use serde::Deserialize;
@@ -17,6 +17,9 @@ pub struct Adjust {
     pub temperature: f32,
     pub tint: f32,
     pub saturation: f32,
+    /// Film effects, 0…100, on the finished colours (`effects::film`).
+    pub halation: f32,
+    pub grain: f32,
 }
 
 impl Adjust {
@@ -31,7 +34,19 @@ impl Adjust {
             temperature: c(self.temperature, 100.0),
             tint: c(self.tint, 100.0),
             saturation: c(self.saturation, 100.0),
+            halation: c(self.halation, 100.0).max(0.0),
+            grain: c(self.grain, 100.0).max(0.0),
         }
+    }
+
+    /// The tone and colour sliders alone.
+    fn tone(self) -> Adjust {
+        Adjust { halation: 0.0, grain: 0.0, ..self }
+    }
+
+    /// One colour, channels 0…1 in sRGB.
+    pub fn colour(&self, rgb: [f32; 3]) -> [f32; 3] {
+        if self.tone().is_identity() { rgb } else { pixel(self, white_balance(self.temperature, self.tint), rgb) }
     }
 
     pub fn is_identity(&self) -> bool {
@@ -93,7 +108,7 @@ pub fn pixel(a: &Adjust, wb: [f32; 3], rgb: [f32; 3]) -> [f32; 3] {
 
 /// Apply in place. A neutral `Adjust` leaves the pixels untouched.
 pub fn apply(image: &mut Rgb, adjust: &Adjust) {
-    let a = adjust.clamped();
+    let a = adjust.clamped().tone();
     if a.is_identity() || image.pixels.is_empty() {
         return;
     }
@@ -151,7 +166,7 @@ mod tests {
     /// The same table is in tests/courier-adjust.test.ts; the preview must match within 1.
     #[test]
     fn matches_the_shared_samples() {
-        let a = Adjust { exposure: 0.5, contrast: 30.0, highlights: -40.0, shadows: 35.0, temperature: 25.0, tint: -10.0, saturation: 20.0 };
+        let a = Adjust { exposure: 0.5, contrast: 30.0, highlights: -40.0, shadows: 35.0, temperature: 25.0, tint: -10.0, saturation: 20.0, ..Default::default() };
         assert_eq!(run(a, [30, 60, 90]), [43, 87, 127]);
         assert_eq!(run(a, [128, 128, 128]), [143, 140, 130]);
         assert_eq!(run(a, [240, 200, 160]), [247, 225, 156]);

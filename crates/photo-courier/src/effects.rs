@@ -1,12 +1,11 @@
-//! Film effects of the RAW tab: halation, grain and vignette. Matches `src/rawEffects.ts` and the
-//! preview shader; sizes are relative to the picture.
+//! The effect settings, texture, clarity and vignette; halation and grain are in `film`. Matches
+//! `src/rawEffects.ts` and the preview shader; sizes are relative to the picture.
 
 use crate::image::Rgb;
 use crate::raw::{rows, Develop, Tone};
 
 pub const TEXTURE_EDGE: usize = 1536;
 pub const CLARITY_EDGE: usize = 512;
-pub const HALO_EDGE: usize = 512;
 
 struct Map {
     width: usize,
@@ -102,6 +101,8 @@ impl Detail {
 pub struct Effects {
     pub halation: f32,
     pub halation_size: f32,
+    /// 0…100, how much blown lights get back of what the camera cut off; 100 is six stops.
+    pub halation_lights: f32,
     pub halation_warmth: f32,
     pub grain: f32,
     pub grain_size: f32,
@@ -112,7 +113,7 @@ pub struct Effects {
 
 impl Default for Effects {
     fn default() -> Self {
-        Effects { halation: 0.0, halation_size: 40.0, halation_warmth: 60.0, grain: 0.0, grain_size: 35.0, grain_rough: 50.0, vignette: 0.0, vignette_size: 50.0 }
+        Effects { halation: 0.0, halation_size: 40.0, halation_lights: 50.0, halation_warmth: 60.0, grain: 0.0, grain_size: 35.0, grain_rough: 50.0, vignette: 0.0, vignette_size: 50.0 }
     }
 }
 
@@ -122,6 +123,7 @@ impl Effects {
         Effects {
             halation: c(self.halation),
             halation_size: c(self.halation_size),
+            halation_lights: c(self.halation_lights),
             halation_warmth: c(self.halation_warmth),
             grain: c(self.grain),
             grain_size: c(self.grain_size),
@@ -135,36 +137,6 @@ impl Effects {
 fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
-}
-
-fn hash(x: u32, y: u32, seed: u32) -> f32 {
-    let mut h = x.wrapping_mul(0x8da6_b343) ^ y.wrapping_mul(0xd816_3841) ^ seed;
-    h = (h ^ (h >> 13)).wrapping_mul(0x5bd1_e995);
-    h ^= h >> 15;
-    (h & 0xffff) as f32 / 65535.0
-}
-
-fn value_noise(u: f64, v: f64, seed: u32) -> f32 {
-    let (x, y) = (u.floor(), v.floor());
-    let (fx, fy) = (smooth((u - x) as f32), smooth((v - y) as f32));
-    let (x, y) = (x as u32, y as u32);
-    let (a, b) = (hash(x, y, seed), hash(x + 1, y, seed));
-    let (c, d) = (hash(x, y + 1, seed), hash(x + 1, y + 1, seed));
-    ((a + (b - a) * fx) * (1.0 - fy) + (c + (d - c) * fx) * fy) * 2.0 - 1.0
-}
-
-/// Grain at `(u, v)`, pixel position divided by the long edge.
-pub fn grain_at(u: f64, v: f64, e: &Effects) -> f32 {
-    let cells = 1600.0 - e.grain_size as f64 * 11.0;
-    let rough = e.grain_rough / 200.0;
-    value_noise(u * cells, v * cells, 11) * (1.0 - rough) + value_noise(u * cells * 2.3, v * cells * 2.3, 29) * rough
-}
-
-/// Add grain to one finished pixel: strongest in the middle tones.
-pub fn grain(colour: [f32; 3], u: f64, v: f64, e: &Effects) -> [f32; 3] {
-    let light = (colour[0] * 0.2126 + colour[1] * 0.7152 + colour[2] * 0.0722).clamp(0.0, 1.0);
-    let amount = grain_at(u, v, e) * e.grain / 100.0 * 0.14 * (4.0 * light * (1.0 - light)).sqrt();
-    colour.map(|c| c + amount)
 }
 
 /// Brightness factor at `d`, the distance from the middle divided by half the diagonal.
@@ -253,16 +225,8 @@ pub fn detail(image: Rgb, noise: f32, color_noise: f32, sharpen: f32) -> Rgb {
     Rgb { width: w, height: h, pixels: out }
 }
 
-/// The blurred light around highlights.
-pub struct Halo {
-    pub width: usize,
-    pub height: usize,
-    pub data: Vec<f32>,
-    pub tint: [f32; 3],
-    pub strength: f32,
-}
-
-fn blur(map: &[f32], width: usize, height: usize, sigma: f64) -> Vec<f32> {
+/// Separable Gaussian with repeated edges.
+pub(crate) fn blur(map: &[f32], width: usize, height: usize, sigma: f64) -> Vec<f32> {
     let radius = ((sigma * 3.0).ceil() as isize).max(1);
     let kernel: Vec<f64> = (-radius..=radius).map(|i| (-((i * i) as f64) / (2.0 * sigma * sigma)).exp()).collect();
     let sum: f64 = kernel.iter().sum();
@@ -286,31 +250,6 @@ fn blur(map: &[f32], width: usize, height: usize, sigma: f64) -> Vec<f32> {
     pass(&pass(map, 1, 0), 0, 1)
 }
 
-impl Halo {
-    /// `light` holds the adjusted scene luminance of the shrunken picture.
-    pub fn new(light: impl Iterator<Item = f32>, width: usize, height: usize, e: &Effects) -> Self {
-        let map: Vec<f32> = light.map(|y| (y - 0.6).clamp(0.0, 1.5)).collect();
-        let sigma = (0.004 + e.halation_size as f64 / 100.0 * 0.02) * width.max(height) as f64;
-        let k = e.halation_warmth / 100.0;
-        Halo { width, height, data: blur(&map, width, height, sigma), tint: [1.0, 0.45 - 0.33 * k, 0.2 - 0.18 * k], strength: e.halation / 100.0 * 3.0 }
-    }
-
-    /// Add the glow to one scene-linear pixel at `(u, v)`, each 0…1 across the picture.
-    pub fn apply(&self, rgb: [f32; 3], u: f64, v: f64) -> [f32; 3] {
-        let x = (u * self.width as f64 - 0.5).clamp(0.0, (self.width - 1) as f64);
-        let y = (v * self.height as f64 - 0.5).clamp(0.0, (self.height - 1) as f64);
-        let (ix, iy) = (x as usize, y as usize);
-        let (jx, jy) = ((ix + 1).min(self.width - 1), (iy + 1).min(self.height - 1));
-        let (fx, fy) = ((x - ix as f64) as f32, (y - iy as f64) as f32);
-        let at = |x: usize, y: usize| self.data[y * self.width + x];
-        let glow = (at(ix, iy) * (1.0 - fx) + at(jx, iy) * fx) * (1.0 - fy) + (at(ix, jy) * (1.0 - fx) + at(jx, jy) * fx) * fy;
-        // Less inside the light itself.
-        let y = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
-        let add = glow * self.strength * (1.0 - (y / 1.2).clamp(0.0, 1.0));
-        [0, 1, 2].map(|k| rgb[k] + add * self.tint[k])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,14 +257,9 @@ mod tests {
     /// The same numbers as tests/raw-effects.test.ts.
     #[test]
     fn matches_the_preview_formulas() {
-        let e = Effects { grain_size: 40.0, grain_rough: 60.0, vignette: 50.0, ..Default::default() };
-        for ((u, v), expected) in [(0.1234, 0.4567), (0.5, 0.25), (0.987, 0.654)].into_iter().zip(GRAIN) {
-            assert!((grain_at(u, v, &e) - expected).abs() < 1e-4, "{}", grain_at(u, v, &e));
-        }
+        let e = Effects { vignette: 50.0, ..Default::default() };
         assert!((vignette_at(0.0, &e) - 1.0).abs() < 1e-6 && (vignette_at(1.0, &e) - 0.575).abs() < 1e-5);
     }
-    const GRAIN: [f32; 3] = [-0.376075, 0.171136, 0.057761];
-
     /// The same picture and numbers as tests/raw-effects.test.ts.
     #[test]
     fn detail_matches_the_preview() {
@@ -387,15 +321,5 @@ mod tests {
         assert!(at(&smooth, 22, 8) - at(&smooth, 17, 8) > 100);
         let sharp = detail(picture.clone(), 0.0, 0.0, 100.0);
         assert!(at(&sharp, 20, 9) - at(&sharp, 19, 9) > at(&picture, 20, 9) - at(&picture, 19, 9));
-    }
-
-    #[test]
-    fn halation_glows_red_around_a_light() {
-        let (w, h) = (64, 48);
-        let light = (0..w * h).map(|i| if i % w > 28 && i % w < 36 && i / w > 20 && i / w < 28 { 2.0 } else { 0.0 });
-        let halo = Halo::new(light, w, h, &Effects { halation: 50.0, ..Default::default() });
-        let near = halo.apply([0.02; 3], 38.0 / 64.0, 0.5);
-        let far = halo.apply([0.02; 3], 2.0 / 64.0, 0.05);
-        assert!(near[0] > near[1] && near[0] > 0.03 && (far[0] - 0.02).abs() < 1e-3, "{near:?} {far:?}");
     }
 }

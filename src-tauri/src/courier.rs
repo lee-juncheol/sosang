@@ -236,7 +236,7 @@ pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<b
             return Err(Error::Unsupported.into());
         }
         let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), dynamic.unwrap_or(false), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
-        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "rendered": p.rendered, "range": p.range, "smallWidth": p.small_width, "smallHeight": p.small_height });
+        let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "rendered": p.rendered, "range": p.range, "white": p.white, "smallWidth": p.small_width, "smallHeight": p.small_height });
         let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
         let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);
         body.extend_from_slice(&(header.len() as u32).to_le_bytes());
@@ -317,10 +317,11 @@ pub async fn courier_preview(path: String, edge: u32) -> Result<Response, Comman
 /// Send one photo; returns the saved path. `webp` = WebP quality, null keeps the JPG format.
 /// `adjust` = slider values (missing ones count as 0). `heifToJpeg` (default true) saves
 /// unchanged HEIF photos as JPG instead of copying them. `long_edge` shrinks the picture to that
-/// size and `frame` puts a border around it, with `caption` as its text mask.
+/// size and `frame` puts a border around it, with `caption` as its text mask. `strip` leaves the
+/// capture details out.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>, long_edge: Option<u32>, frame: Option<raw::Frame>, caption: Option<Vec<u8>>) -> Result<String, CommandError> {
+pub async fn courier_export(source: String, destination: String, level: f64, adjust: Option<Adjust>, webp: Option<u8>, heif_to_jpeg: Option<bool>, long_edge: Option<u32>, frame: Option<raw::Frame>, caption: Option<Vec<u8>>, strip: Option<bool>) -> Result<String, CommandError> {
     blocking(move || {
         if !scan::is_sendable(source.as_ref()) && !scan::is_webp(source.as_ref()) {
             return Err(Error::Unsupported.into());
@@ -332,6 +333,7 @@ pub async fn courier_export(source: String, destination: String, level: f64, adj
             adjust: adjust.unwrap_or_default(),
             format: webp.map_or(Format::Original, Format::WebP),
             heif_to_jpeg: heif_to_jpeg.unwrap_or(true),
+            strip: strip.unwrap_or(false),
             long_edge,
             frame,
             caption,

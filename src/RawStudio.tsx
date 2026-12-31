@@ -11,7 +11,7 @@ import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCrop
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
 import { captionLines, captionMask, frameBorders, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
-import { haloMap, NO_EFFECTS } from './rawEffects.ts'
+import { NO_EFFECTS } from './rawEffects.ts'
 import { RawEffectsPanel } from './RawEffectsPanel'
 import { gradeFunction, type Grade } from './rawCurve.ts'
 import { detailMaps } from './rawDetail.ts'
@@ -132,7 +132,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const favorites = useFavorites(FAVORITE_FILMS_KEY)
   const [menu, setMenu] = useState<{ x: number; y: number; on: MenuTarget } | null>(null)
   const [clipboard, setClipboard] = useState<{ edit: Edit; parts: PasteParts } | null>(null)
-  const [saving, setSaving] = useState<Saving>(() => { const stored = read<{ use: string; longEdge: number; frame: unknown; format: string; quality: number }>(OUTPUT_KEY, { use: '', longEdge: 0, frame: null, format: 'jpg', quality: 72 }); return { use: stored.use in USES ? stored.use as Use : '', longEdge: stored.longEdge, frame: frameFrom(stored.frame), format: stored.format === 'webp' ? 'webp' : 'jpg', quality: stored.quality === 100 ? 100 : 72 } })
+  const [saving, setSaving] = useState<Saving>(() => { const stored = read<{ use: string; longEdge: number; frame: unknown; format: string; quality: number; strip?: boolean }>(OUTPUT_KEY, { use: '', longEdge: 0, frame: null, format: 'jpg', quality: 72 }); return { use: stored.use in USES ? stored.use as Use : '', longEdge: stored.longEdge, frame: frameFrom(stored.frame), format: stored.format === 'webp' ? 'webp' : 'jpg', quality: stored.quality === 100 ? 100 : 72, strip: stored.strip === true } })
   const [shot, setShot] = useState<HTMLCanvasElement | null>(null)
   /** Cut photos with a ratio of their own as well; asked anew for every export. */
   const [cutAll, setCutAll] = useState(false)
@@ -220,7 +220,6 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const grade = useMemo<Grade>(() => ({ curve: edit.curve, color: edit.color, vibrance: edit.develop.vibrance, saturation: edit.develop.saturation }), [JSON.stringify(edit.curve), JSON.stringify(edit.color), edit.develop.vibrance, edit.develop.saturation])
   // Once per photo: they come from the unadjusted picture.
   const detail = useMemo(() => preview && detailMaps(preview.data, preview.width, preview.height, preview.small), [preview])
-  const halo = useMemo(() => preview && haloMap(preview.small, edit.develop, effects, detail), [preview, detail, edit.develop, effects.halation, effects.halationSize])
   useEffect(() => () => { stopped.current = true }, [])
 
   /** Change settings of some photos as one undo step. */
@@ -362,7 +361,6 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const plain = useMemo(() => base?.key === baseKey ? composeCube(base.cubes, null, 0) : null, [base, baseKey])
   const drawn = hover && hoverTable?.id === hover ? hoverTable.table : table
   const trying = hoverTable?.id === hover ? tried : null
-  const triedHalo = useMemo(() => trying && preview && haloMap(preview.small, trying.develop, trying.effects, detail), [trying, preview, detail])
 
   // Stable, so it runs only when the canvas itself comes or goes (leaving the comparison).
   const mountCanvas = useCallback((element: HTMLCanvasElement | null) => {
@@ -376,19 +374,18 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     renderer.current ??= RawRenderer.create(element)
     const r = renderer.current
     if (!r) { setError(note('이 컴퓨터에서는 RAW 미리보기를 그릴 수 없습니다.')); return }
-    if (uploaded.current !== preview.data) { r.setImage(preview.data, preview.width, preview.height, preview.range); r.setDetail(detail); uploaded.current = preview.data }
+    if (uploaded.current !== preview.data) { r.setImage(preview.data, preview.width, preview.height, preview.range, preview.white); r.setDetail(detail); uploaded.current = preview.data }
     if (pair && original.current) {
       r.setCube(plain); r.draw(NEUTRAL_DEVELOP)
       original.current.width = preview.width; original.current.height = preview.height
       original.current.getContext('2d')!.drawImage(element, 0, 0)
     }
     r.setCube(cube)
-    r.setHalo(trying ? triedHalo : halo)
     const kept = cropRect(preview.width, preview.height, edit)
     r.draw(before ? NEUTRAL_DEVELOP : (trying ?? edit).develop, before ? null : (trying ?? edit).effects, kept, edit.level)
     if (histogram.current) drawHistogram(element, histogram.current)
     // The export preview draws its own crop on this canvas, so closing it draws again.
-  }, [preview, drawn, plain, before, pair, edit.develop, compare, effects, halo, trying, triedHalo, detail, edit.ratio, edit.offset, edit.size, edit.across, edit.level, dialog === 'export'])
+  }, [preview, drawn, plain, before, pair, edit.develop, compare, effects, trying, detail, edit.ratio, edit.offset, edit.size, edit.across, edit.level, dialog === 'export'])
 
   const watched = useRef<ResizeObserver | null>(null)
   const mountStage = useCallback((element: HTMLDivElement | null) => {
@@ -474,7 +471,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   function takeShot(): HTMLCanvasElement | null {
     const element = canvas.current, r = renderer.current
     if (!element || !r || !preview || !table || !plan) return null
-    r.setCube(table); r.setHalo(halo)
+    r.setCube(table)
     const { width, height } = preview
     const crop = cropRect(width, height, plan)
     r.draw(edit.develop, effects, crop, edit.level)
@@ -506,7 +503,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const cut = planOf(choice, known.fullWidth, known.fullHeight)
           const size = outputSize(known.fullWidth, known.fullHeight, cut.ratio, cut.longEdge, cut.size)
           if (keepsFile(path, choice, saving.format) && !saving.frame.on && size.width === known.fullWidth && size.height === known.fullHeight) {
-            last = await courierExport(path, folder, 0, null, null, false)
+            last = await courierExport(path, folder, 0, null, null, false, { longEdge: null, frame: null, caption: null, strip: saving.strip })
             saved++
             continue
           }
@@ -521,7 +518,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, dynamic: choice.dynamic, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), side: frame.side, bottom: frame.bottom } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, webp: saving.format === 'webp' ? saving.quality : null, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }
@@ -847,7 +844,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {savedFile && !justCleared && !busy && <button type="button" className="raw-undo" onClick={() => { rawReveal(savedFile).catch(e => fail(e, folderName(savedFile))) }}>{t('폴더 열기')}</button>}
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
-      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={{ ...edit, strength: startStrength }} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} halo={halo} label={look => lookLabel(look, t)}
+      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={{ ...edit, strength: startStrength }} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} label={look => lookLabel(look, t)}
         onPick={lookId => { change(pickLook(edit, lookId, info?.lutStrength)); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
           onPointerDown={e => grab(e, null)}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}

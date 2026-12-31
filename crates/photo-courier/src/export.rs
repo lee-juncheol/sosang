@@ -2,10 +2,12 @@
 //! appears under its final name in one step, and an existing file is never replaced.
 
 use crate::adjust::{self, Adjust};
+use crate::effects::Effects;
+use crate::film::{self, Finish};
 use crate::exif;
 use crate::image::{self, Rgb};
 use crate::raw::{self, Frame};
-use crate::Error;
+use crate::{strip, Error};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,6 +39,8 @@ pub struct Job {
     pub frame: Option<Frame>,
     /// The frame's text as a mask (see `raw::framed`).
     pub caption: Option<Vec<u8>>,
+    /// Leave the capture details (Exif, XMP) out; the picture of an unchanged photo stays as it is.
+    pub strip: bool,
 }
 
 /// Quality of re-encoded JPGs.
@@ -57,17 +61,36 @@ pub fn export(job: &Job) -> Result<PathBuf, Error> {
     let copy_ext = if job.heif_to_jpeg && data.starts_with(&[0xFF, 0xD8]) { jpeg_ext.clone() } else { source_ext.to_string() };
     let long_edge = job.long_edge.filter(|&e| e >= 64);
     let same = level == 0.0 && adjust.is_identity() && job.format == Format::Original && !(heif && job.heif_to_jpeg) && job.frame.is_none();
-    let (bytes, ext) = if same && long_edge.is_none() {
+    // An unchanged photo goes out as its own file; without its details where that works in place.
+    let own = |data: &[u8]| if job.strip { strip::strip(data) } else { Some(data.to_vec()) };
+    let whole = if same && long_edge.is_none() {
         image::check(&data)?;
-        (data, copy_ext)
+        own(&data)
+    } else {
+        None
+    };
+    let (bytes, ext) = if let Some(whole) = whole {
+        (whole, copy_ext)
     } else {
         let mut decoded = image::decode(&data, None)?;
         if same && long_edge.is_some_and(|e| decoded.full_width.max(decoded.full_height) <= e) {
-            return write_new(&job.destination, stem, &copy_ext, &data);
+            if let Some(whole) = own(&data) {
+                return write_new(&job.destination, stem, &copy_ext, &whole);
+            }
         }
         drop(data);
+        if job.strip {
+            decoded.icc = decoded.icc.take().or_else(|| strip::adobe_profile(decoded.exif.as_deref()));
+            (decoded.exif, decoded.xmp) = (None, None);
+        }
+        let effects = Effects { halation: adjust.halation, grain: adjust.grain, ..Effects::default() };
+        let film = (effects.halation > 0.0 || effects.grain > 0.0).then(|| Finish::new(&image::upright(&film::small(&decoded.image, &effects), decoded.orientation), &adjust, &effects));
         adjust::apply(&mut decoded.image, &adjust);
-        let mut upright: Rgb = image::level(&image::upright(&decoded.image, decoded.orientation), level);
+        let mut upright: Rgb = image::upright(&decoded.image, decoded.orientation);
+        if let Some(film) = &film {
+            film.apply(&mut upright);
+        }
+        upright = image::level(&upright, level);
         if let Some(edge) = long_edge {
             upright = image::fit(&upright, edge as usize);
         }
@@ -325,6 +348,32 @@ mod tests {
         }
         // Changed, it is written as a JPG, so it is named one.
         assert_eq!(export(&Job { level: 2.0, heif_to_jpeg: false, ..base("A.heic") }).unwrap(), dst.join("A_2.jpg"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn details_are_left_out_and_film_effects_are_saved() {
+        let dir = temp_dir("strip");
+        let original = sample_jpeg(6);
+        fs::write(dir.join("P1.JPG"), &original).unwrap();
+        let base = Job { source: dir.join("P1.JPG"), destination: dir.clone(), heif_to_jpeg: true, strip: true, ..Job::default() };
+        let open = |job: Job| image::decode(&fs::read(export(&job).unwrap()).unwrap(), None).unwrap();
+        // Unchanged: the same coded picture, still marked as turned.
+        let kept = open(base.clone());
+        assert_eq!((kept.image, kept.orientation, kept.xmp), (image::decode(&original, None).unwrap().image, 6, None));
+        assert_eq!(crate::exif::Tiff::new(&kept.exif.unwrap()).unwrap().info().iso, None);
+        // Changed: no details at all.
+        for format in [Format::Original, Format::WebP(80)] {
+            let plain = open(Job { level: 1.0, format, ..base.clone() });
+            assert!(plain.exif.is_none() && plain.xmp.is_none(), "{format:?}");
+        }
+        let film = Adjust { grain: 60.0, halation: 60.0, ..Adjust::default() };
+        let saved = open(Job { adjust: film, strip: false, ..base.clone() });
+        assert_eq!((saved.image.width, saved.image.height), (80, 120));
+        assert_eq!(crate::exif::Tiff::new(saved.exif.as_deref().unwrap()).unwrap().info().iso, Some(800));
+        let untouched = open(Job { level: 0.0, format: Format::WebP(100), ..base.clone() });
+        assert_ne!(saved.image, untouched.image);
+        assert_eq!(fs::read(dir.join("P1.JPG")).unwrap(), original);
         fs::remove_dir_all(dir).unwrap();
     }
 

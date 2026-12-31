@@ -17,9 +17,9 @@ export type CompareLook = { set: string; stock: Stock }
 /** The photo under four looks at a time, each as it would be saved; pages run through the whole
  *  list and the original stays beside them. `before` shows the original in every tile. One WebGL
  *  context draws every tile in turn and each result is copied into its own canvas. */
-export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lookFile, grade, detail, halo, label, onPick }: {
+export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lookFile, grade, detail, label, onPick }: {
   t: Translate; preview: RawPreview; looks: CompareLook[]; edit: Edit; plain: Float32Array | null; before: boolean
-  adapter: Asset; lookFile: LookFile; grade: Grade; detail: Detail | null; halo: { data: Float32Array; width: number; height: number } | null
+  adapter: Asset; lookFile: LookFile; grade: Grade; detail: Detail | null
   label: (look: CompareLook) => string; onPick: (lookId: string | null) => void
 }) {
   const { look: current, strength, develop, effects, level, ratio, offset, size, across } = edit
@@ -40,10 +40,9 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
     const { canvas, renderer } = drawer.current
     if (!renderer || !(table ?? plain)) throw new Error('webgl')
     const crop = cropRect(small.width, small.height, edit)
-    renderer.setImage(small.data, small.width, small.height, preview.range)
+    renderer.setImage(small.data, small.width, small.height, preview.range, preview.white)
     renderer.setCube((table ?? plain)!)
     renderer.setDetail(detail)
-    renderer.setHalo(table ? halo : null)
     renderer.draw(table ? develop : NEUTRAL_DEVELOP, table ? effects : null, crop, level)
     cutOut(canvas, small.width, small.height, level, crop, tile)
   }
@@ -63,7 +62,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
       }).catch(() => { if (live) setDone(d => ({ ...d, [stock.id]: 'failed' })) })
     }
     return () => { live = false }
-  }, [ids, small, strength, develop, adapter.sha256, grade, detail, halo, effects, level, ratio, offset, size, across, before, plain])
+  }, [ids, small, strength, develop, adapter.sha256, grade, detail, effects, level, ratio, offset, size, across, before, plain])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

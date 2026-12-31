@@ -4,7 +4,8 @@
 //! the same way after `rendered_light`.
 
 use crate::denoise;
-use crate::effects::{self, Detail, Effects, Halo};
+use crate::effects::{self, Detail, Effects};
+use crate::film::{self, Grain, Halation, Tones};
 use crate::image::{self, Rgb};
 use crate::{exif, Error};
 use crate::dng::{self, Dng};
@@ -227,6 +228,14 @@ impl Cube {
             return Err(Error::Unsupported);
         }
         Ok(Cube { size, table })
+    }
+
+    /// For the grain. Matches `tonesOf` in `src/filmEffects.ts`.
+    fn tones(&self) -> Tones {
+        let end = self.table.len() - 3;
+        let at = |i: usize| [self.table[i], self.table[i + 1], self.table[i + 2]];
+        let grey = self.table.chunks_exact(3).all(|c| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]) < 0.03);
+        Tones { black: at(0), white: at(end), grey }
     }
 
     /// Tetrahedral interpolation.
@@ -527,9 +536,20 @@ const RENDERED_RANGE: f32 = 4.25;
 
 /// A finished picture's value to scene light. Highlights spread upwards, so they can be brought
 /// down again; `renderedBase` in `src/rawDevelop.ts` holds the way back.
-fn rendered_light(v: f32) -> f32 {
+pub(crate) fn rendered_light(v: f32) -> f32 {
     let d = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     d * (1.0 + (RENDERED_WHITE - 1.0) * d.powi(4))
+}
+
+/// The way back from `rendered_light`, in steps that close in from above.
+pub(crate) fn rendered_value(light: f32) -> f32 {
+    const K: f32 = RENDERED_WHITE - 1.0;
+    let mut d = light.clamp(0.0, 1.0);
+    for _ in 0..8 {
+        d -= (d * (1.0 + K * d.powi(4)) - light.max(0.0)) / (1.0 + 5.0 * K * d.powi(4));
+    }
+    let d = d.clamp(0.0, 1.0);
+    if d <= 0.003_130_8 { d * 12.92 } else { 1.055 * d.powf(1.0 / 2.4) - 0.055 }
 }
 
 struct Sensor {
@@ -772,6 +792,11 @@ impl Sensor {
         c.map(|v| v * gain)
     }
 
+    /// What a blown neutral pixel becomes.
+    fn white(&self) -> f32 {
+        self.scene([1.0; 3]).into_iter().fold(0.0, f32::max)
+    }
+
     /// Malvar–He–Cutler demosaic of one pixel; edges mirror by two to keep the filter pattern.
     fn pixel(&self, px: &[u16], x: usize, y: usize) -> [f32; 3] {
         if !self.mosaic {
@@ -932,11 +957,13 @@ pub struct Linear {
     pub rendered: bool,
     /// `data` and `small` hold `value / range`; more than `RANGE` for a DNG meant to be much brighter.
     pub range: f32,
+    /// The brightest neutral the file can hold, on the scale of `data` times `range`.
+    pub white: f32,
     /// Full upright size.
     pub full_width: usize,
     pub full_height: usize,
-    /// The copy the saved photo takes its glow, clarity and brightness from, at most
-    /// `effects::HALO_EDGE` long; shrinking `data` again would lose or keep other bright points.
+    /// The copy the saved photo takes its clarity and brightness from, at most
+    /// `effects::CLARITY_EDGE` long.
     pub small: Vec<u16>,
     pub small_width: usize,
     pub small_height: usize,
@@ -1026,10 +1053,10 @@ pub fn preview(path: &Path, max_edge: usize, correct_lens: bool, dynamic: bool, 
         (data, uw, uh)
     };
     let (data, uw, uh) = upright(max_edge);
-    let (small, small_width, small_height) = upright(effects::HALO_EDGE);
+    let (small, small_width, small_height) = upright(effects::CLARITY_EDGE);
     let info = sensor.info();
     let (full_width, full_height) = upright_size(sensor.width, sensor.height, sensor.orientation);
-    Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), rendered: sensor.rendered, range, width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
+    Ok(Linear { lens: sensor.lens.is_some(), denoise: sensor.denoisable(), rendered: sensor.rendered, range, white: sensor.white(), width: uw, height: uh, data, info, full_width, full_height, small, small_width, small_height })
 }
 
 /// Run `work` over the rows of `out` on all cores. Each core takes a few rows at a time, so the
@@ -1089,6 +1116,8 @@ pub struct Output {
     pub lens: bool,
     /// Lift the shadows as the camera's i.Dynamic did.
     pub dynamic: bool,
+    /// Save without the capture details (Exif).
+    pub strip: bool,
     pub effects: Effects,
 }
 
@@ -1195,18 +1224,17 @@ pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output,
         let (fine, fw, fh) = shrunk(&sensor, effects::TEXTURE_EDGE, output.lens);
         Detail::new(&fine, fw, fh, &wide, ww, wh, &tone)
     });
-    // The glow comes from a small copy of the picture, like in the preview.
-    let halo = (effects.halation > 0.0).then(|| {
-        let (small, hw, hh) = shrunk(&sensor, effects::HALO_EDGE, output.lens);
-        let light = small.iter().enumerate().map(|(i, &c)| {
-            let c = match &detail {
-                Some(d) => d.apply(c, ((i % hw) as f64 + 0.5) / hw as f64, ((i / hw) as f64 + 0.5) / hh as f64, &settings),
-                None => c,
-            };
-            let c = settings.apply(wb, &stages, c);
-            c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2]
+    let halation = (effects.halation > 0.0).then(|| {
+        let (mut small, hw, hh) = shrunk(&sensor, film::halation_edge(&effects), output.lens);
+        rows(&mut small, hw, |y, row| {
+            for (x, c) in row.iter_mut().enumerate() {
+                if let Some(d) = &detail {
+                    *c = d.apply(*c, (x as f64 + 0.5) / hw as f64, (y as f64 + 0.5) / hh as f64, &settings);
+                }
+                *c = settings.apply(wb, &stages, *c);
+            }
         });
-        Halo::new(light, hw, hh, &effects)
+        Halation::new(small, hw, hh, settings.apply(wb, &stages, [sensor.white(); 3]), &effects)
     });
     // One finished pixel: (x, y) upright in the output, (sx, sy) as stored.
     let colour = |camera: [f32; 3], sx: usize, sy: usize| {
@@ -1215,8 +1243,8 @@ pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output,
             scene = detail.apply(scene, (sx as f64 + 0.5) / w as f64, (sy as f64 + 0.5) / h as f64, &settings);
         }
         let mut linear = settings.apply(wb, &stages, scene);
-        if let Some(halo) = &halo {
-            linear = halo.apply(linear, (sx as f64 + 0.5) / w as f64, (sy as f64 + 0.5) / h as f64);
+        if let Some(halation) = &halation {
+            linear = halation.apply(linear, (sx as f64 + 0.5) / w as f64, (sy as f64 + 0.5) / h as f64);
         }
         cube.sample(linear.map(vlog)).map(|v| v.clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8)
     };
@@ -1249,18 +1277,16 @@ pub fn render_jpeg(path: &Path, settings: Develop, cube: &Cube, output: &Output,
     // Noise reduction and sharpening first, so they do not smooth the grain away.
     image = effects::detail(image, settings.noise, settings.color_noise, settings.sharpen);
     if effects.grain > 0.0 {
-        let long = uw.max(uh) as f64;
-        let mut all: Vec<[u8; 3]> = image.pixels.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect();
-        rows(&mut all, uw, |y, row| {
-            for (x, out) in row.iter_mut().enumerate() {
-                let colour = out.map(|v| v as f32 / 255.0);
-                *out = effects::grain(colour, (x as f64 + 0.5) / long, (y as f64 + 0.5) / long, &effects).map(|v| v.clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8);
+        let grain = Grain::new(uw.max(uh), cube.tones(), &effects);
+        rows(&mut image.pixels, uw * 3, |y, row| {
+            for (x, out) in row.chunks_exact_mut(3).enumerate() {
+                let colour = grain.apply([0, 1, 2].map(|k| out[k] as f32 / 255.0), x, y);
+                (0..3).for_each(|k| out[k] = colour[k].clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8);
             }
         });
-        image.pixels = all.into_flattened();
     }
     let image = finish(image, output, caption);
-    let tiff = sensor.exif.as_deref().and_then(|t| exif::normalized(t, image.width as u32, image.height as u32));
+    let tiff = sensor.exif.as_deref().filter(|_| !output.strip).and_then(|t| exif::normalized(t, image.width as u32, image.height as u32));
     match output.webp {
         Some(q) => image::encode_webp(&image, q.clamp(1, 100), tiff.as_deref(), None, None),
         None => image::encode_jpeg(&image, quality, tiff.as_deref(), None, None),

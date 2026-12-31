@@ -333,10 +333,12 @@ export async function courierPreview(path: string, edge: number): Promise<Courie
   return { ...header, jpeg: new Blob([bytes.subarray(4 + length)], { type: 'image/jpeg' }) }
 }
 /** Size (longest side of the picture without its frame) and frame of a sent photo. */
-export type CourierFinish = { longEdge: number | null; frame: RawOutput['frame']; caption: Uint8Array | null }
+export type CourierFinish = { longEdge: number | null; frame: RawOutput['frame']; caption: Uint8Array | null
+  /** Leave the capture details (EXIF) out. */
+  strip?: boolean }
 /** Send one photo; returns the saved path. `webp` = WebP quality, null keeps JPG. */
 export const courierExport = (source: string, destination: string, level: number, adjust: Partial<Record<string, number>> | null, webp: number | null, heifToJpeg: boolean, finish?: CourierFinish) =>
-  courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg, longEdge: finish?.longEdge ?? null, frame: finish?.frame ?? null, caption: finish?.caption ? Array.from(finish.caption) : null })
+  courierCall<string>('courier_export', { source, destination, level, adjust, webp, heifToJpeg, longEdge: finish?.longEdge ?? null, frame: finish?.frame ?? null, caption: finish?.caption ? Array.from(finish.caption) : null, strip: finish?.strip ?? false })
 
 // RAW developing (app only). Shapes match src-tauri/src/courier.rs.
 export type RawPreview = { width: number; height: number; fullWidth: number; fullHeight: number; info: CourierInfo; lens: boolean; data: Uint16Array
@@ -346,6 +348,8 @@ export type RawPreview = { width: number; height: number; fullWidth: number; ful
   rendered: boolean
   /** `data` and `small` hold `linear / range` in 16 bits. */
   range: number
+  /** The brightest neutral the file can hold, in scene light. */
+  white: number
   /** The small copy the saved photo takes its glow, clarity and brightness from. */
   small: { data: Uint16Array; width: number; height: number; range: number } }
 export const rawList = (folder: string, recursive: boolean) => courierCall<CourierPhoto[]>('raw_list', { folder, recursive })
@@ -395,7 +399,7 @@ export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { pat
 export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
 export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
 /** Develop at full size and save a JPG or WebP; returns the saved path. */
-export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; dynamic: boolean; effects: Record<string, number> }
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; side: number; bottom: number } | null; webp: number | null; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
 export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output, caption: caption && Array.from(caption) })
 
 export { levelZoom } from './level.ts'

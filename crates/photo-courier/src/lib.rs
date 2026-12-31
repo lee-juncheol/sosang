@@ -7,6 +7,7 @@ pub mod denoise;
 pub mod dng;
 pub mod effects;
 pub mod exif;
+pub mod film;
 pub mod heif;
 pub mod export;
 pub mod image;
@@ -14,6 +15,7 @@ pub mod import;
 pub mod raw;
 pub mod scan;
 pub mod sidecar;
+pub mod strip;
 
 pub use export::{export, Format, Job};
 pub use scan::{list, Kind, PhotoEntry};
