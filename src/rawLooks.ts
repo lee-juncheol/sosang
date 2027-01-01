@@ -4,6 +4,7 @@ import { fetchVerifiedAsset } from './assets'
 import type { Cube } from './lut'
 import type { Asset } from './types'
 import { composeCube, invertAdapter, parseCube, renderedBase, type Base, type LookKind } from './rawDevelop.ts'
+import { rawCamera, rawMatch, type CourierInfo, type RawMatch } from './platform.ts'
 import { gradeFunction, type Grade } from './rawCurve.ts'
 
 export type RawLook = { asset: Asset; kind: LookKind }
@@ -38,3 +39,13 @@ export async function tableFor(choice: { look: string | null; paper: string | nu
   const file = await lookFile(choice.look, choice.paper)
   return composeCube(base, { cube: await cubeOf(file.asset), kind: file.kind }, choice.strength, graded)
 }
+
+const matches = new Map<string, Promise<RawMatch | null>>()
+/** What brings a RAW photo to the colours of its camera JPG, the same for the preview and the saved
+ *  photo. Null leaves it at what all photos share. */
+export const matchOf = (path: string, adapterOf: (info: CourierInfo) => Asset | undefined) => /\.rw2$/i.test(path)
+  ? cached(matches, path, async () => {
+    const info = await rawCamera(path), adapter = info && adapterOf(info)
+    return adapter ? rawMatch(path, (await baseOf(adapter, false)).toStandard.table) : null
+  }, 400).catch(() => null)
+  : Promise.resolve(null)

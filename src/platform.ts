@@ -381,9 +381,15 @@ export const rawSaveEdits = (items: RawSaveEdit[]) => courierCall<{ path: string
 export async function rawThumbnail(path: string): Promise<Blob> {
   return new Blob([await courierCall<ArrayBuffer>('raw_thumbnail', { path })], { type: 'image/jpeg' })
 }
+/** What brings an RW2 to the colours of the camera's own JPG. Only Rust reads it. */
+export type RawMatch = { off: boolean; strength: number[]; table: number[] }
+/** Capture details of an RW2, without reading all of it; null for other photos. */
+export const rawCamera = (path: string) => courierCall<CourierInfo | null>('raw_camera', { path })
+/** `standard` is the camera's cube from V-Log to its Standard. */
+export const rawMatch = (path: string, standard: ArrayLike<number>) => courierCall<RawMatch>('raw_match', { path, standard: Array.from(standard, v => Math.round(v * 1e5) / 1e5) })
 /** Upright scene-linear V-Gamut pixels, three 16-bit values each. */
-export async function rawPreview(path: string, edge: number, lens = true, dynamic = true, denoise = 0): Promise<RawPreview> {
-  const bytes = new Uint8Array(await courierCall<ArrayBuffer>('raw_preview', { path, edge, lens, dynamic, denoise }))
+export async function rawPreview(path: string, edge: number, lens = true, dynamic = true, denoise = 0, own: RawMatch | null = null): Promise<RawPreview> {
+  const bytes = new Uint8Array(await courierCall<ArrayBuffer>('raw_preview', { path, edge, lens, dynamic, denoise, own }))
   const length = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true)
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as Omit<RawPreview, 'data' | 'small'> & { smallWidth: number; smallHeight: number }
   const { smallWidth, smallHeight, ...rest } = header, from = 4 + length, middle = from + rest.width * rest.height * 6
@@ -402,7 +408,7 @@ export const rawReveal = (path: string) => courierCall<null>('raw_reveal', { pat
 export const rawDenoiseStatus = () => courierCall<{ supported: boolean; installed: boolean }>('raw_denoise_status')
 export const rawDenoiseInstall = () => courierCall<null>('raw_denoise_install')
 /** Develop at full size and save a JPG, WebP or HEIF; returns the saved path. */
-export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; top: number; bottom: number; left: number; right: number } | null; as: SavedAs; lens: boolean; dynamic: boolean; strip: boolean; effects: Record<string, number> }
+export type RawOutput = { level: number; ratio: [number, number] | null; offset: number; size: number; across: number; longEdge: number | null; frame: { color: number[]; text: number[]; top: number; bottom: number; left: number; right: number } | null; as: SavedAs; lens: boolean; dynamic: boolean; own?: RawMatch; strip: boolean; effects: Record<string, number> }
 export const rawExport = (source: string, destination: string, develop: Partial<Record<string, number>>, cube: Float32Array, output: RawOutput, caption: Uint8Array | null) => courierCall<string>('raw_export', { source, destination, develop, cube: Array.from(cube, v => Math.round(v * 1e5) / 1e5), output: { ...output, ...savedAs(output.as) }, caption: caption && Array.from(caption) })
 
 export { levelZoom } from './level.ts'

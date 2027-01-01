@@ -6,7 +6,7 @@ import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseIn
 import { cameraForSample, DEFAULT_CAMERA } from './lookSelection'
 import { folderName, formatExposure, inTextField, shortcutKey } from './courierUtils.ts'
 import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type Base, type DevelopKey } from './rawDevelop.ts'
-import { baseOf, cubeOf, tableFor, type LookFile } from './rawLooks.ts'
+import { baseOf, cubeOf, matchOf, tableFor, type LookFile } from './rawLooks.ts'
 import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, firstStrength, pickLook, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted, NO_BORDERS, withBorders } from './rawOutput.ts'
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
@@ -169,6 +169,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const preview = shown && shown.path === active ? shown.preview : null
   const info = preview?.info
   const camera = cameraOf(info)
+  const adapterOf = (info: CourierInfo | undefined) => catalog?.cameraAdapters?.models.find(m => m.id === cameraOf(info))?.asset
   const startStrength = firstStrength(edit, info?.lutStrength)
   const rendered = !!preview?.rendered
   const strip = useMemo(() => photos.filter(p => !atLeast || (atLeast < 0 ? edits[p.path]?.flag === 1 : (edits[p.path]?.rating ?? 0) >= atLeast)), [photos, atLeast, edits])
@@ -302,17 +303,18 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
 
   const aiAmount = denoiser.installed ? edit.develop.denoise : 0
   useEffect(() => {
-    if (!active) return
+    if (!active || !catalog) return
     let live = true
     if (denoiser.supported) setError(null)
     // Dragging the strength asks again only once it rests.
     const timer = window.setTimeout(() => {
       setDeveloping(aiAmount > 0)
-      rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, aiAmount)
+      const own = matchOf(active, adapterOf)
+      own.then(own => rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, aiAmount, own))
         .catch(async e => {
           if (!aiAmount) throw e
           // The photo still opens without noise reduction.
-          const plain = await rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, 0)
+          const plain = await rawPreview(active, PREVIEW_EDGE, edit.lens, edit.dynamic, 0, await own)
           if (live) { setDenoiser({ supported: false, installed: false }); setError(note('이 컴퓨터에서는 AI 노이즈 제거를 실행하지 못했어요')) }
           return plain
         })
@@ -320,10 +322,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         .finally(() => { if (live) setDeveloping(false) })
     }, aiAmount > 0 ? 350 : 0)
     return () => { live = false; window.clearTimeout(timer); setDeveloping(false) }
-  }, [active, edit.lens, edit.dynamic, aiAmount])
+  }, [active, edit.lens, edit.dynamic, aiAmount, !!catalog])
   useEffect(() => setZoom(false), [active])
 
-  const adapter = catalog?.cameraAdapters?.models.find(m => m.id === camera)?.asset
+  const adapter = adapterOf(info)
   const baseKey = `${camera}${rendered ? ':rendered' : ''}`
   useEffect(() => {
     if (!adapter || !preview) return
@@ -518,7 +520,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
           const caption = frame.on ? await captionMask(frame, captionLines(known.info, lutName(choice.look), frame.items), size.width, size.height) : null
           // Without the AI model the photo is saved the way the preview shows it.
           last = await rawExport(path, folder, denoiser.installed ? choice.develop : { ...choice.develop, denoise: 0 }, await made,
-            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right } : null, lens: choice.lens, dynamic: choice.dynamic, strip: saving.strip, as: saving.format === 'webp' ? saving.quality : saving.format, effects: choice.effects }, caption)
+            { level: choice.level, ratio: ratioPair(cut.ratio), offset: cut.offset, size: cut.size, across: cut.across, longEdge: cut.longEdge || null, frame: frame.on ? { color: rgb(frame.color), text: rgb(textColor(frame.color)), top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right } : null, lens: choice.lens, dynamic: choice.dynamic, own: await matchOf(path, adapterOf) ?? undefined, strip: saving.strip, as: saving.format === 'webp' ? saving.quality : saving.format, effects: choice.effects }, caption)
           saved++
         } catch (e) { console.error(e); failed.push(folderName(path)) }
       }

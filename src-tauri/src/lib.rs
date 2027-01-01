@@ -52,6 +52,8 @@ pub fn run() {
             courier::raw_find_edits,
             courier::raw_identify,
             courier::raw_lut_strengths,
+            courier::raw_camera,
+            courier::raw_match,
             courier::raw_save_edits,
             courier::raw_thumbnail,
             courier::raw_preview,

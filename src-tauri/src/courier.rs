@@ -2,9 +2,11 @@
 //! The work itself lives in the `photo-courier` crate; these run it off the UI thread.
 
 use crate::camera::CommandError;
-use photo_courier::{adjust::Adjust, denoise, export, image, import, raw, scan, sidecar, Error, Format, Job, Kind, PhotoEntry};
+use lumix_lut::SettingsBlob;
+use photo_courier::{adjust::Adjust, camera_look::Match, exif::CameraInfo, denoise, export, image, import, raw, scan, sidecar, Error, Format, Job, Kind, PhotoEntry};
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
@@ -145,6 +147,63 @@ pub async fn raw_lut_strengths(paths: Vec<String>) -> Result<Vec<(String, u8)>, 
     .await
 }
 
+/// Cubes the camera held under this name, newest first, from the settings the app has read from
+/// cameras on this computer. Standard LUTs only, as the photos they are for.
+fn camera_luts(app: &AppHandle, name: &str) -> Vec<Vec<f32>> {
+    const FILES: usize = 12;
+    const MOST: usize = 2;
+    static FOUND: Mutex<Vec<(String, Vec<Vec<f32>>)>> = Mutex::new(Vec::new());
+    let plain = |name: &str| { let name = name.trim().to_ascii_lowercase(); name.strip_suffix(".cube").map(str::to_string).unwrap_or(name) };
+    let name = plain(name);
+    if let Some(known) = FOUND.lock().ok().and_then(|f| f.iter().find(|f| f.0 == name).map(|f| f.1.clone())) {
+        return known;
+    }
+    let Some(folder) = crate::camera::backup_dir(app).ok().and_then(|f| std::fs::read_dir(f).ok()) else { return Vec::new() };
+    let mut files: Vec<_> = folder.flatten().filter(|f| f.path().extension().is_some_and(|e| e == "bin"))
+        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    files.sort_by(|a, b| b.cmp(a));
+    let mut cubes: Vec<Vec<f32>> = Vec::new();
+    for (_, file) in files.into_iter().take(FILES) {
+        let Some(settings) = std::fs::read(file).ok().and_then(|b| SettingsBlob::parse(b).ok()) else { continue };
+        for entry in settings.entries().iter().filter(|e| e.in_use && e.style_code == 0 && plain(&e.name) == name) {
+            let Some(lut) = settings.lut(entry.index) else { continue };
+            let cube: Vec<f32> = lut.values().iter().flatten().map(|&v| v as f32 / 65535.0).collect();
+            if !cubes.contains(&cube) {
+                cubes.push(cube);
+            }
+        }
+        if cubes.len() >= MOST {
+            break;
+        }
+    }
+    // A name not found is looked for again: the camera may be read in the meantime.
+    if let (false, Ok(mut found)) = (cubes.is_empty(), FOUND.lock()) {
+        found.truncate(7);
+        found.insert(0, (name, cubes.clone()));
+    }
+    cubes
+}
+
+/// Capture details of an RW2 from the start of the file; none for other photos.
+#[tauri::command]
+pub async fn raw_camera(path: String) -> Result<Option<CameraInfo>, CommandError> {
+    blocking(move || Ok(raw_head(&path).and_then(|head| raw::camera_info(&head)))).await
+}
+
+/// What brings an RW2 nearest to the camera's own JPG inside it; `standard` is the cube from V-Log
+/// to the camera's Standard. Handed back to `raw_preview` and `raw_export`.
+#[tauri::command]
+pub async fn raw_match(app: AppHandle, path: String, standard: Vec<f32>) -> Result<Match, CommandError> {
+    blocking(move || {
+        if !path.to_ascii_lowercase().ends_with(".rw2") {
+            return Ok(Match::default());
+        }
+        let luts = |name: &str| camera_luts(&app, name).into_iter().filter_map(|c| raw::Cube::new(c).ok()).collect();
+        Ok(raw::camera_match(path.as_ref(), &raw::Cube::new(standard)?, luts)?.0)
+    })
+    .await
+}
+
 /// Small upright JPEG from the picture inside the RAW file.
 #[tauri::command]
 pub async fn raw_thumbnail(path: String) -> Result<Response, CommandError> {
@@ -230,12 +289,12 @@ pub async fn raw_denoise_install(_app: AppHandle) -> Result<(), CommandError> {
 /// fullWidth, fullHeight, info, lens, denoise, rendered, range, smallWidth, smallHeight}), the header, then 16-bit little-endian
 /// RGB of the preview and of the small copy (see `raw::Linear::small`).
 #[tauri::command]
-pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, dynamic: Option<bool>, denoise: Option<f32>) -> Result<Response, CommandError> {
+pub async fn raw_preview(app: AppHandle, path: String, edge: u32, lens: Option<bool>, dynamic: Option<bool>, own: Option<Match>, denoise: Option<f32>) -> Result<Response, CommandError> {
     blocking(move || {
         if !scan::is_developable(path.as_ref()) {
             return Err(Error::Unsupported.into());
         }
-        let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), dynamic.unwrap_or(false), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
+        let p = raw::preview(path.as_ref(), edge.clamp(256, 3200) as usize, lens.unwrap_or(true), dynamic.unwrap_or(false), &own.unwrap_or_default(), denoise.unwrap_or(0.0), denoiser(&app).as_ref())?;
         let header = serde_json::json!({ "width": p.width, "height": p.height, "fullWidth": p.full_width, "fullHeight": p.full_height, "info": p.info, "lens": p.lens, "denoise": p.denoise, "rendered": p.rendered, "range": p.range, "white": p.white, "smallWidth": p.small_width, "smallHeight": p.small_height });
         let header = serde_json::to_vec(&header).map_err(|e| CommandError::new("internal", e.to_string()))?;
         let mut body = Vec::with_capacity(4 + header.len() + (p.data.len() + p.small.len()) * 2);

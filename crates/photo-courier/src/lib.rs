@@ -3,6 +3,8 @@
 //! without touching the originals.
 
 pub mod adjust;
+pub mod camera_look;
+mod camera_table;
 pub mod denoise;
 pub mod dng;
 pub mod effects;

@@ -42,10 +42,10 @@ fn main() {
                 let path = Path::new(file);
                 let name = path.file_stem().unwrap().to_string_lossy();
                 let t = Instant::now();
-                let plain = raw::preview(path, 6000, true, false, 0.0, None).expect("open RAW");
+                let plain = raw::preview(path, 6000, true, false, &Default::default(), 0.0, None).expect("open RAW");
                 let open = t.elapsed().as_secs_f32();
                 let t = Instant::now();
-                match raw::preview(path, 6000, true, false, 100.0, Some(&paths)) {
+                match raw::preview(path, 6000, true, false, &Default::default(), 100.0, Some(&paths)) {
                     Ok(clean) => {
                         println!("{tag} {name}: {}x{} without {open:.1}s, with {:.1}s", clean.width, clean.height, t.elapsed().as_secs_f32());
                         save(Path::new(out), &format!("{tag}-{name}"), &clean);

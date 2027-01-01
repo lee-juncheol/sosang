@@ -240,6 +240,28 @@ impl<'a> Tiff<'a> {
         }
     }
 
+    /// How the camera made the JPG of a shot; `None` without Panasonic's directory.
+    pub fn shot(&self) -> Option<Shot> {
+        let ifd = self.maker_ifd()?;
+        let exif = self.sub_ifd(self.ifd0()?, IFD_EXIF)?;
+        // Highlights and shadows, each a fraction of two numbers.
+        let tone = self.find(ifd, 0x00DB).filter(|e| e.kind == 10 && e.count == 2).and_then(|e| {
+            let at = self.u32(e.at + 8)? as usize;
+            let part = |i: usize| Some(self.u32(at + i * 8)? as i32 as f32 / self.u32(at + i * 8 + 4).filter(|&d| d != 0)? as i32 as f32);
+            Some((part(0)?, part(1)?))
+        });
+        let (highlights, shadows) = tone.unwrap_or((0.0, 0.0));
+        let second = self.text(ifd, 0x00F4).is_some();
+        Some(Shot {
+            shadows,
+            // Standard, without a change to contrast, saturation or highlights, in sRGB.
+            standard: self.maker(0x0089) == Some(1) && !second && highlights == 0.0
+                && [0x0039, 0x0040].iter().all(|&tag| self.maker(tag).unwrap_or(0) == 0)
+                && self.int(exif, 0xA001).unwrap_or(1) == 1,
+            lut: self.text(ifd, 0x00F1).map(|name| (name, self.maker(0x00F3).unwrap_or(100).min(100) as u8)),
+        })
+    }
+
     /// Percent of the LUT the photo was taken with. With two LUTs one number does not say it.
     fn lut_strength(&self) -> Option<u8> {
         let ifd = self.maker_ifd()?;
@@ -316,6 +338,17 @@ pub fn compact(file: &[u8]) -> Option<Vec<u8>> {
         out.extend(tail);
     }
     (out.len() < 60_000).then_some(out)
+}
+
+/// The camera's settings that shaped the JPG of a shot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shot {
+    /// The shadow setting, −5…+5.
+    pub shadows: f32,
+    /// The JPG is the camera's Standard, with at most a LUT on top.
+    pub standard: bool,
+    /// Name and percent of the LUT.
+    pub lut: Option<(String, u8)>,
 }
 
 /// Capture details shown over the preview.
@@ -459,9 +492,11 @@ pub(crate) mod tests {
         let info = Tiff::new(&one).unwrap().info();
         assert_eq!((info.dynamic, info.lut_strength), (3, Some(80)));
         assert_eq!(Tiff::new(&block(b"B.cube")).unwrap().info().lut_strength, None);
+        let shot = Tiff::new(&one).unwrap().shot().unwrap();
+        assert_eq!((shot.lut, shot.shadows, shot.standard), (Some(("A.cube".to_string(), 80)), 0.0, false));
         // Cut short anywhere, it reads as absent.
         for end in 8..one.len() {
-            let _ = Tiff::new(&one[..end]).map(|t| t.info());
+            let _ = Tiff::new(&one[..end]).map(|t| (t.info(), t.shot()));
         }
         let plain = sample_tiff(true, 1, &[0xFF, 0xD8]);
         let info = Tiff::new(&plain).unwrap().info();
