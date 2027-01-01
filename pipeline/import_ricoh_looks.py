@@ -2,7 +2,8 @@
 
 Made in artifacts/gr-test (see its README.md and firmware-table/README.md):
 - Vivid, Positive Film, Negative Film: fitted from Adobe Camera Matching profiles for the GR IV
-  (Positive refined on the author's GR IV RAW+JPEG pairs).
+  (Positive refined on the author's GR IV RAW+JPEG pairs; reds to browns of Vivid raised by
+  strengthen_ricoh_vivid.py).
 - Cinema Yellow, Cinema Green, Cross Processing: built from GR IV image-control tables published in
   xxhgkd/ricoh-pentax-sooc-simulator, lightly smoothed.
 Checked on two same-composition brackets shot with the author's GR IV at default settings
