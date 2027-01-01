@@ -210,6 +210,7 @@ impl<'a> Tiff<'a> {
         let Some(ifd0) = self.ifd0() else { return CameraInfo::default() };
         let exif = self.sub_ifd(ifd0, IFD_EXIF);
         let ratio = |tag| exif.and_then(|ifd| self.rational(ifd, tag)).filter(|r| r.1 != 0);
+        let lut = self.lut();
         CameraInfo {
             make: self.text(ifd0, 0x010F),
             model: self.text(ifd0, 0x0110),
@@ -220,7 +221,8 @@ impl<'a> Tiff<'a> {
             iso: exif.and_then(|ifd| self.int(ifd, 0x8827)),
             taken: exif.and_then(|ifd| self.text(ifd, 0x9003)),
             dynamic: self.maker(0x0079).filter(|v| (1..=3).contains(v)).map_or(0, |v| v as u8),
-            lut_strength: self.lut_strength(),
+            lut_name: lut.as_ref().map(|l| l.0.clone()),
+            lut_strength: lut.map(|l| l.1),
         }
     }
 
@@ -262,14 +264,14 @@ impl<'a> Tiff<'a> {
         })
     }
 
-    /// Percent of the LUT the photo was taken with. With two LUTs one number does not say it.
-    fn lut_strength(&self) -> Option<u8> {
+    /// Name of the LUT the photo was taken with, and its percent. With two LUTs one number does not say it.
+    fn lut(&self) -> Option<(String, u8)> {
         let ifd = self.maker_ifd()?;
-        self.text(ifd, 0x00F1)?;
+        let name = self.text(ifd, 0x00F1)?;
         if self.text(ifd, 0x00F4).is_some() {
             return None;
         }
-        self.maker(0x00F3).filter(|v| (1..=100).contains(v)).map(|v| v as u8)
+        self.maker(0x00F3).filter(|v| (1..=100).contains(v)).map(|v| (name, v as u8))
     }
 }
 
@@ -367,7 +369,8 @@ pub struct CameraInfo {
     pub taken: Option<String>,
     /// i.Dynamic when the photo was taken: 0 off, 1 low, 2 standard, 3 high.
     pub dynamic: u8,
-    /// Strength in percent of the camera's LUT, when one was on.
+    /// The camera's LUT, when one was on, and its strength in percent.
+    pub lut_name: Option<String>,
     pub lut_strength: Option<u8>,
 }
 
@@ -490,8 +493,9 @@ pub(crate) mod tests {
         };
         let one = block(&[0; 6]);
         let info = Tiff::new(&one).unwrap().info();
-        assert_eq!((info.dynamic, info.lut_strength), (3, Some(80)));
-        assert_eq!(Tiff::new(&block(b"B.cube")).unwrap().info().lut_strength, None);
+        assert_eq!((info.dynamic, info.lut_name.as_deref(), info.lut_strength), (3, Some("A.cube"), Some(80)));
+        let two = Tiff::new(&block(b"B.cube")).unwrap().info();
+        assert_eq!((two.lut_name, two.lut_strength), (None, None));
         let shot = Tiff::new(&one).unwrap().shot().unwrap();
         assert_eq!((shot.lut, shot.shadows, shot.standard), (Some(("A.cube".to_string(), 80)), 0.0, false));
         // Cut short anywhere, it reads as absent.

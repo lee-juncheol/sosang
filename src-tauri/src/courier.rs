@@ -135,13 +135,13 @@ fn raw_head(path: &str) -> Option<Vec<u8>> {
     Some(head)
 }
 
-/// Strength in percent of the camera's LUT, for the photos taken with one.
+/// Name and strength in percent of the camera's LUT, for the photos taken with one.
 #[tauri::command]
-pub async fn raw_lut_strengths(paths: Vec<String>) -> Result<Vec<(String, u8)>, CommandError> {
+pub async fn raw_lut_strengths(paths: Vec<String>) -> Result<Vec<(String, String, u8)>, CommandError> {
     blocking(move || {
         Ok(paths.into_iter().filter_map(|path| {
-            let strength = raw::lut_strength(&raw_head(&path)?)?;
-            Some((path, strength))
+            let (name, strength) = raw::camera_lut(&raw_head(&path)?)?;
+            Some((path, name, strength))
         }).collect())
     })
     .await

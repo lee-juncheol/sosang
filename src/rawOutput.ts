@@ -59,7 +59,7 @@ export function hiddenCount(edit: Edit): number {
     + EFFECT_GROUPS.filter(group => edit.effects[group.key] > 0 && group.sliders.some(s => edit.effects[s.key] !== NO_EFFECTS[s.key])).length
     + (edit.lens ? 0 : 1)
 }
-/** The LUT for a photo; its first one starts at the strength the camera's LUT had. */
+/** The LUT for a photo; its first one starts at `ofCamera`, the strength the camera had it at. */
 export const pickLook = (edit: Edit, look: string | null, ofCamera: number | null | undefined): Partial<Edit> =>
   ({ look, paper: null, ...(look ? { strength: firstStrength(edit, ofCamera) } : {}) })
 export const firstStrength = (edit: Edit, ofCamera: number | null | undefined) => !edit.look && edit.strength === NEW_EDIT.strength && ofCamera ? ofCamera : edit.strength

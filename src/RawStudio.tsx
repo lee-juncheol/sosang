@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Translate } from './i18n'
 import type { Catalog } from './types'
-import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawLutStrengths, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
+import { courierExport, CourierError, courierPickFolder, levelZoom, rawDenoiseInstall, rawDenoiseStatus, rawExport, rawFindEdits, rawIdentify, rawLutStrengths, rawList, rawPreview, rawReveal, rawSaveEdits, windowFullscreen, type CameraLut, type CourierInfo, type CourierPhoto, type RawPreview } from './platform.ts'
 import { cameraForSample, DEFAULT_CAMERA } from './lookSelection'
 import { folderName, formatExposure, inTextField, shortcutKey } from './courierUtils.ts'
 import { composeCube, DEVELOP_SLIDERS, NEUTRAL_DEVELOP, RawRenderer, type Base, type DevelopKey } from './rawDevelop.ts'
 import { baseOf, cubeOf, matchOf, tableFor, type LookFile } from './rawLooks.ts'
 import { carry, complete, cropRect, dragPicture, exportPlan, hiddenCount, isCropped, keepsFile, lean, LEAST_CROP, moveCrop, pullCrop, NEW_EDIT, firstStrength, pickLook, newHistory, outputSize, ownRatio, paste, ratioPair, RATIOS, record, redo, select, SIMPLE, undo, type Edit, type History, type PasteParts, type Ratio, USES, type Use, counted, NO_BORDERS, withBorders } from './rawOutput.ts'
+import { isLutOf } from './lutNames.ts'
 import { keyLabel } from './rawShortcuts.ts'
 import { applyPreset, hasPreset, knownIds, leanOne, makePreset, MY_PRESET, readPresets, reconcile, toIdentify, withEdits, type FileRecords, type UserPreset } from './rawStore.ts'
 import { captionLines, captionMask, frameBorders, frameFrom, rgb, textColor, type Frame } from './rawFrame.ts'
@@ -170,12 +171,17 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
   const info = preview?.info
   const camera = cameraOf(info)
   const adapterOf = (info: CourierInfo | undefined) => catalog?.cameraAdapters?.models.find(m => m.id === cameraOf(info))?.asset
-  const startStrength = firstStrength(edit, info?.lutStrength)
   const rendered = !!preview?.rendered
   const strip = useMemo(() => photos.filter(p => !atLeast || (atLeast < 0 ? edits[p.path]?.flag === 1 : (edits[p.path]?.rating ?? 0) >= atLeast)), [photos, atLeast, edits])
   const order = useMemo(() => strip.map(p => p.path), [strip])
   const targets = useMemo(() => { const chosen = order.filter(p => selected.has(p)); return chosen.length ? chosen : active ? [active] : [] }, [order, selected, active])
   const looks = useMemo(() => allLooks(catalog), [catalog])
+  /** The strength the camera used this same LUT at; another LUT says nothing about it. */
+  const ofCamera = useCallback((lut: CameraLut | undefined, look: string | null) => {
+    const stock = lut?.lutName && looks.find(l => l.stock.id === look)?.stock
+    return stock && isLutOf(stock, lut.lutName!) ? lut.lutStrength : null
+  }, [looks])
+  const startStrength = useCallback((look: string) => firstStrength(edit, ofCamera(info, look)), [edit.look, edit.strength, info, ofCamera])
 
   const files = useRef<FileRecords>(undefined!)
   files.current ??= read<FileRecords>(FILES_KEY, {})
@@ -229,8 +235,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => [path, change(complete(h.present[path]))])) }, tag, performance.now()))
   }, [])
   async function pickLookFor(paths: string[], look: string) {
-    const ofCamera = await rawLutStrengths(paths)
-    setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => { const e = complete(h.present[path]); return [path, { ...e, ...pickLook(e, look, ofCamera.get(path)) }] })) }, '', performance.now()))
+    const luts = await rawLutStrengths(paths)
+    setHistory(h => record(h, { ...h.present, ...Object.fromEntries(paths.map(path => { const e = complete(h.present[path]); return [path, { ...e, ...pickLook(e, look, ofCamera(luts.get(path), look)) }] })) }, '', performance.now()))
   }
   /** While set, changes are only noted here. */
   const reported = useRef<Partial<Edit>[] | null>(null)
@@ -255,10 +261,10 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     setDialog(null)
     try { await openFolder(folder, paths) } catch (e) { setSource(null); fail(e, folderName(folder)); return }
     const own = preset.startsWith(MY_PRESET) ? presets.find(p => p.id === preset.slice(MY_PRESET.length)) : null
-    const ofCamera = preset && !preset.startsWith(MY_PRESET) ? await rawLutStrengths(paths) : null
-    if (preset && (own || ofCamera)) setHistory(h => {
+    const luts = preset && !preset.startsWith(MY_PRESET) ? await rawLutStrengths(paths) : null
+    if (preset && (own || luts)) setHistory(h => {
       const fresh = paths.filter(path => !leanOne(h.present[path] && complete(h.present[path])))
-      return record(h, { ...h.present, ...Object.fromEntries(fresh.map(path => [path, own ? applyPreset(NEW_EDIT, own) : { ...NEW_EDIT, ...pickLook(NEW_EDIT, preset, ofCamera?.get(path)) }])) }, '', performance.now())
+      return record(h, { ...h.present, ...Object.fromEntries(fresh.map(path => [path, own ? applyPreset(NEW_EDIT, own) : { ...NEW_EDIT, ...pickLook(NEW_EDIT, preset, ofCamera(luts?.get(path), preset)) }])) }, '', performance.now())
     })
     if (copied) say(note(counted('{0}장을 가져왔어요', paths.length), [paths.length]))
     if (failed) setError(note(counted('{0}장을 가져오지 못했어요', failed), [failed]))
@@ -352,7 +358,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
     if (!hover || !adapter || !preview) return
     let live = true
     const timer = window.setTimeout(() => {
-      const trial = tried ? tableFor(tried, adapter, rendered, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: startStrength }, adapter, rendered, lookFile, grade)
+      const trial = tried ? tableFor(tried, adapter, rendered, lookFile, { curve: tried.curve, color: tried.color, vibrance: tried.develop.vibrance, saturation: tried.develop.saturation }) : tableFor({ look: hover, paper: null, strength: startStrength(hover) }, adapter, rendered, lookFile, grade)
       trial.then(table => { if (live) setHoverTable({ id: hover, table }) }, () => {})
     }, 120)
     return () => { live = false; window.clearTimeout(timer) }
@@ -694,7 +700,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         { label: t('자르기 초기화'), keys: key('mod+alt+R'), disabled: !isCropped(edit) && !edit.level, run: resetCrop }, '-',
         ...output, '-', clear]
       case 'look': return [
-        { label: t('적용'), disabled: !active, run: () => change(pickLook(edit, on.id, info?.lutStrength)) },
+        { label: t('적용'), disabled: !active, run: () => change(pickLook(edit, on.id, ofCamera(info, on.id))) },
         ...(many ? [{ label: t('고른 {0}장에 적용', [targets.length]), run: () => void pickLookFor(targets, on.id) }] : []), '-',
         { label: t(favorites.ids.has(on.id) ? '즐겨찾기 해제' : '즐겨찾기에 추가'), run: () => favorites.toggle(on.id) }]
       case 'preset': {
@@ -831,7 +837,7 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         </div>
         {!source && recent.folder && <button type="button" className="courier-folder raw-recent" title={recent.folder} disabled={busy} onClick={() => void openRecent()}><span>{t('최근 폴더 열기')}</span><small>{folderName(recent.folder)}</small></button>}
       </div>
-      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change(pickLook(edit, id, info?.lutStrength))} onHover={setHover} onListed={setListed} favorites={favorites}
+      <RawPresets t={t} looks={looks} current={edit.look} disabled={!active} onPick={id => change(pickLook(edit, id, ofCamera(info, id)))} onHover={setHover} onListed={setListed} favorites={favorites}
         mine={presets} isOn={preset => !!active && hasPreset(edit, preset)} onPickMine={pickPreset} onNew={() => openPreset(null)} onChange={openPreset}/>
       <div className="raw-pair">
         <button type="button" className="courier-folder" disabled={!active} title={t('{0}: 바로 복사 · {1}: 항목 고르기', [keyLabel('mod+C', isMac), keyLabel('mod+shift+C', isMac)])} onClick={() => setDialog('copy')}>{t('복사…')}</button>
@@ -846,8 +852,8 @@ export function RawStudio({ t, catalog, lookFile, active: visible, onTab }: { ac
         {savedFile && !justCleared && !busy && <button type="button" className="raw-undo" onClick={() => { rawReveal(savedFile).catch(e => fail(e, folderName(savedFile))) }}>{t('폴더 열기')}</button>}
         {busy && targets.length > 1 && <button type="button" className="raw-link" onClick={() => { stopped.current = true }}>{t('그만 저장')}</button>}
       </div>
-      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={{ ...edit, strength: startStrength }} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} label={look => lookLabel(look, t)}
-        onPick={lookId => { change(pickLook(edit, lookId, info?.lutStrength)); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
+      {compare && preview && adapter ? <RawCompare key={active} t={t} preview={preview} looks={listed ?? looks} edit={edit} strengthOf={startStrength} plain={plain} before={before} adapter={adapter} lookFile={lookFile} grade={grade} detail={detail} label={look => lookLabel(look, t)}
+        onPick={lookId => { change(pickLook(edit, lookId, ofCamera(info, lookId))); setBefore(false); setCompare(false) }}/> : <div ref={mountStage} className={`raw-stage${!photos.length ? ' empty' : zoom ? ' zoomed' : framing ? ' framing' : isCropped(edit) ? ' movable' : ''}`}
           onPointerDown={e => grab(e, null)}
           onPointerMove={dragStage} onPointerCancel={() => { drag.current = null }}
           onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved && !framing) toggleZoom() }}>

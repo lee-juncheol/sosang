@@ -36,6 +36,14 @@ export const PAPER_CODES: Record<string, string> = {
   fujifilm_eterna_cp_3523xd: 'XD',
 }
 
+/** Whether a camera's LUT, by its file name, is this film or look; its print may be another one.
+ *  Names with a strength (Portra400CA70pct) are a weaker file, so they do not count. */
+export function isLutOf(stock: NamedStock, name: string) {
+  const plain = name.trim().replace(/\.(cube|vlt)$/i, '').toLowerCase(), word = lookWord(stock).toLowerCase()
+  const end = `^(${Object.values(PAPER_CODES).join('|')}|DS|SL|OD)?(FC|LA)?(VLOG)?$`
+  return !!word && plain.startsWith(word) && new RegExp(end, 'i').test(plain.slice(word.length))
+}
+
 /** false = neutral, true or 'film-cast' = FC, 'lab-aim' = LA (manufacturer lab aim). */
 export type PrintVariant = boolean | 'film-cast' | 'lab-aim'
 
@@ -44,11 +52,14 @@ export function paperLabel(paper: NamedStock, short = false) {
   return PAPER_CODES[paper.id] ? `${name} (${PAPER_CODES[paper.id]})` : name
 }
 
+/** What the file names of a film or look start with. */
+const lookWord = (stock: NamedStock) =>
+  (stock.type === 'supplied' && stock.brand && MAKER_PREFIX.has(stock.brand) && !stock.name.toLowerCase().startsWith(stock.brand.toLowerCase()) ? stock.brand : '') + fileWord(stock.name)
+
 /** Keep the film name (see fileWord); append the same print code shown in the UI. */
 /** Film-cast variants add FC after the print code (Gold200CAFC.cube); lab-aim variants add LA (Vision3250D83LA.cube). */
 export function downloadFilename(film: NamedStock, paper: NamedStock | undefined, processMode: ProcessMode, format: 'std' | 'vlog' | 'zip', cameraName: string, variant: PrintVariant = false) {
-  const maker = film.type === 'supplied' && film.brand && MAKER_PREFIX.has(film.brand) && !film.name.toLowerCase().startsWith(film.brand.toLowerCase()) ? film.brand : ''
-  const filmName = maker + fileWord(film.name)
+  const filmName = lookWord(film)
   const output = processMode === 'negative_print' || processMode === 'official_print'
     ? paper && PAPER_CODES[paper.id]
     : processMode === 'negative_digital' ? 'DS'

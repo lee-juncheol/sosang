@@ -292,8 +292,10 @@ export type CourierPhoto = { path: string; name: string; subfolder: string; modi
 export type CourierInfo = { make: string | null; model: string | null; lens: string | null; exposure: [number, number] | null; fNumber: number | null; focalLength: number | null; iso: number | null; taken: string | null
   /** i.Dynamic when a RAW photo was taken: 0 off, 1 low, 2 standard, 3 high. */
   dynamic?: number
-  /** Percent of the camera's LUT, when a RAW photo was taken with one. */
+  /** The camera's LUT, when a RAW photo was taken with one, and its strength in percent. */
+  lutName?: string | null
   lutStrength?: number | null }
+export type CameraLut = Pick<CourierInfo, 'lutName' | 'lutStrength'>
 export type CourierPreview = { width: number; height: number; info: CourierInfo; jpeg: Blob }
 export type CourierErrorCode = 'courier_unreadable' | 'courier_unsupported' | 'courier_encode' | 'courier_read' | 'courier_write' | 'unsupported_platform' | 'internal'
 
@@ -375,7 +377,8 @@ export const rawFindEdits = (folder: string, recursive = true) => courierCall<Ra
 /** Pairs of path and identity; the identity is empty for a photo that is none of `known`. */
 export const rawIdentify = (paths: string[], known: string[]) => courierCall<[string, string][]>('raw_identify', { paths, known })
 /** Percent of the camera's LUT, for the RAW photos taken with one. */
-export const rawLutStrengths = async (paths: string[]) => new Map(await courierCall<[string, number][]>('raw_lut_strengths', { paths }).catch(() => []))
+export const rawLutStrengths = async (paths: string[]) => new Map((await courierCall<[string, string, number][]>('raw_lut_strengths', { paths }).catch(() => []))
+  .map(([path, lutName, lutStrength]): [string, CameraLut] => [path, { lutName, lutStrength }]))
 /** `edit` null removes the file. On a memory card nothing is written. */
 export const rawSaveEdits = (items: RawSaveEdit[]) => courierCall<{ path: string; id: string | null; state: 'written' | 'card' | 'failed' }[]>('raw_save_edits', { items })
 export async function rawThumbnail(path: string): Promise<Blob> {

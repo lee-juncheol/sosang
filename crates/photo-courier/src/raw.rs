@@ -492,9 +492,10 @@ pub fn embedded_jpeg(data: &[u8]) -> Option<&[u8]> {
     ifd0_value(data, 0x002e).filter(|j| j.starts_with(&[0xff, 0xd8]))
 }
 
-/// Strength in percent of the camera's LUT an RW2 was taken with; the start of the file is enough.
-pub fn lut_strength(data: &[u8]) -> Option<u8> {
-    camera_info(data)?.lut_strength
+/// Name and strength in percent of the camera's LUT an RW2 was taken with; the start of the file is enough.
+pub fn camera_lut(data: &[u8]) -> Option<(String, u8)> {
+    let info = camera_info(data)?;
+    info.lut_name.zip(info.lut_strength)
 }
 
 /// Capture details of an RW2; the start of the file is enough.
@@ -730,7 +731,7 @@ impl Sensor {
     fn info(&self) -> exif::CameraInfo {
         let info = self.exif.as_deref().and_then(exif::Tiff::new).map(|t| t.info()).unwrap_or_default();
         // A finished picture has the camera's settings in it already.
-        if self.rendered { exif::CameraInfo { dynamic: 0, lut_strength: None, ..info } } else { info }
+        if self.rendered { exif::CameraInfo { dynamic: 0, lut_name: None, lut_strength: None, ..info } } else { info }
     }
 
     fn shot(&self) -> Option<exif::Shot> {

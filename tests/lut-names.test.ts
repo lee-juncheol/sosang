@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { downloadFilename, fileWord, PAPER_CODES, paperLabel, recipeFilename } from '../src/lutNames.ts'
+import { downloadFilename, fileWord, isLutOf, PAPER_CODES, paperLabel, recipeFilename } from '../src/lutNames.ts'
 import type { Catalog } from '../src/types.ts'
 import { printVariant } from '../src/lookSelection.ts'
 
@@ -97,4 +97,17 @@ test('lab-aim variants keep the print code and add LA; paperless modes reject it
     assert.ok(catalog.labAim!.papers[combo.paper!])
     assert.ok(Math.abs(combo.labAim!.grayVisualDensity - 1) < 0.002)
   }
+})
+
+test('a LUT in the camera is known by its file name', () => {
+  const ricoh = catalog.ricohLooks!.looks.map(l => l.stock), film = (id: string) => catalog.films.find(f => f.id === id)!
+  const vivid = ricoh.find(s => s.id === 'ricoh_gr_vivid')!
+  assert.ok(isLutOf(vivid, 'RicohVivid.cube') && isLutOf(vivid, 'RicohVivid'))
+  // Another LUT, one baked at a lower strength, or one that only starts alike.
+  for (const name of ['CLD2ST33.cube', 'RicohVivid80pct.cube', 'RicohVivid2.cube', 'Vivid.cube', '']) assert.ok(!isLutOf(vivid, name), name)
+  const vista = film('agfaphoto_vista_200')
+  const names = catalog.papers.map(paper => downloadFilename(vista, paper, 'negative_print', 'std', 'S1II', 'film-cast'))
+  for (const name of [...names, 'AgfaPhotoVista200SEFC.cube']) assert.ok(isLutOf(vista, name), name)
+  // No film's file passes for another film.
+  for (const a of catalog.films) for (const b of catalog.films) if (a !== b) assert.ok(!isLutOf(b, downloadFilename(a, undefined, 'positive_direct', 'std', 'S1II')), `${a.id} ${b.id}`)
 })

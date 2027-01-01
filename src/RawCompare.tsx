@@ -17,12 +17,12 @@ export type CompareLook = { set: string; stock: Stock }
 /** The photo under four looks at a time, each as it would be saved; pages run through the whole
  *  list and the original stays beside them. `before` shows the original in every tile. One WebGL
  *  context draws every tile in turn and each result is copied into its own canvas. */
-export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lookFile, grade, detail, label, onPick }: {
-  t: Translate; preview: RawPreview; looks: CompareLook[]; edit: Edit; plain: Float32Array | null; before: boolean
+export function RawCompare({ t, preview, looks, edit, strengthOf, plain, before, adapter, lookFile, grade, detail, label, onPick }: {
+  t: Translate; preview: RawPreview; looks: CompareLook[]; edit: Edit; strengthOf: (look: string) => number; plain: Float32Array | null; before: boolean
   adapter: Asset; lookFile: LookFile; grade: Grade; detail: Detail | null
   label: (look: CompareLook) => string; onPick: (lookId: string | null) => void
 }) {
-  const { look: current, strength, develop, effects, level, ratio, offset, size, across } = edit
+  const { look: current, develop, effects, level, ratio, offset, size, across } = edit
   const pages = Math.max(1, Math.ceil(looks.length / PER_PAGE))
   const [page, setPage] = useState(() => Math.max(0, Math.floor(looks.findIndex(l => l.stock.id === current) / PER_PAGE)))
   const at = Math.min(page, pages - 1)
@@ -54,7 +54,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
   useEffect(() => {
     let live = true
     for (const { stock } of shown) {
-      (before ? Promise.resolve(null) : tableFor({ look: stock.id, paper: null, strength }, adapter, preview.rendered, lookFile, grade)).then(table => {
+      (before ? Promise.resolve(null) : tableFor({ look: stock.id, paper: null, strength: strengthOf(stock.id) }, adapter, preview.rendered, lookFile, grade)).then(table => {
         const tile = tiles.current.get(stock.id)
         if (!live || !tile) return
         draw(tile, table)
@@ -62,7 +62,7 @@ export function RawCompare({ t, preview, looks, edit, plain, before, adapter, lo
       }).catch(() => { if (live) setDone(d => ({ ...d, [stock.id]: 'failed' })) })
     }
     return () => { live = false }
-  }, [ids, small, strength, develop, adapter.sha256, grade, detail, effects, level, ratio, offset, size, across, before, plain])
+  }, [ids, small, strengthOf, develop, adapter.sha256, grade, detail, effects, level, ratio, offset, size, across, before, plain])
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
