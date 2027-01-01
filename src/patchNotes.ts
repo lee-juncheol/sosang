@@ -12,6 +12,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2027-01-01-1.6.3', date: '2027-01-01', app: '1.6.3', items: {
+    ko: ['[RAW 현상]에서 LUMIX RAW(RW2)의 색과 밝기가 카메라 JPG에 더 가까워졌어요. 이미 보정한 사진도 새 색으로 보여요.',
+      'RAW 안에 든 카메라 JPG를 읽어 사진마다 색을 맞춰요.'],
+    en: ['In the [RAW] tab, the colour and brightness of LUMIX RAW files (RW2) are now closer to the camera’s JPG. Photos you have already edited show the new colours too.',
+      'The app reads the camera’s JPG inside the RAW file and matches the colours photo by photo.'] } },
   { id: '2026-12-31-1.6.2', date: '2026-12-31', app: '1.6.2', items: {
     ko: ['[사진 보내기]에서도 할레이션과 그레인의 세부 조절을 할 수 있어요. 번지는 범위, 불빛 세기, 붉은 정도와 입자의 크기, 거칠기를 정해요.',
       '[세부 조절]이 더 잘 보여요.'],
