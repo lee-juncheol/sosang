@@ -12,6 +12,11 @@ export type PatchNote = {
 }
 
 export const PATCH_NOTES: readonly PatchNote[] = [
+  { id: '2027-01-01-1.6.4', date: '2027-01-01', app: '1.6.4', items: {
+    ko: ['[RAW 현상]에서 카메라에 넣은 것과 다른 LUT를 고르면 강도 100%로 시작해요. 같은 LUT는 카메라와 같은 강도로 시작해요.',
+      '리코 Vivid의 빨강, 주황, 갈색이 더 진해졌어요. 이미 Vivid를 쓴 사진도 새 색으로 보여요.'],
+    en: ['In the [RAW] tab, a LUT other than the one used in the camera now starts at 100% strength. The same LUT starts at the camera’s strength.',
+      'Reds, oranges and browns in Ricoh Vivid are richer. Photos that already use Vivid show the new colours too.'] } },
   { id: '2027-01-01-1.6.3', date: '2027-01-01', app: '1.6.3', items: {
     ko: ['[RAW 현상]에서 LUMIX RAW(RW2)의 색과 밝기가 카메라 JPG에 더 가까워졌어요. 이미 보정한 사진도 새 색으로 보여요.',
       'RAW 안에 든 카메라 JPG를 읽어 사진마다 색을 맞춰요.',
