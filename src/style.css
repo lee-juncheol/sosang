@@ -506,3 +506,20 @@ main{padding-bottom:130px}
 
 /* Longer English labels keep their full word. */
 .cast-options .cast-option{flex:1 1 auto}
+/* Copy a link to the chosen look. */
+.look-link{display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border:1px solid var(--line);border-radius:7px;color:var(--muted)}
+.look-link:hover:not(:disabled){color:var(--text);border-color:#686972}
+.look-link.is-done{color:var(--mint)}
+.look-link:disabled{opacity:.4}
+@media(max-width:650px){.look-link{width:44px;height:44px}}
+.look-link.pulse{animation:link-pulse 1.3s ease-out 3}
+@keyframes link-pulse{0%{box-shadow:0 0 0 0 #9aff0080}25%{color:var(--mint);border-color:var(--mint)}100%{box-shadow:0 0 0 14px #9aff0000}}
+/* With reduced motion nothing spreads: the same three beats as light only. */
+@media(prefers-reduced-motion:reduce){.look-link.pulse{animation:link-glow 1.5s ease-in-out 3!important}}
+@keyframes link-glow{50%{color:var(--mint);border-color:var(--mint);box-shadow:0 0 12px 1px #9aff0066}}
+/* A short word on what just happened; on phones it stays above the download bar. */
+.toast-area{position:fixed;left:16px;right:16px;bottom:32px;z-index:70;display:flex;justify-content:center;pointer-events:none}
+.toast{display:flex;align-items:center;gap:8px;padding:11px 16px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--text);font-size:14px;box-shadow:0 8px 30px #0006;animation:toast-in .18s ease-out}
+.toast svg{color:var(--mint)}
+@keyframes toast-in{from{opacity:0;transform:translateY(8px)}}
+@media(max-width:650px){.toast-area{bottom:calc(136px + env(safe-area-inset-bottom))}}

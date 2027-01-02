@@ -39,6 +39,7 @@ import { AppPage } from './AppPage'
 import { PutScreen, type PutInfo } from './PutGuide'
 import { AppPromoButton } from './AppPromo'
 import { useSegmentPill } from './segmentPill'
+import { ZERO_GAUGES, copyText, gaugeKey, isLookHash, isStudioHash, lookHash, lookUrl, readLookHash, type LookLink, type LookSource } from './lookLink'
 import { filmFamilies, type FilmFamily } from './filmFamilies'
 import { FAVORITE_FILMS_KEY, FAVORITE_PAPERS_KEY, favoritesFirst, useFavorites } from './favorites'
 
@@ -61,6 +62,7 @@ const paths: Record<string, React.ReactNode> = {
   arrow: <path d="M4 12h16m-6-6 6 6-6 6"/>,
   camera: <><path d="M3 7h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></>,
   film: <><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M16 3v18M4 8h4m8 0h4M4 16h4m8 0h4"/></>,
+  link: <><path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></>,
   external: <><path d="M14 3h7v7m0-7L10 14"/><path d="M10 4H4v16h16v-6"/></>,
   star: <path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>,
@@ -178,6 +180,8 @@ const inBrand = (film: Stock, brand: string) => brand === '모두' || film.brand
 const MODE_KEY = 'sosang-mode'
 /** Keys an app from before easy mode (1.0.3) leaves behind: those people already use the studio. */
 const EARLIER_APP_KEYS = [CAMERA_STORAGE_KEY, 'sosang.usage-sent', 'sosang-patch-notes-seen', 'film-lab-whats-new']
+/** Set once the studio's link button has glowed, or been used. */
+const LINK_SEEN_KEY = 'sosang-link-seen'
 function homeView(): View {
   try {
     const mode = window.localStorage.getItem(MODE_KEY)
@@ -191,7 +195,7 @@ function homeView(): View {
 }
 function viewFromHash(): View {
   if (window.location.hash === '#easy') return 'easy'
-  if (window.location.hash === '#studio') return 'studio'
+  if (isStudioHash(window.location.hash)) return 'studio'
   // The gallery is gone; its old addresses open the studio.
   if (/^#gallery(\/|$)/.test(window.location.hash)) return 'studio'
   if (window.location.hash === '#recipes') return 'recipes'
@@ -240,6 +244,16 @@ function App() {
   const [hoverFilm, setHoverFilm] = useState('')
   const [hoverPaper, setHoverPaper] = useState('')
   const hoverIntent = useHoverIntent()
+  // A link to one look waits here until the catalog can say whether it exists.
+  const [lookLink, setLookLink] = useState(() => isLookHash(window.location.hash) ? window.location.hash : '')
+  // A new object for every link opened, the same one again included.
+  const [readLink, setReadLink] = useState({})
+  const openedLink = useRef('')
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null)
+  const linkCopied = !!toast?.ok
+  useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 2000); return () => window.clearTimeout(id) }, [toast])
+  const linkButton = useRef<HTMLButtonElement>(null)
+  const [linkPulse, setLinkPulse] = useState(false)
   const chosenFilename = useRef('')
   const viewSwitch = useSegmentPill<HTMLDivElement>(`${mode}|${locale}`)
   // The library has two kinds of looks: film emulation (stocks + paper) and the camera makers' own colours.
@@ -275,6 +289,25 @@ function App() {
   const sosangLooks = catalog?.sosangLooks?.looks || []
   const suppliedLooks = [...(catalog?.suppliedFuji?.looks || []), ...nikonLooks, ...sonyLooks, ...ricohLooks, ...leicaLooks, ...sosangLooks]
   const libraryFilms = [...(catalog?.films || []), ...suppliedLooks.map(look => look.stock)]
+  const linkSource: LookSource | undefined = catalog ? { films: libraryFilms, papers: catalog.papers, combinations: catalog.combinations, referenceFilm: catalog.filmCast?.referenceFilm, span: catalog.printTiming?.rangeCC?.[1] ?? 30 } : undefined
+  // Chosen while rendering, so the first film is neither shown nor loaded before the linked one.
+  if (linkSource && lookLink) {
+    setLookLink(''); setReadLink({})
+    const link = readLookHash(lookLink, linkSource)
+    if (link) openLook(link, linkSource)
+  }
+  function openLook(link: LookLink, source: LookSource) {
+    setFilmId(link.film); setStrength(link.strength); setFormat('std'); setMode('compare'); setNotice('')
+    setHoverFilm(''); setHoverPaper('')
+    setNegativeMode(link.dev === 'scan' ? 'negative_digital' : 'negative_print')
+    setPrintMethod(link.dev === 'lab' ? 'lab-aim' : 'film-cast')
+    const recommended = catalog?.films.find(f => f.id === link.film)?.recommendedPrint
+    const paper = link.paper ?? recommended
+    if (paper) setPaperId(paper)
+    setOwnPaper(!!link.paper && link.paper !== recommended)
+    const key = gaugeKey(source, link), gauges = link.dev === 'neutral' ? ZERO_GAUGES : link.gauges
+    if (key) setTimingStore(store => { const next = { ...store }; if (gauges) next[key] = gauges; else delete next[key]; return next })
+  }
   const chosenFilm = libraryFilms.find(f => f.id === filmId) || libraryFilms[0]
   const selectedFilm = libraryFilms.find(f => f.id === hoverFilm) || chosenFilm
   const chosenPaper = catalog?.papers.find(p => p.id === paperId) || catalog?.papers[0]
@@ -357,6 +390,51 @@ function App() {
   const detailsReady = !catalog || !selectedFilm || isSupplied || catalog.layout !== 'split-v1' || loadedFilms.has(selectedFilm.id)
   const onDefault = labSelected ? onLabPreset : (castSelected ? onCastPreset : onNeutral) && controlsAtZero
   const activeCombo = suppliedLook ? suppliedCombination(suppliedLook, catalog!.suppliedFuji!.cameraId) : onLabPreset ? labCombo : onCastPreset ? castCombo : baseCombo
+  /** The look on screen as a link; neutral is the recommended development with every gauge at 0. */
+  function currentLink(): LookLink | undefined {
+    if (!chosenFilm) return undefined
+    if (processMode !== 'negative_print' && processMode !== 'official_print') return { film: chosenFilm.id, ...(processMode === 'negative_digital' ? { dev: 'scan' as const } : {}), strength }
+    const zero = onNeutral && controlsAtZero
+    const gauges = { m: timingM, y: timingY, e: timingControls.exposure, f: timingControls.fade }
+    return { film: chosenFilm.id, paper: chosenPaper?.id, strength,
+      ...(labSelected ? { dev: 'lab' as const } : zero && !castLocked ? { dev: 'neutral' as const } : {}),
+      ...(!onDefault && !(zero && !labSelected) ? { gauges } : {}) }
+  }
+  // The address names the linked look only while that look is the one chosen: a reload brings it
+  // back, and a colour picked since is never passed on under the old link.
+  const shownLink = detailsReady && !hoverFilm && !hoverPaper && !lookLink ? currentLink() : undefined
+  const shownHash = shownLink ? lookHash(shownLink) : ''
+  useEffect(() => {
+    if (!shownHash || !linkSource || !isLookHash(window.location.hash)) return
+    const valid = !!readLookHash(window.location.hash, linkSource)
+    if (valid && !openedLink.current) openedLink.current = shownHash
+    if (!valid || openedLink.current !== shownHash) { openedLink.current = ''; window.history.replaceState(window.history.state, '', '#studio') }
+  }, [shownHash, readLink])
+  // The first time the studio is seen, its link button glows three times; nothing says so in words.
+  // It waits for the button to be in sight, with no window over it.
+  const linkReady = !!shownLink && view === 'studio'
+  function endLinkPulse() {
+    setLinkPulse(false)
+    try { window.localStorage.setItem(LINK_SEEN_KEY, '1') } catch { /* glows again next time */ }
+  }
+  useEffect(() => {
+    if (!linkReady || linkPulse) return
+    try { if (window.localStorage.getItem(LINK_SEEN_KEY)) return } catch { return }
+    let clear = 0
+    const timer = window.setInterval(() => {
+      const box = linkButton.current?.getBoundingClientRect()
+      const inSight = !!box?.width && box.top >= 0 && box.bottom <= window.innerHeight && !document.hidden && !document.querySelector('dialog[open]')
+      clear = inSight ? clear + 1 : 0
+      if (clear === 4) { window.clearInterval(timer); setLinkPulse(true) }
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [linkReady, linkPulse])
+  async function copyLink() {
+    if (!shownLink) return
+    endLinkPulse()
+    const ok = await copyText(lookUrl(shownLink, isApp(), window.location))
+    setToast({ ok, text: ok ? t("링크를 복사했어요.") : t("링크를 복사하지 못했어요.") })
+  }
   function choosePrintMethod(method: 'film-cast' | 'lab-aim') { setPrintMethod(method); setNotice('') }
   // Neutral is not a separate look: it is the recommended method with every gauge at 0.
   // The store key is written directly because printMethod changes in the same click.
@@ -480,6 +558,7 @@ function App() {
     const syncView = () => {
       if (/^#gallery(\/|$)/.test(window.location.hash)) window.history.replaceState(null, '', '#studio')
       setView(viewFromHash())
+      if (isLookHash(window.location.hash)) { openedLink.current = ''; setLookLink(window.location.hash) }
     }
     syncView()
     window.addEventListener('hashchange', syncView)
@@ -771,7 +850,7 @@ function App() {
 
         <section className={`preview-panel${dragging ? ' dragging' : ''}`} ref={previewPanel} tabIndex={-1} aria-label={t("색 미리보기")} onDragOver={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true) }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={e => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file) void upload.upload(file) }}>
           {dragging && <div className="panel-drop" aria-hidden="true"><Icon name="upload" size={28}/><strong>{t("놓으면 바로 미리보기에 적용돼요")}</strong></div>}
-          <div className="preview-heading"><div><span className="eyebrow">{isSony ? t("SONY 크리에이티브 룩") : isRicoh ? t("RICOH 이미지 컨트롤") : isLeica ? t("LEICA 룩") : isSosang ? t("sosang 색감") : isNikonPC ? t("NIKON 픽처 컨트롤") : isNikon ? t("NIKON 이미징 레시피") + (film.creator && film.creator !== 'Nikon' ? ` · ${film.creator}` : '') : isSupplied ? t("FUJIFILM 시뮬레이션") : film.brand.toUpperCase()}</span><div className={`film-title-row${lookName(film).length > 17 ? ' long' : ''}`}><h2 title={film.name}>{lookName(film)}</h2>{!phone && <WhiteBalanceGuide locale={locale} t={t}/>}</div><p className="selected-paper">{isDigital ? (isSupplied ? t("STD LUT · 인화지 없음") : isSlide ? t("슬라이드 직접 스캔") : t("디지털 스캔 · 실험")) : `+ ${paperLabel(paper, true)}`}{lookStatus && <span className="look-status" title={lookStatus}>{lookStatus}</span>}</p></div>{!phone && uploadButton}</div>
+          <div className="preview-heading"><div><span className="eyebrow">{isSony ? t("SONY 크리에이티브 룩") : isRicoh ? t("RICOH 이미지 컨트롤") : isLeica ? t("LEICA 룩") : isSosang ? t("sosang 색감") : isNikonPC ? t("NIKON 픽처 컨트롤") : isNikon ? t("NIKON 이미징 레시피") + (film.creator && film.creator !== 'Nikon' ? ` · ${film.creator}` : '') : isSupplied ? t("FUJIFILM 시뮬레이션") : film.brand.toUpperCase()}</span><div className={`film-title-row${lookName(film).length > 17 ? ' long' : ''}`}><h2 title={film.name}>{lookName(film)}</h2>{!phone && <WhiteBalanceGuide locale={locale} t={t}/>}</div><p className="selected-paper">{isDigital ? (isSupplied ? t("STD LUT · 인화지 없음") : isSlide ? t("슬라이드 직접 스캔") : t("디지털 스캔 · 실험")) : `+ ${paperLabel(paper, true)}`}{lookStatus && <span className="look-status" title={lookStatus}>{lookStatus}</span>}</p></div><button ref={linkButton} type="button" className={`look-link${linkCopied ? ' is-done' : ''}${linkPulse ? ' pulse' : ''}`} onAnimationEnd={endLinkPulse} aria-label={t("링크 복사")} title={t("링크 복사")} disabled={!shownLink && !linkCopied} onClick={() => void copyLink()}><Icon name={linkCopied ? 'check' : 'link'} size={17}/></button>{!phone && uploadButton}</div>
                     {!phone && <div className="preview-toolbar"><button className="film-jump" aria-controls="film-library" aria-label={t("색 고르기")} onClick={() => { filmLibrary.current?.focus({ preventScroll: true }); filmLibrary.current?.scrollIntoView({ block: 'start' }) }}>{t("색 고르기")}<Icon name="chevron" size={13}/></button>{(combo.status !== 'ready' || blockedReason) && <span className="preview-status"><i className="muted-dot"/>{t("아직 쓸 수 없어요")}</span>}{viewButtons}</div>}
           <Preview locale={locale} t={t} strength={strength} controls={phone ? viewButtons : undefined} key={sample.id} sample={sample} combo={combo} blockedReason={blockedReason} mode={mode} resultPath={resultPath} processingError={processingError} retry={retryPreview} lookLabel={`${lookName(film)} · ${processLabel} · ${previewStdLabel}`}/>
           {phone && sampleGrid}
@@ -844,6 +923,7 @@ function App() {
       </div>
     </main>
 
+    <div className="toast-area" role="status">{toast && <div className="toast"><Icon name={toast.ok ? 'check' : 'info'} size={16}/><span>{toast.text}</span></div>}</div>
     <WhatsNew locale={locale} ready={localeReady} t={t}/>
     <ContactDialog open={contactOpen} onClose={() => setContactOpen(false)} locale={locale} t={t}/>
     <dialog ref={dialog} className="details-dialog" onClick={e => { if (e.target === dialog.current) dialog.current?.close() }}>
